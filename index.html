@@ -2315,6 +2315,14 @@
       </nav>
 
       <div class="gn-files-sidebar-footer">
+        <button class="gn-files-settings-btn" type="button" id="btnFilesOpenSettings" title="Ouvrir les paramètres d'InkFlow">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+          <span>Paramètres</span>
+        </button>
+
         <button class="gn-files-return-card" type="button" id="btnFilesReturnToCanvas" title="Revenir au cahier actuellement ouvert">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="15 18 9 12 15 6"></polyline>
@@ -2962,6 +2970,141 @@ npm run build:linux  # Exporter en .AppImage / .deb</pre>
           <span class="gn-ios-slider"></span>
         </span>
       </label>
+    </div>
+  </div>
+
+  <!-- MODAL : PARAMÈTRES GÉNÉRAUX INKFLOW -->
+  <div class="modal-backdrop hidden" id="modalAppSettings" role="dialog" aria-modal="true" aria-labelledby="appSettingsTitle">
+    <div class="modal-card app-settings-card">
+      <header class="app-settings-head">
+        <div class="app-settings-title-wrap">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+          <h3 id="appSettingsTitle">Paramètres</h3>
+        </div>
+        <button class="cloud-close-btn" id="btnCloseAppSettings" type="button" title="Fermer" aria-label="Fermer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </header>
+
+      <div class="app-settings-body">
+        <section class="app-settings-section">
+          <h4 class="app-settings-section-title">Apparence &amp; Affichage</h4>
+          <div class="app-settings-row">
+            <div class="app-settings-row-info">
+              <span class="app-settings-label">Thème de l'interface</span>
+              <span class="app-settings-sub">Clair ou sombre pour toute l'application</span>
+            </div>
+            <div class="gdrive-format-pills" id="settingsThemePills" role="radiogroup" aria-label="Thème de l'interface">
+              <button type="button" class="drive-format-pill active" data-settings-theme="light" role="radio" aria-checked="true">Clair</button>
+              <button type="button" class="drive-format-pill" data-settings-theme="dark" role="radio" aria-checked="false">Sombre</button>
+            </div>
+          </div>
+          <label class="app-settings-row app-settings-toggle-row">
+            <span class="app-settings-row-info">
+              <span class="app-settings-label">Mode plein écran</span>
+              <span class="app-settings-sub">Basculer l'affichage plein écran (F11)</span>
+            </span>
+            <span class="gn-ios-switch">
+              <input type="checkbox" id="chkSettingsFullscreen" />
+              <span class="gn-ios-slider"></span>
+            </span>
+          </label>
+        </section>
+
+        <section class="app-settings-section">
+          <h4 class="app-settings-section-title">Stylet &amp; Écriture</h4>
+          <label class="app-settings-row app-settings-toggle-row">
+            <span class="app-settings-row-info">
+              <span class="app-settings-label">Formes automatiques au maintien</span>
+              <span class="app-settings-sub">Redresse lignes, cercles et triangles en maintenant le stylet immobile</span>
+            </span>
+            <span class="gn-ios-switch">
+              <input type="checkbox" id="chkSettingsAutoShape" />
+              <span class="gn-ios-slider"></span>
+            </span>
+          </label>
+          <label class="app-settings-row app-settings-toggle-row">
+            <span class="app-settings-row-info">
+              <span class="app-settings-label">Gribouiller pour effacer</span>
+              <span class="app-settings-sub">Raturez un mot au stylo pour le gommer rapidement</span>
+            </span>
+            <span class="gn-ios-switch">
+              <input type="checkbox" id="chkSettingsScribbleErase" />
+              <span class="gn-ios-slider"></span>
+            </span>
+          </label>
+          <label class="app-settings-row app-settings-toggle-row">
+            <span class="app-settings-row-info">
+              <span class="app-settings-label">Retour auto au stylo après la gomme</span>
+              <span class="app-settings-sub">Revient à l'outil d'écriture dès le lever de la gomme</span>
+            </span>
+            <span class="gn-ios-switch">
+              <input type="checkbox" id="chkSettingsEraserAutoDeselect" />
+              <span class="gn-ios-slider"></span>
+            </span>
+          </label>
+          <div class="app-settings-row">
+            <div class="app-settings-row-info">
+              <span class="app-settings-label">Roue de couleurs radiale</span>
+              <span class="app-settings-sub">Personnaliser les couleurs du raccourci stylet</span>
+            </div>
+            <button type="button" class="cloud-btn-secondary cloud-btn-compact" id="btnSettingsRadialWheel">Personnaliser</button>
+          </div>
+        </section>
+
+        <section class="app-settings-section">
+          <h4 class="app-settings-section-title">Documents PDF &amp; Google Drive</h4>
+          <div class="app-settings-row">
+            <div class="app-settings-row-info">
+              <span class="app-settings-label">Limite d'importation PDF</span>
+              <span class="app-settings-sub">Nombre maximal de pages importées par document</span>
+            </div>
+            <select id="selectSettingsPdfMaxPages" class="app-settings-select" aria-label="Limite d'importation PDF">
+              <option value="50">50 pages</option>
+              <option value="100">100 pages</option>
+              <option value="250">250 pages</option>
+              <option value="500">500 pages</option>
+            </select>
+          </div>
+          <div class="app-settings-row">
+            <div class="app-settings-row-info">
+              <span class="app-settings-label">Format sur Google Drive</span>
+              <span class="app-settings-sub">InkFlow (.json) modifiable ou PDF lisible sur mobile/PC</span>
+            </div>
+            <div class="gdrive-format-pills" id="settingsDriveFormatPills" role="radiogroup" aria-label="Format sur Google Drive">
+              <button type="button" class="drive-format-pill active" data-settings-drive-format="json" role="radio" aria-checked="true">InkFlow</button>
+              <button type="button" class="drive-format-pill" data-settings-drive-format="pdf" role="radio" aria-checked="false">PDF</button>
+            </div>
+          </div>
+          <div class="app-settings-row">
+            <div class="app-settings-row-info">
+              <span class="app-settings-label">Compte Google Drive</span>
+              <span class="app-settings-sub" id="settingsDriveAccountSub">Synchronisation et sauvegarde cloud</span>
+            </div>
+            <button type="button" class="cloud-btn-secondary cloud-btn-compact" id="btnSettingsOpenCloud">Configurer</button>
+          </div>
+        </section>
+
+        <section class="app-settings-section">
+          <h4 class="app-settings-section-title">Sauvegarde locale</h4>
+          <div class="app-settings-row">
+            <div class="app-settings-row-info">
+              <span class="app-settings-label">Archive complète (.json)</span>
+              <span class="app-settings-sub">Exporter ou restaurer tous les cahiers hors connexion</span>
+            </div>
+            <div class="app-settings-inline-actions">
+              <button type="button" class="cloud-btn-secondary cloud-btn-compact" id="btnSettingsExportJson">Exporter</button>
+              <button type="button" class="cloud-btn-secondary cloud-btn-compact" id="btnSettingsImportJson">Importer</button>
+            </div>
+          </div>
+        </section>
+      </div>
     </div>
   </div>
 

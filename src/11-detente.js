@@ -3017,6 +3017,63 @@
     return state.filesPageOpen ? closeFilesPage() : openFilesPage();
   }
 
+  function syncAppSettingsModalUi() {
+    if (typeof document === 'undefined') return;
+    const curTheme = document.documentElement && document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+    if (typeof document.querySelectorAll === 'function') {
+      document.querySelectorAll('#settingsThemePills [data-settings-theme]').forEach((btn) => {
+        const active = btn.dataset.settingsTheme === curTheme;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-checked', active ? 'true' : 'false');
+      });
+    }
+    const chkFs = document.getElementById('chkSettingsFullscreen');
+    if (chkFs) chkFs.checked = Boolean(document.documentElement && document.documentElement.classList && document.documentElement.classList.contains('is-fullscreen'));
+    const chkAutoShape = document.getElementById('chkSettingsAutoShape');
+    if (chkAutoShape) chkAutoShape.checked = Boolean(state.autoShapeEnabled);
+    const chkScribble = document.getElementById('chkSettingsScribbleErase');
+    if (chkScribble) chkScribble.checked = Boolean(state.scribbleToErase);
+    const chkEraserAuto = document.getElementById('chkSettingsEraserAutoDeselect');
+    if (chkEraserAuto) chkEraserAuto.checked = Boolean(state.eraserAutoDeselect);
+    const selPdf = document.getElementById('selectSettingsPdfMaxPages');
+    if (selPdf && typeof getPdfMaxImportPages === 'function') {
+      selPdf.value = String(getPdfMaxImportPages());
+    }
+    const driveFmt = typeof getGdriveDefaultSaveFormat === 'function' ? getGdriveDefaultSaveFormat() : 'json';
+    if (typeof document.querySelectorAll === 'function') {
+      document.querySelectorAll('#settingsDriveFormatPills [data-settings-drive-format]').forEach((btn) => {
+        const active = btn.dataset.settingsDriveFormat === driveFmt;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-checked', active ? 'true' : 'false');
+      });
+    }
+    const driveSub = document.getElementById('settingsDriveAccountSub');
+    if (driveSub) {
+      if (typeof isGdriveLinked === 'function' && isGdriveLinked()) {
+        const email = state.gdriveAccount && state.gdriveAccount.email;
+        driveSub.textContent = email ? `Connecté : ${email}` : 'Compte Google Drive relié';
+      } else {
+        driveSub.textContent = 'Aucun compte relié — cliquez pour configurer';
+      }
+    }
+  }
+
+  function openAppSettingsModal() {
+    const modal = document.getElementById('modalAppSettings');
+    if (!modal) return false;
+    closeGnFilesMenus();
+    syncAppSettingsModalUi();
+    modal.classList.remove('hidden');
+    return true;
+  }
+
+  function closeAppSettingsModal() {
+    const modal = document.getElementById('modalAppSettings');
+    if (!modal) return false;
+    modal.classList.add('hidden');
+    return true;
+  }
+
   function initGnFilesPageEvents() {
     const triggerBtn = document.getElementById('btnOpenFilesView');
     if (triggerBtn) {
@@ -3024,8 +3081,83 @@
     }
 
     document.getElementById('btnCloseFilesPage')?.addEventListener('click', closeFilesPage);
+    document.getElementById('btnFilesOpenSettings')?.addEventListener('click', () => openAppSettingsModal());
     document.getElementById('btnFilesReturnToCanvas')?.addEventListener('click', closeFilesPage);
     document.getElementById('btnFilesCloudBackup')?.addEventListener('click', () => openCloudBackupModal());
+
+    // Modale Paramètres généraux (#modalAppSettings)
+    const settingsModal = document.getElementById('modalAppSettings');
+    document.getElementById('btnCloseAppSettings')?.addEventListener('click', closeAppSettingsModal);
+    if (settingsModal) {
+      settingsModal.addEventListener('click', (ev) => {
+        if (ev.target === settingsModal) closeAppSettingsModal();
+      });
+    }
+    if (typeof document.querySelectorAll === 'function') {
+      document.querySelectorAll('#settingsThemePills [data-settings-theme]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nextTheme = btn.dataset.settingsTheme === 'dark' ? 'dark' : 'light';
+          if (document.documentElement) document.documentElement.setAttribute('data-theme', nextTheme);
+          try { localStorage.setItem('inkflow.theme', nextTheme); } catch (_) {}
+          if (typeof virtualRulerState !== 'undefined' && virtualRulerState.visible && typeof renderVirtualRuler === 'function') renderVirtualRuler();
+          if (typeof scheduleSplitPaneRender === 'function') scheduleSplitPaneRender();
+          if (typeof requestRender === 'function') requestRender();
+          syncAppSettingsModalUi();
+        });
+      });
+      document.querySelectorAll('#settingsDriveFormatPills [data-settings-drive-format]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (typeof setGdriveDefaultSaveFormat === 'function') {
+            setGdriveDefaultSaveFormat(btn.dataset.settingsDriveFormat);
+          }
+          syncAppSettingsModalUi();
+        });
+      });
+    }
+    document.getElementById('chkSettingsFullscreen')?.addEventListener('change', (e) => {
+      if (typeof setFullscreenMode === 'function') {
+        setFullscreenMode(Boolean(e.target.checked));
+      }
+    });
+    document.getElementById('chkSettingsAutoShape')?.addEventListener('change', (e) => {
+      state.autoShapeEnabled = Boolean(e.target.checked);
+      if (dom.autoShapeToggle) dom.autoShapeToggle.checked = state.autoShapeEnabled;
+      const gnHold = document.getElementById('gnPenHoldShapeToggle');
+      if (gnHold) gnHold.checked = state.autoShapeEnabled;
+      try { localStorage.setItem('plume_auto_shape_enabled', String(state.autoShapeEnabled)); } catch (_) {}
+    });
+    document.getElementById('chkSettingsScribbleErase')?.addEventListener('change', (e) => {
+      state.scribbleToErase = Boolean(e.target.checked);
+      const gnScrib = document.getElementById('gnPenScribbleToggle');
+      if (gnScrib) gnScrib.checked = state.scribbleToErase;
+      if (typeof savePenGesturesPrefs === 'function') savePenGesturesPrefs();
+    });
+    document.getElementById('chkSettingsEraserAutoDeselect')?.addEventListener('change', (e) => {
+      state.eraserAutoDeselect = Boolean(e.target.checked);
+      const gnAutoDes = document.getElementById('gnEraserAutoDeselect');
+      if (gnAutoDes) gnAutoDes.checked = state.eraserAutoDeselect;
+      if (typeof saveEraserPrefs === 'function') saveEraserPrefs();
+    });
+    document.getElementById('selectSettingsPdfMaxPages')?.addEventListener('change', (e) => {
+      if (typeof setPdfMaxImportPages === 'function') {
+        setPdfMaxImportPages(Number(e.target.value) || 100);
+      }
+    });
+    document.getElementById('btnSettingsRadialWheel')?.addEventListener('click', () => {
+      closeAppSettingsModal();
+      if (typeof openRadialWheelEditor === 'function') openRadialWheelEditor(0);
+    });
+    document.getElementById('btnSettingsOpenCloud')?.addEventListener('click', () => {
+      closeAppSettingsModal();
+      openCloudBackupModal('api');
+    });
+    document.getElementById('btnSettingsExportJson')?.addEventListener('click', () => {
+      if (dom.btnBackupJson && typeof dom.btnBackupJson.click === 'function') dom.btnBackupJson.click();
+    });
+    document.getElementById('btnSettingsImportJson')?.addEventListener('click', () => {
+      closeAppSettingsModal();
+      if (dom.btnImportJson && typeof dom.btnImportJson.click === 'function') dom.btnImportJson.click();
+    });
 
     // Navigation latérale GoodNotes + Drop targets (Documents = racine, Corbeille = supprimer)
     document.querySelectorAll('#gnFilesSidebarNav [data-files-tab]').forEach((btn) => {

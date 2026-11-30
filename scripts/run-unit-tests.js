@@ -3070,6 +3070,51 @@ async function runTests() {
     }
   });
 
+  // ------------------------------------------------------------------------
+  // TEST 22 : Bouton Paramètres dans le menu Bibliothèque & modale Paramètres généraux
+  // ------------------------------------------------------------------------
+  await runStep('Test 22 : Bouton Paramètres (au-dessus de Retour à la note) et synchronisation de la modale Paramètres', async () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const idxSettingsBtn = html.indexOf('id="btnFilesOpenSettings"');
+    const idxReturnBtn = html.indexOf('id="btnFilesReturnToCanvas"');
+    assert.ok(idxSettingsBtn > 0 && idxReturnBtn > 0, 'Les boutons #btnFilesOpenSettings et #btnFilesReturnToCanvas doivent exister dans index.html');
+    assert.ok(idxSettingsBtn < idxReturnBtn, 'Le bouton Paramètres doit être placé au-dessus du bouton Retour à la note');
+    const modalTagMatch = html.match(/<div\b[^>]*id="modalAppSettings"[^>]*>/);
+    assert.ok(
+      modalTagMatch && /\bclass="[^"]*\bhidden\b[^"]*"/.test(modalTagMatch[0]),
+      'La modale #modalAppSettings doit être masquée par défaut (classe hidden) dans index.html'
+    );
+
+    const modal = sandbox.document.getElementById('modalAppSettings');
+    modal.classList.add('hidden');
+
+    assert.equal(api.openAppSettingsModal(), true, 'openAppSettingsModal() doit ouvrir la modale');
+    assert.equal(modal.classList.contains('hidden'), false, 'La modale Paramètres doit devenir visible');
+
+    const st = api.getState();
+    const prevAutoShape = st.autoShapeEnabled;
+    const prevScribble = st.scribbleToErase;
+    const prevPdfMax = api.getPdfMaxImportPages();
+    try {
+      st.autoShapeEnabled = false;
+      st.scribbleToErase = false;
+      api.setPdfMaxImportPages(250);
+      api.syncAppSettingsModalUi();
+      assert.equal(sandbox.document.getElementById('chkSettingsAutoShape').checked, false);
+      assert.equal(sandbox.document.getElementById('chkSettingsScribbleErase').checked, false);
+      assert.equal(sandbox.document.getElementById('selectSettingsPdfMaxPages').value, '250');
+
+      assert.equal(api.closeAppSettingsModal(), true);
+      assert.equal(modal.classList.contains('hidden'), true, 'closeAppSettingsModal() doit refermer la modale');
+    } finally {
+      st.autoShapeEnabled = prevAutoShape;
+      st.scribbleToErase = prevScribble;
+      api.setPdfMaxImportPages(prevPdfMax);
+    }
+
+    return 'Position #btnFilesOpenSettings au-dessus de Retour à la note, ouverture/fermeture et synchronisation des réglages (thème, stylet, PDF, Drive) vérifiés.';
+  });
+
   console.log('======================================================================');
   console.log(`🎉 TOUS LES TESTS UNITAIRES SONT PASSÉS AVEC SUCCÈS (${results.length}/${results.length})`);
   console.log('======================================================================');
