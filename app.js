@@ -2552,10 +2552,21 @@
             }))
             : []
         })),
-        shapes: JSON.parse(JSON.stringify(page.shapes || [])),
-        texts: JSON.parse(JSON.stringify(page.texts || [])),
-        tapes: JSON.parse(JSON.stringify(page.tapes || [])),
-        images: JSON.parse(JSON.stringify(page.images || [])),
+        shapes: (page.shapes || []).map((sh) => ({
+          ...sh,
+          vertices: Array.isArray(sh.vertices) ? sh.vertices.map((v) => ({ x: v.x, y: v.y })) : undefined,
+          startConnection: sh.startConnection ? { ...sh.startConnection } : undefined,
+          endConnection: sh.endConnection ? { ...sh.endConnection } : undefined
+        })),
+        texts: (page.texts || []).map((tb) => ({
+          ...tb,
+          frameStyle: tb.frameStyle ? { ...tb.frameStyle } : undefined
+        })),
+        tapes: (page.tapes || []).map((tp) => ({
+          ...tp,
+          points: Array.isArray(tp.points) ? tp.points.map((p) => ({ x: p.x, y: p.y })) : undefined
+        })),
+        images: (page.images || []).map((im) => ({ ...im })),
         rotation: page.rotation || 0,
         bookmarked: Boolean(page.bookmarked),
         thumbnail: page.thumbnail || null,
@@ -14634,7 +14645,11 @@
     return { notebook: targetNb, pages: createdPages, pdfId };
   }
 
-  async function buildPdfBytesForPages(pagesToExport, { silent = false } = {}) {
+  function yieldToMainFrame() {
+    return new Promise((resolve) => setTimeout(resolve, 0));
+  }
+
+  async function buildPdfBytesForPages(pagesToExport, { silent = false, yieldForUi = false, abortOnDrawing = false } = {}) {
     if (typeof window === 'undefined' || !window.PDFLib) {
       if (!silent) showToast('Erreur : pdf-lib non disponible');
       return null;
@@ -14652,8 +14667,20 @@
     const fontReg = await outPdf.embedFont(StandardFonts.Helvetica);
     const fontBold = await outPdf.embedFont(StandardFonts.HelveticaBold);
     const loadedSourcePdfs = new Map();
+    let sliceStartMs = performance.now();
+    const maybeYieldSlice = async () => {
+      if (!yieldForUi) return false;
+      if (abortOnDrawing && state.isDrawing) return true;
+      if (performance.now() - sliceStartMs >= 6) {
+        await yieldToMainFrame();
+        sliceStartMs = performance.now();
+        if (abortOnDrawing && state.isDrawing) return true;
+      }
+      return false;
+    };
 
     for (let pIdx = 0; pIdx < list.length; pIdx++) {
+      if (await maybeYieldSlice()) return null;
       const page = list[pIdx];
       let pdfPage = null;
 
@@ -14902,15 +14929,19 @@
         }
       }
 
-      // 4. Dessine les traits de stylo vectoriels avec sensibilité à la pression
-      for (const s of (page.strokes || [])) {
+      // 4. Dessine les traits de stylo vectoriels (regroupés en chemins SVG par épaisseur pour rester ~10× plus rapide sans bloquer le thread principal)
+      const penStrokes = page.strokes || [];
+      for (let sIdx = 0; sIdx < penStrokes.length; sIdx++) {
+        if ((sIdx & 7) === 7 && await maybeYieldSlice()) return null;
+        const s = penStrokes[sIdx];
         if (s.tool === 'highlighter' || !s.points || s.points.length === 0) continue;
         const col = parseHexToPdfRgb(s.color || '#1e293b');
         const baseSize = s.size || 5;
         const isDynamic = s.pressureMode !== 'uniform';
+        const pts = s.points;
 
-        if (s.points.length === 1) {
-          const p0 = s.points[0];
+        if (pts.length === 1) {
+          const p0 = pts[0];
           const pFactor = isDynamic ? Math.max(0.35, p0.pressure || 0.5) : 0.8;
           const r = Math.max(0.8, baseSize * 0.5 * pFactor * scaleLen);
           pdfPage.drawCircle({
@@ -14920,22 +14951,64 @@
             color: col,
             opacity: 1
           });
-        } else {
-          for (let i = 1; i < s.points.length; i++) {
-            const p0 = s.points[i - 1];
-            const p1 = s.points[i];
-            const avgP = ((p0.pressure ?? 0.5) + (p1.pressure ?? 0.5)) * 0.5;
-            const widthFactor = isDynamic ? (0.36 + avgP * 0.88) : 0.78;
-            const segThickness = Math.max(0.65, baseSize * widthFactor * scaleLen);
-            pdfPage.drawLine({
-              start: { x: toPdfX(p0.x), y: toPdfY(p0.y) },
-              end: { x: toPdfX(p1.x), y: toPdfY(p1.y) },
-              thickness: segThickness,
-              color: col,
-              opacity: 1,
-              lineCap: LineCapStyle ? LineCapStyle.Round : undefined
-            });
+        } else if (!isDynamic) {
+          const thickness = Math.max(0.65, baseSize * 0.78 * scaleLen);
+          let d = `M ${(pts[0].x * scaleX).toFixed(2)} ${(pts[0].y * scaleY).toFixed(2)}`;
+          let lastX = pts[0].x;
+          let lastY = pts[0].y;
+          for (let i = 1; i < pts.length; i++) {
+            const p = pts[i];
+            if (i < pts.length - 1 && Math.hypot(p.x - lastX, p.y - lastY) < 1.5) continue;
+            d += ` L ${(p.x * scaleX).toFixed(2)} ${(p.y * scaleY).toFixed(2)}`;
+            lastX = p.x;
+            lastY = p.y;
           }
+          pdfPage.drawSvgPath(d, {
+            x: 0,
+            y: pdfH,
+            borderColor: col,
+            borderWidth: thickness,
+            borderOpacity: 1,
+            borderLineCap: LineCapStyle ? LineCapStyle.Round : undefined,
+            borderLineJoin: LineJoinStyle ? LineJoinStyle.Round : undefined
+          });
+        } else {
+          // Regroupe les segments consécutifs d'épaisseur proche dans un même drawSvgPath (préserve la pression tout en réduisant ~10× les appels pdf-lib)
+          let runPath = '';
+          let runWidth = -1;
+          let prevPt = pts[0];
+          const flushRun = () => {
+            if (!runPath) return;
+            pdfPage.drawSvgPath(runPath, {
+              x: 0,
+              y: pdfH,
+              borderColor: col,
+              borderWidth: runWidth,
+              borderOpacity: 1,
+              borderLineCap: LineCapStyle ? LineCapStyle.Round : undefined,
+              borderLineJoin: LineJoinStyle ? LineJoinStyle.Round : undefined
+            });
+            runPath = '';
+          };
+          for (let i = 1; i < pts.length; i++) {
+            const p1 = pts[i];
+            if (i < pts.length - 1 && Math.hypot(p1.x - prevPt.x, p1.y - prevPt.y) < 1.8) continue;
+            const avgP = ((prevPt.pressure ?? 0.5) + (p1.pressure ?? 0.5)) * 0.5;
+            const widthFactor = 0.36 + avgP * 0.88;
+            const segW = Math.round(Math.max(0.65, baseSize * widthFactor * scaleLen) * 4) / 4;
+            if (!runPath) {
+              runWidth = segW;
+              runPath = `M ${(prevPt.x * scaleX).toFixed(2)} ${(prevPt.y * scaleY).toFixed(2)} L ${(p1.x * scaleX).toFixed(2)} ${(p1.y * scaleY).toFixed(2)}`;
+            } else if (Math.abs(segW - runWidth) <= 0.35) {
+              runPath += ` L ${(p1.x * scaleX).toFixed(2)} ${(p1.y * scaleY).toFixed(2)}`;
+            } else {
+              flushRun();
+              runWidth = segW;
+              runPath = `M ${(prevPt.x * scaleX).toFixed(2)} ${(prevPt.y * scaleY).toFixed(2)} L ${(p1.x * scaleX).toFixed(2)} ${(p1.y * scaleY).toFixed(2)}`;
+            }
+            prevPt = p1;
+          }
+          flushRun();
         }
       }
 
@@ -23835,6 +23908,15 @@
   const GDRIVE_SYNC_META_KEY = 'inkflow.gdrive.incrementalSync.v1';
   const GDRIVE_SAVE_FORMAT_KEY = 'inkflow.gdrive.saveFormat.v1';
   const GDRIVE_SYNC_DEBOUNCE_MS = 15000;
+  const GDRIVE_SYNC_IDLE_QUIET_MS = 6000;
+
+  function isUserRecentlyInteractingForSync() {
+    if (state.isDrawing || state.isPanning || state.isPinching) return true;
+    if (state.lastPointerUpTime && (performance.now() - state.lastPointerUpTime) < GDRIVE_SYNC_IDLE_QUIET_MS) {
+      return true;
+    }
+    return false;
+  }
 
   let gdriveDefaultSaveFormatCache = null;
 
@@ -24207,12 +24289,111 @@
 
   function computeNotebookContentHash(nb, pagesList) {
     if (!nb) return '';
-    const payload = serializeNotebookForDriveSync(nb, pagesList);
-    const canonical = {
-      ...payload,
-      notebook: { ...payload.notebook, updatedAt: 0 }
+    let h1 = 0x811c9dc5;
+    let h2 = 0x9e3779b9;
+    let idx = 0;
+    const feedInt = (v) => {
+      const n = v | 0;
+      h1 ^= (n & 0xffff);
+      h1 = Math.imul(h1, 0x01000193);
+      h2 ^= ((n >>> 16) ^ idx) & 0xffff;
+      h2 = Math.imul(h2, 0x85ebca6b);
+      idx++;
     };
-    return fnv1aDualHex(JSON.stringify(canonical));
+    const feedStr = (s) => {
+      const str = s == null ? '' : String(s);
+      for (let i = 0; i < str.length; i++) {
+        const c = str.charCodeAt(i);
+        h1 ^= c;
+        h1 = Math.imul(h1, 0x01000193);
+        h2 ^= (c + idx) & 0xffff;
+        h2 = Math.imul(h2, 0x85ebca6b);
+        idx++;
+      }
+      feedInt(0x7fff);
+    };
+
+    feedStr(nb.id);
+    feedStr(nb.title || 'Sans titre');
+    feedStr(nb.coverColor || '#2563eb');
+    feedStr(nb.coverStyle || 'simple');
+    feedStr(nb.defaultPaperType || 'grid');
+    feedStr(nb.folderId || '');
+    feedInt(nb.starred ? 1 : 0);
+    if (Array.isArray(nb.outline) && nb.outline.length > 0) {
+      feedStr(JSON.stringify(nb.outline));
+    }
+
+    const pages = (Array.isArray(pagesList) ? pagesList : (state.pagesByNotebook.get(nb.id) || []))
+      .slice()
+      .sort((a, b) => (a.order || 0) - (b.order || 0));
+    feedInt(pages.length);
+
+    for (let pi = 0; pi < pages.length; pi++) {
+      const p = pages[pi];
+      feedStr(p.id);
+      feedInt(p.order || 0);
+      feedStr(p.title || '');
+      feedStr(p.paperType || 'grid');
+      feedStr(p.paperTone || 'ivory');
+      feedInt(p.gridSize || 28);
+      feedStr(p.viewMode || 'infinite');
+      feedStr(p.pageSize || '');
+      feedStr(p.pageOrientation || '');
+      feedInt(Math.round(p.pageWidth || 0));
+      feedInt(Math.round(p.pageHeight || 0));
+      feedStr(p.pdfId || '');
+      feedInt(p.pdfPageNumber || 0);
+      feedInt(p.rotation || 0);
+      feedInt(p.bookmarked ? 1 : 0);
+
+      const strokes = p.strokes || [];
+      feedInt(strokes.length);
+      for (let si = 0; si < strokes.length; si++) {
+        const s = strokes[si];
+        feedStr(s.id);
+        feedStr(s.tool);
+        feedStr(s.penStyle || 'fountain');
+        feedStr(s.lineStyle || 'solid');
+        feedStr(s.color);
+        feedInt(Math.round((s.size || 0) * 100));
+        const pts = s.points || [];
+        feedInt(pts.length);
+        for (let k = 0; k < pts.length; k++) {
+          const pt = pts[k];
+          feedInt(Math.round((pt.x || 0) * 100));
+          feedInt(Math.round((pt.y || 0) * 100));
+          feedInt(Math.round((pt.pressure ?? 0.5) * 1000));
+        }
+      }
+
+      if (p.shapes && p.shapes.length > 0) feedStr(JSON.stringify(p.shapes));
+      if (p.texts && p.texts.length > 0) feedStr(JSON.stringify(p.texts));
+      if (p.tapes && p.tapes.length > 0) feedStr(JSON.stringify(p.tapes));
+      if (p.images && p.images.length > 0) {
+        feedInt(p.images.length);
+        for (let ii = 0; ii < p.images.length; ii++) {
+          const im = p.images[ii];
+          const src = typeof im.src === 'string' ? im.src : '';
+          const mid = src.length >> 1;
+          feedStr(im.id);
+          feedInt(Math.round(im.x || 0));
+          feedInt(Math.round(im.y || 0));
+          feedInt(Math.round(im.width || 0));
+          feedInt(Math.round(im.height || 0));
+          feedInt(src.length);
+          if (src.length > 256) {
+            feedStr(src.slice(0, 64));
+            feedStr(src.slice(mid, mid + 64));
+            feedStr(src.slice(-64));
+          } else {
+            feedStr(src);
+          }
+        }
+      }
+    }
+
+    return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
   }
 
   async function ensureGdriveInkflowSyncFolderId(actionLabel = 'Synchronisation InkFlow', fetchOpts = {}) {
@@ -24325,12 +24506,21 @@
     return await res.json();
   }
 
-  async function uploadOrUpdateNotebookPdfOnDrive(folderId, nb, pages, contentHash, existingDriveFileId, actionLabel, fetchOpts, customFileName = null) {
+  async function uploadOrUpdateNotebookPdfOnDrive(folderId, nb, pages, contentHash, existingDriveFileId, actionLabel, fetchOpts, customFileName = null, { auto = false } = {}) {
     const orderedPages = (Array.isArray(pages) ? pages : (state.pagesByNotebook.get(nb.id) || []))
       .slice()
       .sort((a, b) => (a.order || 0) - (b.order || 0));
-    const pdfBytes = await buildPdfBytesForPages(orderedPages, { silent: true });
+    const pdfBytes = await buildPdfBytesForPages(orderedPages, {
+      silent: true,
+      yieldForUi: true,
+      abortOnDrawing: Boolean(auto)
+    });
     if (!pdfBytes || !pdfBytes.length) {
+      if (auto && state.isDrawing) {
+        const abortErr = new Error('Synchro PDF différée pendant l’écriture');
+        abortErr.code = 'DEFERRED_FOR_DRAWING';
+        throw abortErr;
+      }
       throw new Error('Impossible de générer le PDF du cahier.');
     }
     const fileName = customFileName || sanitizeDriveNotebookFilename('', nb.title || 'Cahier', 'pdf');
@@ -24461,6 +24651,7 @@
     const auto = Boolean(options.auto);
     const strategy = options.strategy || 'keep-both'; // 'keep-both' | 'local-wins' | 'remote-wins'
     const onlyNotebookId = options.onlyNotebookId || null;
+    const onlyDirty = Boolean(options.onlyDirty);
     const actionLabel = 'Synchronisation Google Drive';
 
     if (gdriveSyncState.inFlight) return null;
@@ -24492,9 +24683,11 @@
       const allLocalNotebooks = (state.notebooks || []).filter((n) => !n.trashedAt);
       const localNotebooks = onlyNotebookId
         ? allLocalNotebooks.filter((n) => n.id === onlyNotebookId)
-        : allLocalNotebooks;
+        : (onlyDirty && gdriveSyncState.dirtyNotebookIds.size > 0
+          ? allLocalNotebooks.filter((n) => gdriveSyncState.dirtyNotebookIds.has(n.id))
+          : allLocalNotebooks);
 
-      const needsDefaultFolder = !onlyNotebookId || localNotebooks.some((nb) => !resolveEffectiveDriveTargetForNotebook(nb));
+      const needsDefaultFolder = (!onlyNotebookId && !onlyDirty) || localNotebooks.some((nb) => !resolveEffectiveDriveTargetForNotebook(nb));
       const remoteJsonByNbId = new Map();
       const remotePdfByNbId = new Map();
       const globalDefaultFormat = options.format
@@ -24536,7 +24729,17 @@
       let localUiChanged = false;
 
       // 1. Synchronise chaque cahier local vers sa cible précise (ou vers InkFlow/ par défaut) au format choisi (.json ou .pdf)
-      for (const nb of localNotebooks) {
+      let deferredForDrawing = false;
+      for (let nbIdx = 0; nbIdx < localNotebooks.length; nbIdx++) {
+        const nb = localNotebooks[nbIdx];
+        if (auto && nbIdx > 0 && typeof yieldToMainFrame === 'function') {
+          await yieldToMainFrame();
+        }
+        if (auto && state.isDrawing) {
+          gdriveSyncState.dirtyNotebookIds.add(nb.id);
+          deferredForDrawing = true;
+          break;
+        }
         const pages = state.pagesByNotebook.get(nb.id) || [];
         const localHash = computeNotebookContentHash(nb, pages);
         const effTarget = resolveEffectiveDriveTargetForNotebook(nb);
@@ -24579,7 +24782,7 @@
             report.skipped.push(nb.id);
           } else {
             const uploadedPdf = await uploadOrUpdateNotebookPdfOnDrive(
-              targetParentFolderId, nb, pages, localHash, remote ? remote.id : null, actionLabel, fetchOpts, targetFileName
+              targetParentFolderId, nb, pages, localHash, remote ? remote.id : null, actionLabel, fetchOpts, targetFileName, { auto }
             );
             gdriveSyncState.notebooks[syncKey] = {
               driveFileId: uploadedPdf.id,
@@ -24715,8 +24918,8 @@
         }
       }
 
-      // 2. Télécharge les cahiers .json présents uniquement dans InkFlow/ sur Drive (hors synchro unitaire et hors fichiers PDF)
-      if (!onlyNotebookId) {
+      // 2. Télécharge les cahiers .json présents uniquement dans InkFlow/ sur Drive (hors synchro unitaire/incrémentale locale et hors fichiers PDF)
+      if (!onlyNotebookId && !onlyDirty && !deferredForDrawing) {
         for (const [remoteNbId, rf] of remoteJsonByNbId.entries()) {
           if (localById.has(remoteNbId)) continue;
           const remotePayload = await downloadNotebookFromDrive(rf.id, actionLabel, fetchOpts);
@@ -24737,7 +24940,12 @@
       }
 
       if (onlyNotebookId) gdriveSyncState.dirtyNotebookIds.delete(onlyNotebookId);
-      else gdriveSyncState.dirtyNotebookIds.clear();
+      else if (!deferredForDrawing) gdriveSyncState.dirtyNotebookIds.clear();
+      else {
+        for (const id of report.uploaded) gdriveSyncState.dirtyNotebookIds.delete(id);
+        for (const id of report.skipped) gdriveSyncState.dirtyNotebookIds.delete(id);
+        scheduleDeferredDirtyDriveSync(GDRIVE_SYNC_IDLE_QUIET_MS);
+      }
       gdriveSyncState.lastReport = report;
       saveGdriveSyncMeta();
       state.gdriveLastSyncAt = report.at;
@@ -24762,6 +24970,10 @@
       return report;
     } catch (err) {
       renderGdriveAccountUi();
+      if (err && err.code === 'DEFERRED_FOR_DRAWING') {
+        scheduleDeferredDirtyDriveSync(GDRIVE_SYNC_IDLE_QUIET_MS);
+        return null;
+      }
       if (err && err.code === 'NETWORK') {
         gdrivePendingAutoBackup = true;
         return null;
@@ -24802,19 +25014,27 @@
     return await syncSingleNotebookWithGoogleDrive(nb.id, { auto: false, format: 'pdf' });
   }
 
+  function scheduleDeferredDirtyDriveSync(delayMs = GDRIVE_SYNC_DEBOUNCE_MS) {
+    if (gdriveSyncState.debounceTimer) clearTimeout(gdriveSyncState.debounceTimer);
+    gdriveSyncState.debounceTimer = setTimeout(() => {
+      gdriveSyncState.debounceTimer = null;
+      if (!isGdriveLinked() || !isNetworkAvailable() || gdriveSyncState.dirtyNotebookIds.size === 0) return;
+      // N'interrompt jamais une session d'écriture : attend 6 s de vrai repos du stylet avant de lancer la synchro auto
+      if (isUserRecentlyInteractingForSync()) {
+        scheduleDeferredDirtyDriveSync(GDRIVE_SYNC_IDLE_QUIET_MS);
+        return;
+      }
+      syncNotebooksIncrementalWithGoogleDrive({ auto: true, onlyDirty: true });
+    }, delayMs);
+  }
+
   function notifyLocalNotebookMutatedForDriveSync(notebookId) {
     if (!notebookId) return;
     gdriveSyncState.dirtyNotebookIds.add(notebookId);
     const nb = (state.notebooks || []).find((n) => n.id === notebookId);
     const hasExplicitTarget = Boolean(nb && nb.driveTarget);
     if ((!state.gdriveAutoBackup && !hasExplicitTarget) || !isGdriveLinked() || !isNetworkAvailable()) return;
-    if (gdriveSyncState.debounceTimer) clearTimeout(gdriveSyncState.debounceTimer);
-    gdriveSyncState.debounceTimer = setTimeout(() => {
-      gdriveSyncState.debounceTimer = null;
-      if (isGdriveLinked() && isNetworkAvailable() && !state.isDrawing) {
-        syncNotebooksIncrementalWithGoogleDrive({ auto: true });
-      }
-    }, GDRIVE_SYNC_DEBOUNCE_MS);
+    scheduleDeferredDirtyDriveSync(GDRIVE_SYNC_DEBOUNCE_MS);
   }
 
   // >>> MODULE: src/11-detente.js
@@ -28553,6 +28773,13 @@
 
     // Sauvegarde automatique : synchro incrémentale différée hors connexion, relancée au retour du réseau
     const runGdriveAutoBackupTick = () => {
+      // Ne jamais déclencher une sauvegarde lourde pendant que l'utilisateur écrit ou vient de lever le stylet
+      if (typeof isUserRecentlyInteractingForSync === 'function' && isUserRecentlyInteractingForSync()) {
+        setTimeout(() => {
+          if (state.gdriveAutoBackup && (!isUserRecentlyInteractingForSync())) runGdriveAutoBackupTick();
+        }, 8000);
+        return;
+      }
       if (state.gdriveLocalDirHandle) syncToLocalDriveFolderNow();
       else if (isGdriveLinked()) {
         if (typeof syncNotebooksIncrementalWithGoogleDrive === 'function') {
@@ -34461,6 +34688,7 @@
       syncNotebooksIncrementalWithGoogleDrive,
       syncSingleNotebookWithGoogleDrive,
       saveNotebookToGoogleDriveAsPdf,
+      isUserRecentlyInteractingForSync,
       getGdriveDefaultSaveFormat,
       setGdriveDefaultSaveFormat,
       sanitizeDriveNotebookFilename,

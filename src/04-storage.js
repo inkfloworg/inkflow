@@ -242,10 +242,21 @@
             }))
             : []
         })),
-        shapes: JSON.parse(JSON.stringify(page.shapes || [])),
-        texts: JSON.parse(JSON.stringify(page.texts || [])),
-        tapes: JSON.parse(JSON.stringify(page.tapes || [])),
-        images: JSON.parse(JSON.stringify(page.images || [])),
+        shapes: (page.shapes || []).map((sh) => ({
+          ...sh,
+          vertices: Array.isArray(sh.vertices) ? sh.vertices.map((v) => ({ x: v.x, y: v.y })) : undefined,
+          startConnection: sh.startConnection ? { ...sh.startConnection } : undefined,
+          endConnection: sh.endConnection ? { ...sh.endConnection } : undefined
+        })),
+        texts: (page.texts || []).map((tb) => ({
+          ...tb,
+          frameStyle: tb.frameStyle ? { ...tb.frameStyle } : undefined
+        })),
+        tapes: (page.tapes || []).map((tp) => ({
+          ...tp,
+          points: Array.isArray(tp.points) ? tp.points.map((p) => ({ x: p.x, y: p.y })) : undefined
+        })),
+        images: (page.images || []).map((im) => ({ ...im })),
         rotation: page.rotation || 0,
         bookmarked: Boolean(page.bookmarked),
         thumbnail: page.thumbnail || null,

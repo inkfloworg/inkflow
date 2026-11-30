@@ -3733,6 +3733,13 @@
 
     // Sauvegarde automatique : synchro incrémentale différée hors connexion, relancée au retour du réseau
     const runGdriveAutoBackupTick = () => {
+      // Ne jamais déclencher une sauvegarde lourde pendant que l'utilisateur écrit ou vient de lever le stylet
+      if (typeof isUserRecentlyInteractingForSync === 'function' && isUserRecentlyInteractingForSync()) {
+        setTimeout(() => {
+          if (state.gdriveAutoBackup && (!isUserRecentlyInteractingForSync())) runGdriveAutoBackupTick();
+        }, 8000);
+        return;
+      }
       if (state.gdriveLocalDirHandle) syncToLocalDriveFolderNow();
       else if (isGdriveLinked()) {
         if (typeof syncNotebooksIncrementalWithGoogleDrive === 'function') {

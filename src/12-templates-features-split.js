@@ -4570,6 +4570,7 @@
       syncNotebooksIncrementalWithGoogleDrive,
       syncSingleNotebookWithGoogleDrive,
       saveNotebookToGoogleDriveAsPdf,
+      isUserRecentlyInteractingForSync,
       getGdriveDefaultSaveFormat,
       setGdriveDefaultSaveFormat,
       sanitizeDriveNotebookFilename,

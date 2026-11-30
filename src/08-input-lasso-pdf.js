@@ -4002,7 +4002,11 @@
     return { notebook: targetNb, pages: createdPages, pdfId };
   }
 
-  async function buildPdfBytesForPages(pagesToExport, { silent = false } = {}) {
+  function yieldToMainFrame() {
+    return new Promise((resolve) => setTimeout(resolve, 0));
+  }
+
+  async function buildPdfBytesForPages(pagesToExport, { silent = false, yieldForUi = false, abortOnDrawing = false } = {}) {
     if (typeof window === 'undefined' || !window.PDFLib) {
       if (!silent) showToast('Erreur : pdf-lib non disponible');
       return null;
@@ -4020,8 +4024,20 @@
     const fontReg = await outPdf.embedFont(StandardFonts.Helvetica);
     const fontBold = await outPdf.embedFont(StandardFonts.HelveticaBold);
     const loadedSourcePdfs = new Map();
+    let sliceStartMs = performance.now();
+    const maybeYieldSlice = async () => {
+      if (!yieldForUi) return false;
+      if (abortOnDrawing && state.isDrawing) return true;
+      if (performance.now() - sliceStartMs >= 6) {
+        await yieldToMainFrame();
+        sliceStartMs = performance.now();
+        if (abortOnDrawing && state.isDrawing) return true;
+      }
+      return false;
+    };
 
     for (let pIdx = 0; pIdx < list.length; pIdx++) {
+      if (await maybeYieldSlice()) return null;
       const page = list[pIdx];
       let pdfPage = null;
 
@@ -4270,15 +4286,19 @@
         }
       }
 
-      // 4. Dessine les traits de stylo vectoriels avec sensibilité à la pression
-      for (const s of (page.strokes || [])) {
+      // 4. Dessine les traits de stylo vectoriels (regroupés en chemins SVG par épaisseur pour rester ~10× plus rapide sans bloquer le thread principal)
+      const penStrokes = page.strokes || [];
+      for (let sIdx = 0; sIdx < penStrokes.length; sIdx++) {
+        if ((sIdx & 7) === 7 && await maybeYieldSlice()) return null;
+        const s = penStrokes[sIdx];
         if (s.tool === 'highlighter' || !s.points || s.points.length === 0) continue;
         const col = parseHexToPdfRgb(s.color || '#1e293b');
         const baseSize = s.size || 5;
         const isDynamic = s.pressureMode !== 'uniform';
+        const pts = s.points;
 
-        if (s.points.length === 1) {
-          const p0 = s.points[0];
+        if (pts.length === 1) {
+          const p0 = pts[0];
           const pFactor = isDynamic ? Math.max(0.35, p0.pressure || 0.5) : 0.8;
           const r = Math.max(0.8, baseSize * 0.5 * pFactor * scaleLen);
           pdfPage.drawCircle({
@@ -4288,22 +4308,64 @@
             color: col,
             opacity: 1
           });
-        } else {
-          for (let i = 1; i < s.points.length; i++) {
-            const p0 = s.points[i - 1];
-            const p1 = s.points[i];
-            const avgP = ((p0.pressure ?? 0.5) + (p1.pressure ?? 0.5)) * 0.5;
-            const widthFactor = isDynamic ? (0.36 + avgP * 0.88) : 0.78;
-            const segThickness = Math.max(0.65, baseSize * widthFactor * scaleLen);
-            pdfPage.drawLine({
-              start: { x: toPdfX(p0.x), y: toPdfY(p0.y) },
-              end: { x: toPdfX(p1.x), y: toPdfY(p1.y) },
-              thickness: segThickness,
-              color: col,
-              opacity: 1,
-              lineCap: LineCapStyle ? LineCapStyle.Round : undefined
-            });
+        } else if (!isDynamic) {
+          const thickness = Math.max(0.65, baseSize * 0.78 * scaleLen);
+          let d = `M ${(pts[0].x * scaleX).toFixed(2)} ${(pts[0].y * scaleY).toFixed(2)}`;
+          let lastX = pts[0].x;
+          let lastY = pts[0].y;
+          for (let i = 1; i < pts.length; i++) {
+            const p = pts[i];
+            if (i < pts.length - 1 && Math.hypot(p.x - lastX, p.y - lastY) < 1.5) continue;
+            d += ` L ${(p.x * scaleX).toFixed(2)} ${(p.y * scaleY).toFixed(2)}`;
+            lastX = p.x;
+            lastY = p.y;
           }
+          pdfPage.drawSvgPath(d, {
+            x: 0,
+            y: pdfH,
+            borderColor: col,
+            borderWidth: thickness,
+            borderOpacity: 1,
+            borderLineCap: LineCapStyle ? LineCapStyle.Round : undefined,
+            borderLineJoin: LineJoinStyle ? LineJoinStyle.Round : undefined
+          });
+        } else {
+          // Regroupe les segments consécutifs d'épaisseur proche dans un même drawSvgPath (préserve la pression tout en réduisant ~10× les appels pdf-lib)
+          let runPath = '';
+          let runWidth = -1;
+          let prevPt = pts[0];
+          const flushRun = () => {
+            if (!runPath) return;
+            pdfPage.drawSvgPath(runPath, {
+              x: 0,
+              y: pdfH,
+              borderColor: col,
+              borderWidth: runWidth,
+              borderOpacity: 1,
+              borderLineCap: LineCapStyle ? LineCapStyle.Round : undefined,
+              borderLineJoin: LineJoinStyle ? LineJoinStyle.Round : undefined
+            });
+            runPath = '';
+          };
+          for (let i = 1; i < pts.length; i++) {
+            const p1 = pts[i];
+            if (i < pts.length - 1 && Math.hypot(p1.x - prevPt.x, p1.y - prevPt.y) < 1.8) continue;
+            const avgP = ((prevPt.pressure ?? 0.5) + (p1.pressure ?? 0.5)) * 0.5;
+            const widthFactor = 0.36 + avgP * 0.88;
+            const segW = Math.round(Math.max(0.65, baseSize * widthFactor * scaleLen) * 4) / 4;
+            if (!runPath) {
+              runWidth = segW;
+              runPath = `M ${(prevPt.x * scaleX).toFixed(2)} ${(prevPt.y * scaleY).toFixed(2)} L ${(p1.x * scaleX).toFixed(2)} ${(p1.y * scaleY).toFixed(2)}`;
+            } else if (Math.abs(segW - runWidth) <= 0.35) {
+              runPath += ` L ${(p1.x * scaleX).toFixed(2)} ${(p1.y * scaleY).toFixed(2)}`;
+            } else {
+              flushRun();
+              runWidth = segW;
+              runPath = `M ${(prevPt.x * scaleX).toFixed(2)} ${(prevPt.y * scaleY).toFixed(2)} L ${(p1.x * scaleX).toFixed(2)} ${(p1.y * scaleY).toFixed(2)}`;
+            }
+            prevPt = p1;
+          }
+          flushRun();
         }
       }
 

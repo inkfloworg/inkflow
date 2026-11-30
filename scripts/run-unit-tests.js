@@ -3002,6 +3002,74 @@ async function runTests() {
     return 'Persistance IndexedDB (pageSize, pageOrientation, pageWidth=1091, pageHeight=769), restauration du zoom (1.28) et auto-réparation des feuilles Standard (834×1079) vérifiées.';
   });
 
+  // ------------------------------------------------------------------------
+  // TEST 21 : Prévention des freezes multi-secondes (PDF vectoriel par tranches, interruption si écriture, garde d'inactivité Drive & savePage rapide)
+  // ------------------------------------------------------------------------
+  await runStep('Test 21 : Anti-freeze (PDF découpé par tranches + arrêt si écriture, garde d’inactivité Drive et savePage rapide sans JSON.stringify)', async () => {
+    const nbRes = await api.createNotebookProgrammatically('Test Anti-Freeze', 'grid', '#0072ce');
+    const nb = nbRes.notebook;
+    const pg = nbRes.firstPage;
+    try {
+      const st = api.getState();
+      // 1. Page chargée (250 traits dynamiques + uniformes + image base64 de 400 Ko)
+      const strokes = [];
+      for (let i = 0; i < 250; i++) {
+        const pts = [];
+        for (let k = 0; k < 20; k++) {
+          pts.push({ x: 30 + (i % 10) * 65 + k * 2.5, y: 40 + Math.floor(i / 10) * 28 + Math.sin(k * 0.5) * 4, pressure: 0.35 + (k % 5) * 0.12 });
+        }
+        strokes.push({
+          id: `af_s_${i}`,
+          tool: 'pen',
+          color: '#1e293b',
+          size: 3,
+          pressureMode: i % 2 === 0 ? 'dynamic' : 'uniform',
+          points: pts
+        });
+      }
+      pg.strokes = strokes;
+      pg.images = [{ id: 'af_img_1', x: 50, y: 50, width: 320, height: 200, src: 'data:image/png;base64,' + 'A'.repeat(400000) }];
+
+      // Clonage savePage rapide sans JSON.parse(JSON.stringify(images))
+      const tSave0 = performance.now();
+      await api.db.savePage(pg);
+      const saveMs = performance.now() - tSave0;
+      assert.ok(saveMs < 120, `db.savePage avec image 400 Ko doit rester rapide (${saveMs.toFixed(1)} ms)`);
+
+      // Hash rapide sans passer 400 Ko d'image dans JSON.stringify
+      const tHash0 = performance.now();
+      const h1 = api.computeNotebookContentHash(nb, [pg]);
+      const hashMs = performance.now() - tHash0;
+      assert.ok(h1 && h1.length === 16 && hashMs < 80, `Hash de cahier avec image 400 Ko rapide (${hashMs.toFixed(1)} ms)`);
+
+      // Génération PDF optimisée (groupement drawSvgPath + time-slicing)
+      const tPdf0 = performance.now();
+      const pdfBytes = await api.buildPdfBytesForPages([pg], { silent: true, yieldForUi: true, abortOnDrawing: true });
+      const pdfMs = performance.now() - tPdf0;
+      assert.ok(pdfBytes && pdfBytes.length > 500, 'Le PDF optimisé doit être généré');
+      const parsed = await sandbox.PDFLib.PDFDocument.load(pdfBytes);
+      assert.equal(parsed.getPageCount(), 1, 'Le PDF généré par chemins regroupés doit être 100 % valide');
+
+      // Interruption instantanée si le stylet se pose pendant un export PDF en arrière-plan
+      st.isDrawing = true;
+      const aborted = await api.buildPdfBytesForPages([pg], { silent: true, yieldForUi: true, abortOnDrawing: true });
+      assert.equal(aborted, null, 'Un export PDF auto doit céder immédiatement dès que state.isDrawing passe à true');
+      assert.equal(api.isUserRecentlyInteractingForSync(), true, 'La garde d’inactivité bloque toute synchro auto pendant l’écriture');
+      st.isDrawing = false;
+
+      // Garde d'inactivité : si le stylet vient d'être relevé il y a 500 ms (< 6 s), la synchro auto attend
+      st.lastPointerUpTime = sandbox.performance.now() - 500;
+      assert.equal(api.isUserRecentlyInteractingForSync(), true, 'La synchro auto doit attendre 6 s de repos après le dernier trait');
+      st.lastPointerUpTime = sandbox.performance.now() - 7000;
+      assert.equal(api.isUserRecentlyInteractingForSync(), false, 'Après 6 s de repos, la synchro auto est autorisée');
+
+      return `savePage+image=${saveMs.toFixed(1)}ms, hash=${hashMs.toFixed(1)}ms, PDF 250 traits=${pdfMs.toFixed(0)}ms, arrêt immédiat si écriture et garde 6s vérifiés.`;
+    } finally {
+      api.getState().isDrawing = false;
+      await api.deleteNotebookById(nb.id);
+    }
+  });
+
   console.log('======================================================================');
   console.log(`🎉 TOUS LES TESTS UNITAIRES SONT PASSÉS AVEC SUCCÈS (${results.length}/${results.length})`);
   console.log('======================================================================');
