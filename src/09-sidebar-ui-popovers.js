@@ -5723,12 +5723,10 @@
       }
     });
 
-    dom.btnBackupJson.addEventListener('click', () => {
-      const allPages = [];
-      state.pagesByNotebook.forEach((list) => list.forEach((p) => allPages.push({ ...p, thumbnail: undefined })));
-      downloadBlob(new Blob([JSON.stringify({ notebooks: state.notebooks, pages: allPages }, null, 2)], { type: 'application/json' }), 'plume-studio.json');
+    dom.btnBackupJson?.addEventListener('click', () => {
+      exportAllNotebooksJsonBackup();
     });
-    dom.btnImportJson.addEventListener('click', () => dom.inputImportJson.click());
+    dom.btnImportJson?.addEventListener('click', () => dom.inputImportJson?.click());
     dom.inputImportJson.addEventListener('change', async (e) => {
       const f = e.target.files?.[0];
       if (!f) return;

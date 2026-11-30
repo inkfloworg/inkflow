@@ -3017,6 +3017,15 @@
     return state.filesPageOpen ? closeFilesPage() : openFilesPage();
   }
 
+  function exportAllNotebooksJsonBackup() {
+    const allPages = [];
+    state.pagesByNotebook.forEach((list) => list.forEach((p) => allPages.push({ ...p, thumbnail: undefined })));
+    downloadBlob(
+      new Blob([JSON.stringify({ notebooks: state.notebooks, pages: allPages }, null, 2)], { type: 'application/json' }),
+      'plume-studio.json'
+    );
+  }
+
   function syncAppSettingsModalUi() {
     if (typeof document === 'undefined') return;
     const curTheme = document.documentElement && document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
@@ -3152,7 +3161,7 @@
       openCloudBackupModal('api');
     });
     document.getElementById('btnSettingsExportJson')?.addEventListener('click', () => {
-      if (dom.btnBackupJson && typeof dom.btnBackupJson.click === 'function') dom.btnBackupJson.click();
+      exportAllNotebooksJsonBackup();
     });
     document.getElementById('btnSettingsImportJson')?.addEventListener('click', () => {
       closeAppSettingsModal();
