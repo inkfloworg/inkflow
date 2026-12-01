@@ -1028,7 +1028,14 @@ async function runVerification() {
     throw new Error('Le résumé du modèle dans la modale Nouveau Cahier doit refléter le format et l\'orientation choisis');
   }
 
-  console.log(`✓ [4/4] Import PDF + Export annoté + Plein écran + Pile A4 + Couleurs + Lasso enrichi + Split View + Ruban + Pack #1/#3/#4/#6/#9 + UX Désélection + Sélecteur Feuille Nouveau Cahier vérifiés : ${savedTauriFiles[0].path} (${savedTauriFiles[0].byteLength} octets)`);
+  // Vérification Avance automatique à l'écriture (déplacement droite + retour à la ligne au bord)
+  api.setAutoAdvanceWriting(true);
+  if (!state.autoAdvanceWriting || !sandbox.document.getElementById('gnAutoAdvanceSwitch')?.checked || !sandbox.document.getElementById('chkSettingsAutoAdvance')?.checked) {
+    throw new Error('L\'activation de l\'avance automatique à l\'écriture n\'a pas synchronisé les interrupteurs UI');
+  }
+  api.setAutoAdvanceWriting(false);
+
+  console.log(`✓ [4/4] Import PDF + Export annoté + Plein écran + Pile A4 + Couleurs + Lasso enrichi + Split View + Ruban + Pack #1/#3/#4/#6/#9 + Avance auto écriture vérifiés : ${savedTauriFiles[0].path} (${savedTauriFiles[0].byteLength} octets)`);
 }
 
 runVerification().catch((err) => {

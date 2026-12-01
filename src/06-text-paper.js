@@ -1639,6 +1639,20 @@
 
     // Bordure nette autour de la feuille en format A4 / page bornée (jamais en mode Page Infinie)
     if (!isInfinite) {
+      if (!isThumbnail && state.autoAdvanceWriting && typeof getAutoAdvancePageMetrics === 'function') {
+        const aaMetrics = getAutoAdvancePageMetrics(page);
+        if (aaMetrics && Number.isFinite(aaMetrics.rightWrapWorldX)) {
+          targetCtx.save();
+          targetCtx.strokeStyle = palette.isDark ? 'rgba(96, 165, 250, 0.24)' : 'rgba(0, 114, 206, 0.18)';
+          targetCtx.lineWidth = 1.15 * invZoom;
+          targetCtx.setLineDash([5 * invZoom, 5 * invZoom]);
+          targetCtx.beginPath();
+          targetCtx.moveTo(aaMetrics.rightWrapWorldX, 16);
+          targetCtx.lineTo(aaMetrics.rightWrapWorldX, pageH - 16);
+          targetCtx.stroke();
+          targetCtx.restore();
+        }
+      }
       targetCtx.restore();
       const isAppDark = getBoundedDeskBackdropColor() === '#1d1f25';
       targetCtx.save();
@@ -1685,7 +1699,7 @@
       }
       return { minX, minY, maxX, maxY };
     }
-    if (sh.angle && (sh.type === 'rect' || sh.type === 'ellipse')) {
+    if (sh.angle && (sh.type === 'rect' || sh.type === 'roundedRect' || sh.type === 'ellipse')) {
       const cx = (sh.x1 + sh.x2) * 0.5;
       const cy = (sh.y1 + sh.y2) * 0.5;
       const hw = Math.abs(sh.x2 - sh.x1) * 0.5;
@@ -1694,6 +1708,24 @@
       const ex = Math.abs(hw * c) + Math.abs(hh * s);
       const ey = Math.abs(hw * s) + Math.abs(hh * c);
       return { minX: cx - ex, minY: cy - ey, maxX: cx + ex, maxY: cy + ey };
+    }
+    if (sh.type === 'curvedArrow' && sh.curveCtrl && Number.isFinite(sh.curveCtrl.x) && Number.isFinite(sh.curveCtrl.y)) {
+      const midX = 0.25 * sh.x1 + 0.5 * sh.curveCtrl.x + 0.25 * sh.x2;
+      const midY = 0.25 * sh.y1 + 0.5 * sh.curveCtrl.y + 0.25 * sh.y2;
+      return {
+        minX: Math.min(sh.x1, sh.x2, midX),
+        minY: Math.min(sh.y1, sh.y2, midY),
+        maxX: Math.max(sh.x1, sh.x2, midX),
+        maxY: Math.max(sh.y1, sh.y2, midY)
+      };
+    }
+    if (sh.type === 'elbowArrow' && Number.isFinite(sh.elbowMidY)) {
+      return {
+        minX: Math.min(sh.x1, sh.x2),
+        minY: Math.min(sh.y1, sh.y2, sh.elbowMidY),
+        maxX: Math.max(sh.x1, sh.x2),
+        maxY: Math.max(sh.y1, sh.y2, sh.elbowMidY)
+      };
     }
     return {
       minX: Math.min(sh.x1, sh.x2),
@@ -1766,7 +1798,7 @@
       return Boolean(sh.filled && pointInPolygon(wx, wy, verts));
     }
     if (sh.type === 'elbowArrow') {
-      const midY = (sh.y1 + sh.y2) * 0.5;
+      const midY = Number.isFinite(sh.elbowMidY) ? sh.elbowMidY : (sh.y1 + sh.y2) * 0.5;
       const p0 = { x: sh.x1, y: sh.y1 };
       const p1 = { x: sh.x1, y: midY };
       const p2 = { x: sh.x2, y: midY };
@@ -1777,12 +1809,26 @@
         pointToSegmentDist(pt, p2, p3) <= thr;
     }
     if (sh.type === 'curvedArrow') {
-      const dy = sh.y2 - sh.y1;
-      const cp1x = sh.x1, cp1y = sh.y1 + dy * 0.65;
-      const cp2x = sh.x2, cp2y = sh.y2 - dy * 0.65;
       const pt = { x: wx, y: wy };
       let prev = { x: sh.x1, y: sh.y1 };
       const steps = 14;
+      if (sh.curveCtrl && Number.isFinite(sh.curveCtrl.x) && Number.isFinite(sh.curveCtrl.y)) {
+        const cxCtrl = sh.curveCtrl.x, cyCtrl = sh.curveCtrl.y;
+        for (let s = 1; s <= steps; s++) {
+          const t = s / steps;
+          const mt = 1 - t;
+          const cur = {
+            x: mt * mt * sh.x1 + 2 * mt * t * cxCtrl + t * t * sh.x2,
+            y: mt * mt * sh.y1 + 2 * mt * t * cyCtrl + t * t * sh.y2
+          };
+          if (pointToSegmentDist(pt, prev, cur) <= thr) return true;
+          prev = cur;
+        }
+        return false;
+      }
+      const dy = sh.y2 - sh.y1;
+      const cp1x = sh.x1, cp1y = sh.y1 + dy * 0.65;
+      const cp2x = sh.x2, cp2y = sh.y2 - dy * 0.65;
       for (let s = 1; s <= steps; s++) {
         const t = s / steps;
         const mt = 1 - t;
@@ -1936,9 +1982,9 @@
       if (filled) targetCtx.fill();
       targetCtx.stroke();
     } else if (type === 'elbowArrow') {
-      const midY = (y1 + y2) * 0.5;
+      const midY = Number.isFinite(shape.elbowMidY) ? shape.elbowMidY : (y1 + y2) * 0.5;
       const dotR = Math.max(3, strokeSz * 0.95);
-      const startAng = y2 >= y1 ? -Math.PI / 2 : Math.PI / 2;
+      const startAng = midY >= y1 ? -Math.PI / 2 : Math.PI / 2;
       if (startArrow === 'none') {
         targetCtx.save();
         if (typeof targetCtx.setLineDash === 'function') targetCtx.setLineDash([]);
@@ -1947,7 +1993,7 @@
         targetCtx.stroke();
         targetCtx.restore();
       }
-      const startY = startArrow === 'none' ? y1 + (y2 >= y1 ? dotR : -dotR) : y1;
+      const startY = startArrow === 'none' ? y1 + (midY >= y1 ? dotR : -dotR) : y1;
       targetCtx.beginPath();
       tracePolygonPath(targetCtx, [
         { x: x1, y: startY },
@@ -1963,8 +2009,7 @@
     } else if (type === 'curvedArrow') {
       const dx = x2 - x1, dy = y2 - y1;
       const dotR = Math.max(3, strokeSz * 0.95);
-      const cp1x = x1, cp1y = y1 + dy * 0.65;
-      const cp2x = x2, cp2y = y2 - dy * 0.65;
+      const hasCustomCtrl = Boolean(shape.curveCtrl && Number.isFinite(shape.curveCtrl.x) && Number.isFinite(shape.curveCtrl.y));
       if (startArrow === 'none') {
         targetCtx.save();
         if (typeof targetCtx.setLineDash === 'function') targetCtx.setLineDash([]);
@@ -1973,16 +2018,27 @@
         targetCtx.stroke();
         targetCtx.restore();
       }
+      let startAng, ang;
       targetCtx.beginPath();
       targetCtx.moveTo(x1, y1);
-      targetCtx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, x2, y2);
-      targetCtx.stroke();
-      const tangStartX = (cp1x - x1) || dx;
-      const tangStartY = (cp1y - y1) || dy;
-      const startAng = Math.atan2(-tangStartY, -tangStartX);
-      const tangX = (x2 - cp2x) || dx;
-      const tangY = (y2 - cp2y) || dy;
-      const ang = Math.atan2(tangY, tangX);
+      if (hasCustomCtrl) {
+        const cxCtrl = shape.curveCtrl.x, cyCtrl = shape.curveCtrl.y;
+        targetCtx.quadraticCurveTo(cxCtrl, cyCtrl, x2, y2);
+        targetCtx.stroke();
+        startAng = Math.atan2(-(cyCtrl - y1) || -dy, -(cxCtrl - x1) || -dx);
+        ang = Math.atan2((y2 - cyCtrl) || dy, (x2 - cxCtrl) || dx);
+      } else {
+        const cp1x = x1, cp1y = y1 + dy * 0.65;
+        const cp2x = x2, cp2y = y2 - dy * 0.65;
+        targetCtx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, x2, y2);
+        targetCtx.stroke();
+        const tangStartX = (cp1x - x1) || dx;
+        const tangStartY = (cp1y - y1) || dy;
+        startAng = Math.atan2(-tangStartY, -tangStartX);
+        const tangX = (x2 - cp2x) || dx;
+        const tangY = (y2 - cp2y) || dy;
+        ang = Math.atan2(tangY, tangX);
+      }
       const effEnd = endArrow !== 'none' ? endArrow : 'open';
       if (startArrow !== 'none') drawShapeArrowhead(targetCtx, x1, y1, startAng, startArrow, strokeSz, strokeCol);
       drawShapeArrowhead(targetCtx, x2, y2, ang, effEnd, strokeSz, strokeCol);
@@ -1994,13 +2050,18 @@
         targetCtx.stroke();
       }
     } else if (type === 'roundedRect') {
-      const rx = Math.min(x1, x2), ry = Math.min(y1, y2);
+      const cx = (x1 + x2) * 0.5, cy = (y1 + y2) * 0.5;
       const rw = Math.abs(x2 - x1), rh = Math.abs(y2 - y1);
       const rad = isRounded ? Math.min(rw, rh) * 0.28 : 0;
-      if (rad > 0 && targetCtx.roundRect) targetCtx.roundRect(rx, ry, rw, rh, rad);
-      else targetCtx.rect(rx, ry, rw, rh);
+      targetCtx.save();
+      targetCtx.translate(cx, cy);
+      if (angle) targetCtx.rotate(angle);
+      targetCtx.beginPath();
+      if (rad > 0 && targetCtx.roundRect) targetCtx.roundRect(-rw * 0.5, -rh * 0.5, rw, rh, rad);
+      else targetCtx.rect(-rw * 0.5, -rh * 0.5, rw, rh);
       if (filled) targetCtx.fill();
       targetCtx.stroke();
+      targetCtx.restore();
     } else if (type === 'triangle' || type === 'polygon') {
       const verts = getShapeVertices(shape);
       if (verts && verts.length >= 3) {

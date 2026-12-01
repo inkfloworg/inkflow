@@ -1150,6 +1150,7 @@
       runPdfAndNotebookSearch(pdfSearchState.query, { preservePage: false });
     }
     if (prevNbId && prevNbId !== nbId) {
+      cancelAutoAdvanceTimer(true);
       restoreNotebookViewportOrFit(nbId, getActivePage());
     }
     updateUndoRedoButtons();
@@ -1162,6 +1163,7 @@
   function selectPage(pageId) {
     const changed = state.activePageId !== pageId;
     if (changed) {
+      cancelAutoAdvanceTimer(true);
       // Finalise immédiatement le trait en cours sur l'ancienne page et lance sa sauvegarde isolée
       finalizeActiveDrawingOnCurrentPage();
       flushPendingPageSaves();
@@ -3139,6 +3141,10 @@
 
     const holdSw = document.getElementById('gnHoldToShapeSwitch');
     if (holdSw) holdSw.checked = Boolean(state.autoShapeEnabled);
+    const autoAdvSw = document.getElementById('gnAutoAdvanceSwitch');
+    if (autoAdvSw) autoAdvSw.checked = Boolean(state.autoAdvanceWriting);
+    const pencilAutoAdvSw = document.getElementById('gnPencilAutoAdvanceSwitch');
+    if (pencilAutoAdvSw) pencilAutoAdvSw.checked = Boolean(state.autoAdvanceWriting);
     const scribSw = document.getElementById('gnScribbleEraseSwitch');
     if (scribSw) scribSw.checked = Boolean(state.scribbleToErase);
     const scribShSw = document.getElementById('gnScribbleEraseShapesHlSwitch');
@@ -3535,6 +3541,19 @@
       holdSw.addEventListener('change', (e) => {
         state.autoShapeEnabled = e.target.checked;
         if (dom.autoShapeToggle) dom.autoShapeToggle.checked = state.autoShapeEnabled;
+      });
+    }
+
+    const autoAdvSw = document.getElementById('gnAutoAdvanceSwitch');
+    if (autoAdvSw) {
+      autoAdvSw.addEventListener('change', (e) => {
+        setAutoAdvanceWriting(Boolean(e.target.checked), { silent: false });
+      });
+    }
+    const pencilAutoAdvSw = document.getElementById('gnPencilAutoAdvanceSwitch');
+    if (pencilAutoAdvSw) {
+      pencilAutoAdvSw.addEventListener('change', (e) => {
+        setAutoAdvanceWriting(Boolean(e.target.checked), { silent: false });
       });
     }
 
@@ -5017,6 +5036,16 @@
         });
       });
     }
+    const btnQuickEditShape = document.getElementById('btnQuickEditShapeLasso');
+    if (btnQuickEditShape) {
+      btnQuickEditShape.addEventListener('click', (e) => {
+        if (e && e.stopPropagation) e.stopPropagation();
+        if (state.selectedIds.shapes.size === 1) {
+          const onlyId = [...state.selectedIds.shapes][0];
+          selectShapeForEditing(onlyId);
+        }
+      });
+    }
     if (dom.btnQuickDupLasso) dom.btnQuickDupLasso.addEventListener('click', (e) => { e.stopPropagation(); duplicateLassoSelection(); });
     if (dom.btnQuickRecogLasso) dom.btnQuickRecogLasso.addEventListener('click', (e) => { e.stopPropagation(); openRecognitionModal(); });
     if (dom.btnQuickDelLasso) dom.btnQuickDelLasso.addEventListener('click', (e) => { e.stopPropagation(); deleteLassoSelection(); });
@@ -5101,6 +5130,10 @@
           applySelectedShapeColor(e.target.value);
         });
       }
+      const deformVertsBtn = document.getElementById('btnShapeEditDeformVerts');
+      if (deformVertsBtn) deformVertsBtn.addEventListener('click', (e) => { if (e && e.stopPropagation) e.stopPropagation(); convertRectToEditablePolygon(); });
+      const removePtBtn = document.getElementById('btnShapeEditRemovePoint');
+      if (removePtBtn) removePtBtn.addEventListener('click', (e) => { if (e && e.stopPropagation) e.stopPropagation(); removeSelectedShapeControlPoint(); });
       const dupBtn = document.getElementById('btnShapeEditDup');
       if (dupBtn) dupBtn.addEventListener('click', (e) => { if (e && e.stopPropagation) e.stopPropagation(); duplicateSelectedShape(); });
       const delBtn = document.getElementById('btnShapeEditDel');

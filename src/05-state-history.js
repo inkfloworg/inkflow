@@ -70,6 +70,8 @@
     eraserMode: 'stroke',
     eraserHighlighterOnly: false,
     eraserAutoDeselect: false,
+    autoAdvanceWriting: false,
+    autoAdvanceSpeed: 'normal',
     eraserFilters: { pen: true, pencil: true, highlighter: true, tape: true },
     lassoMode: 'freehand',
     lassoStartWorld: null,
@@ -103,6 +105,8 @@
     shapeEndArrow: 'none',
     shapeHoverConnection: null,
     selectedShapeId: null,
+    shapeEditAutoAfterPlace: false,
+    selectedShapeVertexIndex: null,
     shapeEditDrag: null,
     pendingShapeTapCandidateId: null,
     pendingShapeTapStartScreen: null,
@@ -1174,6 +1178,8 @@
     if (dom.colorDotCursor) dom.colorDotCursor.style.display = 'none';
     state.shapeHoverConnection = null;
     state.selectedShapeId = null;
+    state.shapeEditAutoAfterPlace = false;
+    state.selectedShapeVertexIndex = null;
     state.shapeEditDrag = null;
     state.pendingShapeTapCandidateId = null;
     state.pendingShapeTapStartScreen = null;
@@ -1868,7 +1874,13 @@
       const scaledW = b.width * zoom;
       let clampedX = panX;
 
-      if (scaledW <= vw - 32) {
+      if (state.autoAdvanceWriting) {
+        // Avance automatique à l'écriture : débattement horizontal confortable quel que soit le zoom
+        const marginX = Math.max(160, Math.round(vw * 0.62));
+        const minPanX = Math.min(vw - scaledW - marginX, marginX - scaledW);
+        const maxPanX = Math.max(marginX, vw - marginX);
+        clampedX = Math.max(minPanX, Math.min(maxPanX, panX));
+      } else if (scaledW <= vw - 32) {
         const centerX = (vw - scaledW) / 2;
         const slackX = Math.min(120, vw * 0.16);
         clampedX = Math.max(centerX - slackX, Math.min(centerX + slackX, panX));
@@ -1880,9 +1892,12 @@
       }
 
       const vLimits = getBoundedVerticalScrollLimits(zoom, page);
-      const clampedY = vLimits
-        ? Math.max(vLimits.minPanY, Math.min(vLimits.maxPanY, panY))
-        : panY;
+      let clampedY = panY;
+      if (vLimits) {
+        const bottomSlack = state.autoAdvanceWriting ? Math.round(vh * 0.36) : 0;
+        const topSlack = state.autoAdvanceWriting ? Math.round(vh * 0.12) : 0;
+        clampedY = Math.max(vLimits.minPanY - bottomSlack, Math.min(vLimits.maxPanY + topSlack, panY));
+      }
       return { panX: clampedX, panY: clampedY };
     }
 
@@ -2090,6 +2105,379 @@
     if (dom.btnZoomReset) dom.btnZoomReset.textContent = `${Math.round(state.zoom * 100)}%`;
     syncWorldLayerTransform();
     requestRender();
+  }
+
+  // ============================================================================
+  // AVANCE AUTOMATIQUE À L'ÉCRITURE (GLISSEMENT DROITE + RETOUR À LA LIGNE AUTO)
+  // ============================================================================
+  const AUTO_ADVANCE_STORAGE_KEY = 'inkflow_auto_advance_v1';
+  const AUTO_ADVANCE_DELAY_BY_SPEED = {
+    fast: 320,
+    normal: 480,
+    slow: 720
+  };
+  const AUTO_ADVANCE_INFINITE_LINE_WIDTH = 980;
+
+  const autoAdvanceRuntime = {
+    timer: null,
+    pageId: null,
+    anchorScreenX: null,
+    lineOriginWorldX: null,
+    lineBaselineWorldY: null,
+    maxWorldXOnLine: -Infinity,
+    minWorldYOnLine: Infinity,
+    maxWorldYOnLine: -Infinity,
+    strokeCountOnLine: 0
+  };
+
+  function loadAutoAdvancePrefs() {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const raw = localStorage.getItem(AUTO_ADVANCE_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            state.autoAdvanceWriting = Boolean(parsed.enabled);
+            if (parsed.speed === 'fast' || parsed.speed === 'normal' || parsed.speed === 'slow') {
+              state.autoAdvanceSpeed = parsed.speed;
+            }
+          }
+        }
+      }
+    } catch (_) {}
+  }
+  loadAutoAdvancePrefs();
+
+  function saveAutoAdvancePrefs() {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(AUTO_ADVANCE_STORAGE_KEY, JSON.stringify({
+          enabled: Boolean(state.autoAdvanceWriting),
+          speed: state.autoAdvanceSpeed || 'normal'
+        }));
+      }
+    } catch (_) {}
+  }
+
+  function getAutoAdvanceDelayMs() {
+    return AUTO_ADVANCE_DELAY_BY_SPEED[state.autoAdvanceSpeed] || AUTO_ADVANCE_DELAY_BY_SPEED.normal;
+  }
+
+  function resetAutoAdvanceLineState() {
+    autoAdvanceRuntime.pageId = null;
+    autoAdvanceRuntime.anchorScreenX = null;
+    autoAdvanceRuntime.lineOriginWorldX = null;
+    autoAdvanceRuntime.lineBaselineWorldY = null;
+    autoAdvanceRuntime.maxWorldXOnLine = -Infinity;
+    autoAdvanceRuntime.minWorldYOnLine = Infinity;
+    autoAdvanceRuntime.maxWorldYOnLine = -Infinity;
+    autoAdvanceRuntime.strokeCountOnLine = 0;
+  }
+
+  function cancelAutoAdvanceTimer(resetLine = false) {
+    if (autoAdvanceRuntime.timer) {
+      clearTimeout(autoAdvanceRuntime.timer);
+      autoAdvanceRuntime.timer = null;
+    }
+    if (resetLine) {
+      resetAutoAdvanceLineState();
+    }
+  }
+
+  function syncAutoAdvanceSwitchesUi() {
+    if (typeof document === 'undefined') return;
+    const enabled = Boolean(state.autoAdvanceWriting);
+    const speed = state.autoAdvanceSpeed || 'normal';
+    const ids = ['gnAutoAdvanceSwitch', 'gnPencilAutoAdvanceSwitch', 'chkSettingsAutoAdvance', 'chkToolbarAutoAdvance'];
+    for (let i = 0; i < ids.length; i++) {
+      const el = document.getElementById(ids[i]);
+      if (el) el.checked = enabled;
+    }
+    const speedRow = document.getElementById('settingsAutoAdvanceSpeedRow');
+    if (speedRow && speedRow.classList) {
+      speedRow.classList.toggle('is-disabled', !enabled);
+    }
+    if (typeof document.querySelectorAll === 'function') {
+      document.querySelectorAll('#settingsAutoAdvanceSpeedPills [data-auto-advance-speed]').forEach((btn) => {
+        const active = btn.dataset.autoAdvanceSpeed === speed;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-checked', active ? 'true' : 'false');
+      });
+    }
+  }
+
+  function setAutoAdvanceWriting(enabled, { silent = true } = {}) {
+    const next = Boolean(enabled);
+    state.autoAdvanceWriting = next;
+    cancelAutoAdvanceTimer(true);
+    saveAutoAdvancePrefs();
+    syncAutoAdvanceSwitchesUi();
+    if (typeof invalidatePdfBgCache === 'function') invalidatePdfBgCache();
+    if (typeof requestRender === 'function') requestRender();
+    if (!silent && typeof showToast === 'function') {
+      showToast(next ? 'Avance automatique à l’écriture activée' : 'Avance automatique à l’écriture désactivée');
+    }
+    return state.autoAdvanceWriting;
+  }
+
+  function setAutoAdvanceSpeed(speed) {
+    if (speed === 'fast' || speed === 'normal' || speed === 'slow') {
+      state.autoAdvanceSpeed = speed;
+    } else {
+      state.autoAdvanceSpeed = 'normal';
+    }
+    saveAutoAdvancePrefs();
+    syncAutoAdvanceSwitchesUi();
+    return state.autoAdvanceSpeed;
+  }
+
+  function getAutoAdvancePageMetrics(page) {
+    const targetPage = page || getActivePage();
+    const spacing = Math.max(12, Number(targetPage && targetPage.gridSize) || 32);
+    const paperType = (targetPage && targetPage.paperType) || 'grid';
+    const bounded = isBoundedPage(targetPage);
+    const bounds = bounded ? getPageBounds(targetPage) : { width: PAGE_WIDTH, height: PAGE_HEIGHT };
+    const isPdf = Boolean(targetPage && targetPage.pdfId);
+
+    let lineStepWorldY = 46;
+    let snapGridStep = 0;
+    if (!isPdf) {
+      if (paperType === 'seyes') {
+        lineStepWorldY = spacing * 1.25;
+        snapGridStep = lineStepWorldY;
+      } else if (paperType === 'lined') {
+        lineStepWorldY = Math.round(spacing * 1.18);
+        snapGridStep = lineStepWorldY;
+      } else if (paperType === 'ruled-narrow') {
+        lineStepWorldY = Math.max(14, Math.round(spacing * 0.72));
+        snapGridStep = lineStepWorldY;
+      } else if (paperType === 'legal' || paperType === 'cornell') {
+        lineStepWorldY = spacing;
+        snapGridStep = spacing;
+      } else if (paperType === 'calligraphy') {
+        lineStepWorldY = Math.round(spacing * 3.2);
+        snapGridStep = lineStepWorldY;
+      } else if (paperType === 'music') {
+        lineStepWorldY = Math.round(spacing * 3.4);
+        snapGridStep = lineStepWorldY;
+      } else if (paperType === 'guitar-tablature') {
+        lineStepWorldY = Math.round(spacing * 3.8);
+        snapGridStep = lineStepWorldY;
+      } else if (paperType === 'grid' || paperType === 'dotted' || paperType === 'engineering' || paperType === 'crosses') {
+        lineStepWorldY = spacing >= 34 ? spacing : spacing * 2;
+        snapGridStep = spacing;
+      }
+    }
+
+    if (bounded) {
+      let leftMarginWorldX = Math.max(36, Math.round(bounds.width * 0.055));
+      if (!isPdf && (paperType === 'seyes' || paperType === 'legal')) {
+        leftMarginWorldX = Math.round(bounds.width * 0.13) + 14;
+      } else if (!isPdf && paperType === 'cornell') {
+        leftMarginWorldX = Math.round(bounds.width * 0.27) + 14;
+      }
+      const rightPad = Math.max(68, Math.round(bounds.width * 0.085));
+      const rightWrapWorldX = Math.max(leftMarginWorldX + 140, bounds.width - rightPad);
+      const topMarginWorldY = (!isPdf && paperType === 'cornell')
+        ? Math.round(bounds.height * 0.12) + spacing
+        : Math.max(44, Math.round(bounds.height * 0.06));
+      const bottomMarginWorldY = bounds.height - Math.max(44, Math.round(bounds.height * 0.045));
+      return {
+        bounded: true,
+        bounds,
+        leftMarginWorldX,
+        rightWrapWorldX,
+        topMarginWorldY,
+        bottomMarginWorldY,
+        lineStepWorldY,
+        snapGridStep
+      };
+    }
+
+    const originX = Number.isFinite(autoAdvanceRuntime.lineOriginWorldX) ? autoAdvanceRuntime.lineOriginWorldX : 64;
+    return {
+      bounded: false,
+      bounds,
+      leftMarginWorldX: originX,
+      rightWrapWorldX: originX + AUTO_ADVANCE_INFINITE_LINE_WIDTH,
+      topMarginWorldY: 64,
+      bottomMarginWorldY: Infinity,
+      lineStepWorldY,
+      snapGridStep
+    };
+  }
+
+  function executeAutoAdvanceStep(page, animateDurationMs) {
+    if (!state.autoAdvanceWriting || state.isDrawing || state.isPanning || state.isPinching || state.readOnlyMode) {
+      return { action: 'none' };
+    }
+    const targetPage = page || getActivePage();
+    if (!targetPage || autoAdvanceRuntime.pageId !== targetPage.id || !Number.isFinite(autoAdvanceRuntime.maxWorldXOnLine)) {
+      return { action: 'none' };
+    }
+    const metrics = getAutoAdvancePageMetrics(targetPage);
+    const rect = dom.canvasViewport ? dom.canvasViewport.getBoundingClientRect() : null;
+    const vw = (rect && rect.width > 0) ? rect.width : 1280;
+    const zoom = Math.max(0.1, state.zoom || 1);
+    const anchorScreenX = Number.isFinite(autoAdvanceRuntime.anchorScreenX)
+      ? autoAdvanceRuntime.anchorScreenX
+      : Math.round(vw * 0.35);
+    const rightWrapX = metrics.bounded
+      ? metrics.rightWrapWorldX
+      : ((Number.isFinite(autoAdvanceRuntime.lineOriginWorldX) ? autoAdvanceRuntime.lineOriginWorldX : 64) + AUTO_ADVANCE_INFINITE_LINE_WIDTH);
+
+    // 1. Arrivé au bord droit de la feuille / de la ligne -> Retour automatique à la ligne
+    if (autoAdvanceRuntime.maxWorldXOnLine >= rightWrapX) {
+      let nextStartWorldX = metrics.leftMarginWorldX;
+      if (!metrics.bounded) {
+        nextStartWorldX = Number.isFinite(autoAdvanceRuntime.lineOriginWorldX) ? autoAdvanceRuntime.lineOriginWorldX : 64;
+      } else if (Number.isFinite(autoAdvanceRuntime.lineOriginWorldX) && autoAdvanceRuntime.lineOriginWorldX > metrics.bounds.width * 0.46) {
+        // Préserve l'alignement si l'utilisateur annote dans une colonne de droite (ex. marge d'un PDF)
+        nextStartWorldX = autoAdvanceRuntime.lineOriginWorldX;
+      }
+
+      let deltaWorldY = metrics.lineStepWorldY;
+      const drawnH = autoAdvanceRuntime.maxWorldYOnLine - autoAdvanceRuntime.minWorldYOnLine;
+      if (Number.isFinite(drawnH) && drawnH > deltaWorldY * 0.92) {
+        const needed = drawnH * 1.2;
+        deltaWorldY = metrics.snapGridStep > 0
+          ? Math.ceil(needed / metrics.snapGridStep) * metrics.snapGridStep
+          : Math.round(needed);
+      }
+
+      let jumpedToNextPage = false;
+      if (metrics.bounded && (autoAdvanceRuntime.lineBaselineWorldY + deltaWorldY) > metrics.bottomMarginWorldY) {
+        const pages = getActiveNotebookPages();
+        const curIdx = pages.findIndex((p) => p.id === targetPage.id);
+        if (curIdx >= 0 && curIdx < pages.length - 1) {
+          const nextPg = pages[curIdx + 1];
+          const nextMetrics = getAutoAdvancePageMetrics(nextPg);
+          deltaWorldY = (metrics.bounds.height - autoAdvanceRuntime.lineBaselineWorldY) + PAGE_STACK_GAP + nextMetrics.topMarginWorldY;
+          nextStartWorldX = nextMetrics.leftMarginWorldX;
+          jumpedToNextPage = true;
+        }
+      }
+
+      const targetPanX = Math.round(anchorScreenX - nextStartWorldX * zoom);
+      const targetPanY = Math.round(state.panY - deltaWorldY * zoom);
+
+      if (jumpedToNextPage) {
+        resetAutoAdvanceLineState();
+      } else {
+        autoAdvanceRuntime.lineOriginWorldX = nextStartWorldX;
+        autoAdvanceRuntime.lineBaselineWorldY += deltaWorldY;
+        autoAdvanceRuntime.maxWorldXOnLine = nextStartWorldX;
+        autoAdvanceRuntime.minWorldYOnLine = Infinity;
+        autoAdvanceRuntime.maxWorldYOnLine = -Infinity;
+        autoAdvanceRuntime.strokeCountOnLine = 0;
+      }
+
+      const dur = typeof animateDurationMs === 'number' ? animateDurationMs : 250;
+      animateViewportTo(zoom, targetPanX, targetPanY, dur);
+      return {
+        action: 'newline',
+        targetPanX: dur === 0 ? state.panX : targetPanX,
+        targetPanY: dur === 0 ? state.panY : targetPanY,
+        nextStartWorldX,
+        stepY: deltaWorldY
+      };
+    }
+
+    // 2. Déplacement progressif vers la droite le long de la ligne en cours
+    const wordGapWorld = Math.max(18, Math.round(metrics.lineStepWorldY * 0.45));
+    const nextCursorWorldX = Math.min(rightWrapX, autoAdvanceRuntime.maxWorldXOnLine + wordGapWorld);
+    const cursorScreenX = nextCursorWorldX * zoom + state.panX;
+    if (cursorScreenX >= anchorScreenX + 44) {
+      const targetPanX = Math.round(anchorScreenX - nextCursorWorldX * zoom);
+      if (targetPanX <= state.panX - 16) {
+        const dur = typeof animateDurationMs === 'number' ? animateDurationMs : 200;
+        animateViewportTo(zoom, targetPanX, state.panY, dur);
+        return {
+          action: 'advance-right',
+          targetPanX: dur === 0 ? state.panX : targetPanX,
+          targetPanY: state.panY,
+          nextCursorWorldX
+        };
+      }
+    }
+
+    return { action: 'none' };
+  }
+
+  function scheduleAutoAdvanceAfterStroke(stroke, page) {
+    if (!state.autoAdvanceWriting || !stroke || !page || state.readOnlyMode) return false;
+    if (stroke.tool !== 'pen' && stroke.tool !== 'pencil') return false;
+
+    const sb = (typeof getCachedStrokeBounds === 'function' ? getCachedStrokeBounds(stroke) : null) || computeStrokeBounds(stroke);
+    if (!sb || !Number.isFinite(sb.minX) || !Number.isFinite(sb.maxX)) return false;
+
+    const strokeW = sb.maxX - sb.minX;
+    const strokeH = sb.maxY - sb.minY;
+    if (autoAdvanceRuntime.strokeCountOnLine === 0 && strokeW < 2.5 && strokeH < 2.5) {
+      return false;
+    }
+
+    const metrics = getAutoAdvancePageMetrics(page);
+    const rect = dom.canvasViewport ? dom.canvasViewport.getBoundingClientRect() : null;
+    const vw = (rect && rect.width > 0) ? rect.width : 1280;
+    const strokeMidY = (sb.minY + sb.maxY) * 0.5;
+
+    const isNewLine =
+      autoAdvanceRuntime.pageId !== page.id ||
+      !Number.isFinite(autoAdvanceRuntime.lineBaselineWorldY) ||
+      Math.abs(strokeMidY - autoAdvanceRuntime.lineBaselineWorldY) > Math.max(metrics.lineStepWorldY * 1.85, 78) ||
+      (autoAdvanceRuntime.strokeCountOnLine > 0 && sb.maxX < autoAdvanceRuntime.maxWorldXOnLine - 160);
+
+    if (isNewLine) {
+      autoAdvanceRuntime.pageId = page.id;
+      autoAdvanceRuntime.lineOriginWorldX = sb.minX;
+      autoAdvanceRuntime.lineBaselineWorldY = strokeMidY;
+      autoAdvanceRuntime.maxWorldXOnLine = sb.maxX;
+      autoAdvanceRuntime.minWorldYOnLine = sb.minY;
+      autoAdvanceRuntime.maxWorldYOnLine = sb.maxY;
+      autoAdvanceRuntime.strokeCountOnLine = 1;
+      const startScreenX = sb.minX * state.zoom + state.panX;
+      autoAdvanceRuntime.anchorScreenX = Math.round(
+        Math.max(
+          vw * 0.24,
+          Math.min(vw * 0.42, (Number.isFinite(startScreenX) && startScreenX >= vw * 0.18) ? startScreenX : vw * 0.35)
+        )
+      );
+    } else {
+      if (sb.maxX > autoAdvanceRuntime.maxWorldXOnLine) autoAdvanceRuntime.maxWorldXOnLine = sb.maxX;
+      if (sb.minY < autoAdvanceRuntime.minWorldYOnLine) autoAdvanceRuntime.minWorldYOnLine = sb.minY;
+      if (sb.maxY > autoAdvanceRuntime.maxWorldYOnLine) autoAdvanceRuntime.maxWorldYOnLine = sb.maxY;
+      autoAdvanceRuntime.lineBaselineWorldY = autoAdvanceRuntime.lineBaselineWorldY * 0.82 + strokeMidY * 0.18;
+      autoAdvanceRuntime.strokeCountOnLine += 1;
+    }
+
+    cancelAutoAdvanceTimer(false);
+    const delayMs = getAutoAdvanceDelayMs();
+    autoAdvanceRuntime.timer = setTimeout(() => {
+      autoAdvanceRuntime.timer = null;
+      executeAutoAdvanceStep(getActivePage());
+    }, delayMs);
+    return true;
+  }
+
+  function flushAutoAdvanceNow(animateDurationMs = 0) {
+    cancelAutoAdvanceTimer(false);
+    return executeAutoAdvanceStep(getActivePage(), animateDurationMs);
+  }
+
+  function getAutoAdvanceState() {
+    return {
+      enabled: Boolean(state.autoAdvanceWriting),
+      speed: state.autoAdvanceSpeed || 'normal',
+      delayMs: getAutoAdvanceDelayMs(),
+      hasPendingTimer: Boolean(autoAdvanceRuntime.timer),
+      pageId: autoAdvanceRuntime.pageId,
+      anchorScreenX: autoAdvanceRuntime.anchorScreenX,
+      lineOriginWorldX: autoAdvanceRuntime.lineOriginWorldX,
+      lineBaselineWorldY: autoAdvanceRuntime.lineBaselineWorldY,
+      maxWorldXOnLine: autoAdvanceRuntime.maxWorldXOnLine,
+      strokeCountOnLine: autoAdvanceRuntime.strokeCountOnLine
+    };
   }
 
   function zoomAtScreenPoint(newZoom, screenX, screenY, animate = false) {

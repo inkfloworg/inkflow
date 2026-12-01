@@ -3116,6 +3116,190 @@ async function runTests() {
     return 'Position #btnFilesOpenSettings au-dessus de Retour à la note, ouverture/fermeture et synchronisation des réglages (thème, stylet, PDF, Drive) vérifiés.';
   });
 
+  // ------------------------------------------------------------------------
+  // TEST 23 : Déplacement & déformation de formes après pose (architecture GoodNotes)
+  // ------------------------------------------------------------------------
+  await runStep('Test 23 : Déplacement & déformation des formes après pose (auto-édition, points de contrôle +, courbure, cancelledShapeEditingByWriting)', async () => {
+    const nbRes = await api.createNotebookProgrammatically('Test Formes GoodNotes', 'grid', '#0072ce');
+    const nb = nbRes.notebook;
+    const pg = nbRes.firstPage;
+    try {
+      const st = api.getState();
+      st.zoom = 1;
+      st.panX = 0;
+      st.panY = 0;
+
+      // 1) Pose d'un rectangle avec l'outil Formes -> passe automatiquement en édition (poignées actives immédiatement)
+      st.tool = 'shape';
+      st.shapeType = 'rect';
+      api.handlePointerDown({ pointerId: 980, pointerType: 'pen', button: 0, buttons: 1, clientX: 120, clientY: 120, pressure: 0.5, preventDefault() {} });
+      api.handlePointerMove({ pointerId: 980, pointerType: 'pen', button: 0, buttons: 1, clientX: 260, clientY: 220, pressure: 0.5, getCoalescedEvents: () => [], preventDefault() {} });
+      api.handlePointerUpOrCancel({ pointerId: 980, pointerType: 'pen', button: 0, buttons: 0, clientX: 260, clientY: 220, pressure: 0, preventDefault() {} });
+      assert.equal(pg.shapes.length, 1, 'Le rectangle doit être créé');
+      const rect = pg.shapes[0];
+      assert.equal(st.selectedShapeId, rect.id, 'La forme nouvellement posée doit entrer immédiatement en mode édition');
+      assert.equal(st.shapeEditAutoAfterPlace, true, 'shapeEditAutoAfterPlace doit être actif juste après la pose');
+
+      // 2) Déplacement direct du corps de la forme immédiatement après pose (même en basculant au Stylo !)
+      st.tool = 'pen';
+      const origRectX1 = rect.x1;
+      const origRectY1 = rect.y1;
+      api.handlePointerDown({ pointerId: 981, pointerType: 'pen', button: 0, buttons: 1, clientX: 190, clientY: 170, pressure: 0.5, preventDefault() {} });
+      api.handlePointerMove({ pointerId: 981, pointerType: 'pen', button: 0, buttons: 1, clientX: 250, clientY: 210, pressure: 0.5, getCoalescedEvents: () => [], preventDefault() {} });
+      api.handlePointerUpOrCancel({ pointerId: 981, pointerType: 'pen', button: 0, buttons: 0, clientX: 250, clientY: 210, pressure: 0, preventDefault() {} });
+      assert.ok(Math.abs((rect.x1 - origRectX1) - 60) < 2 && Math.abs((rect.y1 - origRectY1) - 40) < 2, 'Glisser le corps de la forme après pose doit la déplacer (+60, +40)');
+
+      // 3) Déformation libre des sommets (rectangle -> polygone 4 sommets) + insertion d'un 5e sommet via poignée "+" + suppression d'un point (removeControlPoint)
+      assert.equal(api.convertRectToEditablePolygon(), true, 'convertRectToEditablePolygon() doit convertir le rectangle en polygone déformable');
+      assert.equal(rect.type, 'polygon');
+      assert.equal(rect.vertices.length, 4);
+      const handlesPoly = api.getShapeEditHandles(rect);
+      const insHandle = handlesPoly.find((h) => h.kind === 'insertVertex');
+      assert.ok(insHandle, 'Un polygone sélectionné doit exposer des poignées "+" d’insertion sur ses arêtes');
+      api.handlePointerDown({ pointerId: 982, pointerType: 'pen', button: 0, buttons: 1, clientX: insHandle.x, clientY: insHandle.y, pressure: 0.5, preventDefault() {} });
+      api.handlePointerMove({ pointerId: 982, pointerType: 'pen', button: 0, buttons: 1, clientX: insHandle.x, clientY: insHandle.y - 35, pressure: 0.5, getCoalescedEvents: () => [], preventDefault() {} });
+      api.handlePointerUpOrCancel({ pointerId: 982, pointerType: 'pen', button: 0, buttons: 0, clientX: insHandle.x, clientY: insHandle.y - 35, pressure: 0, preventDefault() {} });
+      assert.equal(rect.vertices.length, 5, 'Glisser une poignée "+" d’arête doit insérer un nouveau sommet déformable');
+      assert.equal(api.removeSelectedShapeControlPoint(), true, 'removeSelectedShapeControlPoint() doit supprimer le sommet sélectionné');
+      assert.equal(rect.vertices.length, 4, 'Le polygone doit revenir à 4 sommets après removeControlPoint');
+
+      // 4) Comportement GoodNotes cancelledShapeEditingByWriting : écrire ailleurs quitte l'édition et trace le trait directement
+      const strokesBeforeWrite = pg.strokes.length;
+      api.handlePointerDown({ pointerId: 983, pointerType: 'pen', button: 0, buttons: 1, clientX: 520, clientY: 520, pressure: 0.5, preventDefault() {} });
+      api.handlePointerMove({ pointerId: 983, pointerType: 'pen', button: 0, buttons: 1, clientX: 580, clientY: 525, pressure: 0.5, getCoalescedEvents: () => [], preventDefault() {} });
+      api.handlePointerUpOrCancel({ pointerId: 983, pointerType: 'pen', button: 0, buttons: 0, clientX: 580, clientY: 525, pressure: 0, preventDefault() {} });
+      assert.equal(st.selectedShapeId, null, 'Écrire hors de la forme doit quitter automatiquement le mode édition (cancelledShapeEditingByWriting)');
+      assert.equal(pg.strokes.length, strokesBeforeWrite + 1, 'Le trait manuscrit tracé hors de la forme doit être créé sans blocage');
+
+      // 5) Ligne -> insertion d'un point de contrôle médian (+) -> polyligne coudée ; flèche courbe -> déformation de curveCtrl
+      st.tool = 'shape';
+      st.shapeType = 'arrow';
+      api.handlePointerDown({ pointerId: 984, pointerType: 'pen', button: 0, buttons: 1, clientX: 100, clientY: 420, pressure: 0.5, preventDefault() {} });
+      api.handlePointerMove({ pointerId: 984, pointerType: 'pen', button: 0, buttons: 1, clientX: 300, clientY: 420, pressure: 0.5, getCoalescedEvents: () => [], preventDefault() {} });
+      api.handlePointerUpOrCancel({ pointerId: 984, pointerType: 'pen', button: 0, buttons: 0, clientX: 300, clientY: 420, pressure: 0, preventDefault() {} });
+      const arrow = pg.shapes[pg.shapes.length - 1];
+      const midH = api.getShapeEditHandles(arrow).find((h) => h.kind === 'insertControlPoint');
+      assert.ok(midH, 'Une flèche sélectionnée doit exposer sa poignée "+" médiane');
+      api.handlePointerDown({ pointerId: 985, pointerType: 'pen', button: 0, buttons: 1, clientX: midH.x, clientY: midH.y, pressure: 0.5, preventDefault() {} });
+      api.handlePointerMove({ pointerId: 985, pointerType: 'pen', button: 0, buttons: 1, clientX: midH.x, clientY: midH.y - 50, pressure: 0.5, getCoalescedEvents: () => [], preventDefault() {} });
+      api.handlePointerUpOrCancel({ pointerId: 985, pointerType: 'pen', button: 0, buttons: 0, clientX: midH.x, clientY: midH.y - 50, pressure: 0, preventDefault() {} });
+      assert.equal(arrow.type, 'polyline', 'Glisser le point "+" d’une flèche doit la plier en polyligne déformable');
+      assert.equal(arrow.vertices.length, 3);
+
+      st.shapeType = 'curvedArrow';
+      api.handlePointerDown({ pointerId: 986, pointerType: 'pen', button: 0, buttons: 1, clientX: 100, clientY: 520, pressure: 0.5, preventDefault() {} });
+      api.handlePointerMove({ pointerId: 986, pointerType: 'pen', button: 0, buttons: 1, clientX: 300, clientY: 520, pressure: 0.5, getCoalescedEvents: () => [], preventDefault() {} });
+      api.handlePointerUpOrCancel({ pointerId: 986, pointerType: 'pen', button: 0, buttons: 0, clientX: 300, clientY: 520, pressure: 0, preventDefault() {} });
+      const curved = pg.shapes[pg.shapes.length - 1];
+      const curveH = api.getShapeEditHandles(curved).find((h) => h.kind === 'curveControl');
+      assert.ok(curveH, 'Une flèche courbe doit exposer sa poignée de courbure');
+      api.handlePointerDown({ pointerId: 987, pointerType: 'pen', button: 0, buttons: 1, clientX: curveH.x, clientY: curveH.y, pressure: 0.5, preventDefault() {} });
+      api.handlePointerMove({ pointerId: 987, pointerType: 'pen', button: 0, buttons: 1, clientX: curveH.x, clientY: curveH.y - 60, pressure: 0.5, getCoalescedEvents: () => [], preventDefault() {} });
+      api.handlePointerUpOrCancel({ pointerId: 987, pointerType: 'pen', button: 0, buttons: 0, clientX: curveH.x, clientY: curveH.y - 60, pressure: 0, preventDefault() {} });
+      assert.ok(curved.curveCtrl && curved.curveCtrl.y < 520 - 80, 'Glisser la poignée de courbure doit enregistrer curveCtrl');
+
+      api.clearSelectedShape(true);
+      return 'Auto-édition après pose, déplacement corps (y compris au Stylo), déformation sommets/+/-, flèche pliable, courbure libre et cancelledShapeEditingByWriting vérifiés.';
+    } finally {
+      api.clearSelectedShape(true);
+      await api.deleteNotebookById(nb.id);
+    }
+  });
+
+  // ------------------------------------------------------------------------
+  // TEST 24 : Avance automatique à l'écriture (glissement droite + retour à la ligne au bord)
+  // ------------------------------------------------------------------------
+  await runStep('Test 24 : Avance automatique à l’écriture (glissement vers la droite & retour auto à la ligne au bord)', async () => {
+    const nbRes = await api.createNotebookProgrammatically('Cahier Auto-Advance', 'seyes', '#0072ce');
+    const nb = nbRes.notebook;
+    const page = nbRes.firstPage;
+    try {
+      page.viewMode = 'bounded';
+      page.paperType = 'seyes';
+      page.gridSize = 32;
+      page.pageWidth = 1091;
+      page.pageHeight = 1543;
+
+      assert.equal(api.setAutoAdvanceWriting(true), true);
+      assert.equal(api.setAutoAdvanceSpeed('fast'), 'fast');
+      assert.equal(sandbox.document.getElementById('chkSettingsAutoAdvance').checked, true);
+      assert.equal(sandbox.document.getElementById('gnAutoAdvanceSwitch').checked, true);
+      assert.equal(sandbox.document.getElementById('gnPencilAutoAdvanceSwitch').checked, true);
+      assert.equal(sandbox.document.getElementById('chkToolbarAutoAdvance').checked, true);
+      assert.equal(api.getAutoAdvanceState().delayMs, 320);
+
+      const st = api.getState();
+      st.zoom = 1.0;
+      st.panX = 120;
+      st.panY = 90;
+      const metrics = api.getAutoAdvancePageMetrics(page);
+      assert.equal(metrics.lineStepWorldY, 40, 'En Seyès (gridSize=32), le saut de ligne doit valoir 40 px');
+
+      // 1. Premier mot à la marge gauche + annulation immédiate si reprise d'écriture avant la fin du délai
+      const word1 = {
+        id: 'st_aa_1',
+        tool: 'pen',
+        color: '#000000',
+        size: 4,
+        points: [
+          { x: metrics.leftMarginWorldX, y: 160, pressure: 0.5 },
+          { x: metrics.leftMarginWorldX + 120, y: 162, pressure: 0.5 }
+        ]
+      };
+      page.strokes.push(word1);
+      assert.equal(api.scheduleAutoAdvanceAfterStroke(word1, page), true);
+      assert.equal(api.getAutoAdvanceState().hasPendingTimer, true);
+      api.cancelAutoAdvanceTimer(false);
+      assert.equal(api.getAutoAdvanceState().hasPendingTimer, false);
+
+      // 2. Mot vers le centre/droite -> glissement automatique vers la droite
+      const word2 = {
+        id: 'st_aa_2',
+        tool: 'pen',
+        color: '#000000',
+        size: 4,
+        points: [
+          { x: metrics.leftMarginWorldX + 150, y: 160, pressure: 0.5 },
+          { x: metrics.leftMarginWorldX + 470, y: 161, pressure: 0.5 }
+        ]
+      };
+      page.strokes.push(word2);
+      api.scheduleAutoAdvanceAfterStroke(word2, page);
+      const panXBeforeRight = st.panX;
+      const panYBeforeRight = st.panY;
+      const stepRight = api.flushAutoAdvanceNow(0);
+      assert.equal(stepRight.action, 'advance-right', 'L’écriture vers le centre/droite doit déclencher advance-right');
+      assert.ok(st.panX < panXBeforeRight - 50, `La vue doit glisser vers la droite (panX ${panXBeforeRight} -> ${st.panX})`);
+      assert.equal(st.panY, panYBeforeRight, 'Le glissement horizontal sur la même ligne ne doit pas modifier panY');
+
+      // 3. Mot atteignant le bord droit -> retour automatique à la ligne (retour marge gauche + descente d'1 interligne Seyès)
+      const wordEdge = {
+        id: 'st_aa_edge',
+        tool: 'pen',
+        color: '#000000',
+        size: 4,
+        points: [
+          { x: metrics.rightWrapWorldX - 80, y: 160, pressure: 0.5 },
+          { x: metrics.rightWrapWorldX + 12, y: 162, pressure: 0.5 }
+        ]
+      };
+      page.strokes.push(wordEdge);
+      api.scheduleAutoAdvanceAfterStroke(wordEdge, page);
+      const panXAtRightEdge = st.panX;
+      const panYBeforeWrap = st.panY;
+      const stepWrap = api.flushAutoAdvanceNow(0);
+      assert.equal(stepWrap.action, 'newline', 'Atteindre le bord droit doit déclencher un retour à la ligne (newline)');
+      assert.ok(st.panX > panXAtRightEdge + 200, `Le retour à la ligne doit ramener la vue à la marge gauche (panX ${panXAtRightEdge} -> ${st.panX})`);
+      assert.equal(st.panY, panYBeforeWrap - metrics.lineStepWorldY, 'La vue doit descendre exactement d’une ligne Seyès (40 px)');
+
+      return 'Glissement horizontal progressif, retour à la ligne exact (Seyès 40 px + marge gauche) et annulation sur reprise stylet vérifiés.';
+    } finally {
+      api.setAutoAdvanceSpeed('normal');
+      api.setAutoAdvanceWriting(false);
+      await api.deleteNotebookById(nb.id);
+    }
+  });
+
   console.log('======================================================================');
   console.log(`🎉 TOUS LES TESTS UNITAIRES SONT PASSÉS AVEC SUCCÈS (${results.length}/${results.length})`);
   console.log('======================================================================');

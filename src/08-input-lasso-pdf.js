@@ -973,6 +973,7 @@
       if (state.touchPoints.size >= 2) {
         cancelHoldShapeTimer();
         cancelColorWheelTimer();
+        cancelAutoAdvanceTimer(true);
         if (state.isDrawing) {
           state.isDrawing = false;
           state.currentStroke = null;
@@ -1013,6 +1014,7 @@
       (isPen && e.button === 1 && !isPenLassoButton(e));
     const isTouchPan = e.pointerType === 'touch';
     if (isMiddleOrMouseRight || state.isSpacePressed || state.tool === 'pan' || isTouchPan || state.readOnlyMode) {
+      cancelAutoAdvanceTimer(true);
       resetPullToAddState();
       state.isPanning = true;
       setCanvasInteractingClass(true);
@@ -1028,6 +1030,8 @@
     }
 
     if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 5 && (e.buttons & 1) === 0 && (e.buttons & 32) === 0) return;
+
+    cancelAutoAdvanceTimer(false);
 
     // Boutons latéraux du stylet : Gomme (bouton 5 / mask 32) vs Lasso temporaire (2e bouton / mask 2,8,16)
     // Un double-clic sur le 2e bouton du stylet ouvre directement la roue de couleurs radiale
@@ -1133,17 +1137,28 @@
     }
 
     // Une sélection (lasso, forme ou zone de texte) est active et l'appui tombe hors de celle-ci :
-    // cet appui sert uniquement à terminer la manœuvre (désélection), sans dessiner ni créer quoi que ce soit.
+    // - Lasso / Texte : termine la sélection sans dessiner (UX Désélection)
+    // - Forme (GoodNotes ShapeToolShapeEditingViewModel) :
+    //   • Si l'appui tombe sur une poignée ou sur le corps de la forme -> on édite/déplace même avec Stylo/Crayon/Surligneur/Formes
+    //   • Si l'appui tombe hors de la forme après pose auto (autoAfterPlace) ou en mode écriture -> cancelledShapeEditingByWriting (on quitte l'édition et on trace directement)
+    const canInteractWithSelectedShape = state.tool === 'shape' || state.tool === 'pen' || state.tool === 'pencil' || state.tool === 'highlighter';
     if (state.tool !== 'pan' && !state.temporaryEraserOverride) {
       const hasLassoSel = hasAnyLassoSelection();
       const selShape = state.selectedShapeId ? getSelectedShape(page) : null;
-      const keepForShapeEdit = Boolean(selShape) && state.tool === 'shape' && (
-        hitTestShapeEditHandle(selShape, worldPt.x, worldPt.y) ||
-        isPointOnOrInsideShape(selShape, worldPt.x, worldPt.y) ||
-        findShapeAtPoint(page, worldPt.x, worldPt.y)
+      const hitSelectedShapeInteractive = Boolean(selShape) && canInteractWithSelectedShape && (
+        Boolean(hitTestShapeEditHandle(selShape, worldPt.x, worldPt.y)) ||
+        isPointOnOrInsideShape(selShape, worldPt.x, worldPt.y)
       );
+      const hitAnotherShapeInShapeTool = Boolean(selShape) && state.tool === 'shape' && Boolean(findShapeAtPoint(page, worldPt.x, worldPt.y));
+      const keepForShapeEdit = hitSelectedShapeInteractive || hitAnotherShapeInShapeTool;
+      // Comportement GoodNotes `cancelledShapeEditingByWriting` :
+      // un appui/tracé hors de la forme quitte l'édition et laisse immédiatement tracer (un simple tap < 4 px en outil Formes ne crée rien)
+      const cancelShapeByWriting = Boolean(selShape) && !keepForShapeEdit;
       const hasTextSel = Boolean(state.selectedTextId || state.editingTextId);
-      if (((hasLassoSel || selShape) && !keepForShapeEdit) || hasTextSel) {
+      if (cancelShapeByWriting && !hasLassoSel && !hasTextSel) {
+        // Comportement GoodNotes `cancelledShapeEditingByWriting` : écrire ailleurs valide la forme et commence le nouveau trait sans blocage
+        clearSelectedShape(true);
+      } else if (((hasLassoSel || (selShape && !cancelShapeByWriting)) && !keepForShapeEdit) || hasTextSel) {
         if (hasLassoSel) clearLassoSelection();
         if (state.selectedShapeId && !keepForShapeEdit) clearSelectedShape(false);
         if (hasTextSel) clearSelectedTextBox(true);
@@ -1184,15 +1199,22 @@
     // Annule le minuteur de sauvegarde différée (500 ms) si un nouveau trait commence pour ne jamais bloquer le Main Thread pendant l'écriture
     deferPendingPageSaveDuringGesture(page);
 
-    // Édition interactive de forme sélectionnée (GoodNotes ShapeTool Editing : poignées + déplacement + clic sur forme)
+    // Édition interactive de forme sélectionnée (GoodNotes ShapeToolShapeEditingViewModel : poignées + déformation + déplacement)
     state.pendingShapeTapCandidateId = null;
     state.pendingShapeTapStartScreen = null;
-    if (state.tool === 'shape') {
+    if (canInteractWithSelectedShape) {
       const curSelSh = getSelectedShape(page);
       if (curSelSh) {
+        const cloneShapeForDrag = (sh) => ({
+          ...sh,
+          vertices: Array.isArray(sh.vertices) ? sh.vertices.map((v) => ({ x: v.x, y: v.y })) : undefined,
+          curveCtrl: sh.curveCtrl ? { x: sh.curveCtrl.x, y: sh.curveCtrl.y } : undefined
+        });
         const hitHandle = hitTestShapeEditHandle(curSelSh, worldPt.x, worldPt.y);
         if (hitHandle) {
           pushHistorySnapshot(page);
+          state.shapeEditAutoAfterPlace = false;
+          state.selectedShapeVertexIndex = hitHandle.kind === 'vertex' ? hitHandle.index : null;
           state.activePointerId = e.pointerId;
           state.isDrawing = true;
           state.shapeEditDrag = {
@@ -1201,43 +1223,44 @@
             sx: hitHandle.sx || 0,
             sy: hitHandle.sy || 0,
             index: hitHandle.index,
+            insertAfter: hitHandle.insertAfter,
             startWorld: { x: worldPt.x, y: worldPt.y },
-            origShape: {
-              ...curSelSh,
-              vertices: Array.isArray(curSelSh.vertices) ? curSelSh.vertices.map((v) => ({ x: v.x, y: v.y })) : undefined
-            }
+            origShape: cloneShapeForDrag(curSelSh)
           };
           try { if (typeof e.pointerId === 'number') dom.inkCanvas.setPointerCapture(e.pointerId); } catch (_) {}
           invalidateStaticInkCache();
           renderStaticInkLayerOnly();
           renderActiveCanvasOnly();
+          updateShapeEditFloatingBar();
           return;
         }
         if (isPointOnOrInsideShape(curSelSh, worldPt.x, worldPt.y)) {
           pushHistorySnapshot(page);
+          state.shapeEditAutoAfterPlace = false;
+          state.selectedShapeVertexIndex = null;
           state.activePointerId = e.pointerId;
           state.isDrawing = true;
           state.shapeEditDrag = {
             mode: 'move',
             handleId: 'body',
             startWorld: { x: worldPt.x, y: worldPt.y },
-            origShape: {
-              ...curSelSh,
-              vertices: Array.isArray(curSelSh.vertices) ? curSelSh.vertices.map((v) => ({ x: v.x, y: v.y })) : undefined
-            }
+            origShape: cloneShapeForDrag(curSelSh)
           };
           try { if (typeof e.pointerId === 'number') dom.inkCanvas.setPointerCapture(e.pointerId); } catch (_) {}
           invalidateStaticInkCache();
           renderStaticInkLayerOnly();
           renderActiveCanvasOnly();
+          updateShapeEditFloatingBar();
           return;
         }
         clearSelectedShape(false);
       }
-      const tapHit = findShapeAtPoint(page, worldPt.x, worldPt.y);
-      if (tapHit) {
-        state.pendingShapeTapCandidateId = tapHit.id;
-        state.pendingShapeTapStartScreen = { x: e.clientX, y: e.clientY };
+      if (state.tool === 'shape') {
+        const tapHit = findShapeAtPoint(page, worldPt.x, worldPt.y);
+        if (tapHit) {
+          state.pendingShapeTapCandidateId = tapHit.id;
+          state.pendingShapeTapStartScreen = { x: e.clientX, y: e.clientY };
+        }
       }
     } else if (state.selectedShapeId) {
       clearSelectedShape(false);
@@ -1479,6 +1502,25 @@
         handlePointerDown(e);
         return;
       }
+      if (state.selectedShapeId && e.pointerType !== 'touch' && dom.canvasViewport) {
+        const hoverPgSel = getActivePage();
+        const hoverSelSh = getSelectedShape(hoverPgSel);
+        if (hoverSelSh) {
+          const wH = screenToWorld(e.clientX, e.clientY);
+          const hHit = hitTestShapeEditHandle(hoverSelSh, wH.x, wH.y);
+          if (hHit) {
+            dom.canvasViewport.style.cursor = hHit.kind === 'rotate' ? 'grab' : 'pointer';
+          } else if (isPointOnOrInsideShape(hoverSelSh, wH.x, wH.y)) {
+            dom.canvasViewport.style.cursor = 'move';
+          } else {
+            dom.canvasViewport.style.cursor = '';
+          }
+        } else if (dom.canvasViewport.style.cursor) {
+          dom.canvasViewport.style.cursor = '';
+        }
+      } else if (dom.canvasViewport && dom.canvasViewport.style.cursor) {
+        dom.canvasViewport.style.cursor = '';
+      }
       if (isConnectorToolMode() && e.pointerType !== 'touch') {
         const hoverPg = getActivePage();
         if (hoverPg && hoverPg.shapes && hoverPg.shapes.length > 0) {
@@ -1604,6 +1646,7 @@
                 invalidateStrokeCache(finishedStroke);
                 activePageForMove.strokes.push(finishedStroke);
                 mergeCompletedItemIntoStaticCanvas(finishedStroke, 'stroke');
+                scheduleAutoAdvanceAfterStroke(finishedStroke, activePageForMove);
               }
               clearActiveCanvas();
               scheduleSaveActivePage(activePageForMove);
@@ -2031,6 +2074,8 @@
           mergeCompletedItemIntoStaticCanvas(snapped, 'shape');
           mergedDirectlyIntoStatic = true;
           scheduleSaveActivePage(page);
+          // Comportement GoodNotes (holdingRecognizedShape -> editingShape) : poignées actives immédiatement pour déplacer/déformer
+          selectShapeForEditing(snapped.id, { autoAfterPlace: true });
         } else {
           if (state.currentStroke.points.length === 1) {
             const p0 = state.currentStroke.points[0];
@@ -2062,7 +2107,7 @@
               mergeCompletedItemIntoStaticCanvas(instantDetected, 'shape');
               mergedDirectlyIntoStatic = true;
               scheduleSaveActivePage(page);
-              clearActiveCanvas();
+              selectShapeForEditing(instantDetected.id, { autoAfterPlace: true });
               requestRender();
               return;
             } else if (state.tool === 'shape') {
@@ -2149,7 +2194,11 @@
           mergeCompletedItemIntoStaticCanvas(finishedStroke, 'stroke');
           mergedDirectlyIntoStatic = true;
           scheduleSaveActivePage(page);
+          scheduleAutoAdvanceAfterStroke(finishedStroke, page);
         }
+      } else if ((state.tool === 'pen' || state.tool === 'pencil') && state.drawingPausedOutsidePage && state.autoAdvanceWriting && page.strokes && page.strokes.length > 0) {
+        state.drawingPausedOutsidePage = false;
+        scheduleAutoAdvanceAfterStroke(page.strokes[page.strokes.length - 1], page);
       } else if (state.tool === 'tape' && state.currentTape) {
         if (getTapeTotalLength(state.currentTape) > 10) {
           if (!Array.isArray(page.tapes)) page.tapes = [];
@@ -2173,6 +2222,7 @@
           mergeCompletedItemIntoStaticCanvas(finishedShape, 'shape');
           mergedDirectlyIntoStatic = true;
           scheduleSaveActivePage(page);
+          selectShapeForEditing(finishedShape.id, { autoAfterPlace: true });
         } else {
           clearActiveCanvas();
           mergedDirectlyIntoStatic = true;
@@ -2711,6 +2761,15 @@
     const clampedY = Math.max(96, Math.min(vpRect.height - 64, topScreenY));
     dom.lassoFloatingActions.style.left = `${clampedX}px`;
     dom.lassoFloatingActions.style.top = `${clampedY}px`;
+    const btnEditShapeLasso = document.getElementById('btnQuickEditShapeLasso');
+    if (btnEditShapeLasso) {
+      const onlyOneShape =
+        state.selectedIds.shapes.size === 1 &&
+        state.selectedIds.strokes.size === 0 &&
+        state.selectedIds.texts.size === 0 &&
+        (!state.selectedIds.images || state.selectedIds.images.size === 0);
+      btnEditShapeLasso.classList.toggle('hidden', !onlyOneShape);
+    }
     dom.lassoFloatingActions.classList.remove('hidden');
   }
 

@@ -1543,6 +1543,8 @@
   function clearSelectedShape(rerender = true) {
     const had = Boolean(state.selectedShapeId || state.shapeEditDrag);
     state.selectedShapeId = null;
+    state.shapeEditAutoAfterPlace = false;
+    state.selectedShapeVertexIndex = null;
     state.shapeEditDrag = null;
     state.pendingShapeTapCandidateId = null;
     state.pendingShapeTapStartScreen = null;
@@ -1550,13 +1552,15 @@
     if (had && rerender) renderActiveCanvasOnly();
   }
 
-  function selectShapeForEditing(shapeId) {
+  function selectShapeForEditing(shapeId, opts = {}) {
     const page = getActivePage();
     if (!page || !Array.isArray(page.shapes)) return null;
     const sh = page.shapes.find((s) => s && s.id === shapeId);
     if (!sh) return null;
     clearLassoSelection();
     state.selectedShapeId = sh.id;
+    state.shapeEditAutoAfterPlace = Boolean(opts && opts.autoAfterPlace);
+    state.selectedShapeVertexIndex = null;
     state.shapeEditDrag = null;
     state.shapeHoverConnection = null;
     updateShapeEditFloatingBar();
@@ -1602,15 +1606,83 @@
   function getShapeEditHandles(sh) {
     if (!sh) return [];
     const z = Math.max(0.35, state.zoom || 1);
-    if (sh.type === 'line' || sh.type === 'arrow' || sh.type === 'elbowArrow' || sh.type === 'curvedArrow') {
-      return [
+    if (sh.type === 'line' || sh.type === 'arrow') {
+      const handles = [
         { id: 'p1', kind: 'endpoint', x: sh.x1, y: sh.y1 },
         { id: 'p2', kind: 'endpoint', x: sh.x2, y: sh.y2 }
       ];
+      if (Math.hypot(sh.x2 - sh.x1, sh.y2 - sh.y1) >= 30 / z) {
+        handles.push({
+          id: 'mid',
+          kind: 'insertControlPoint',
+          x: (sh.x1 + sh.x2) * 0.5,
+          y: (sh.y1 + sh.y2) * 0.5
+        });
+      }
+      return handles;
     }
-    if (sh.type === 'triangle' || sh.type === 'diamond' || sh.type === 'polygon' || sh.type === 'polyline' || sh.type === 'arc') {
+    if (sh.type === 'elbowArrow') {
+      const midY = Number.isFinite(sh.elbowMidY) ? sh.elbowMidY : (sh.y1 + sh.y2) * 0.5;
+      return [
+        { id: 'p1', kind: 'endpoint', x: sh.x1, y: sh.y1 },
+        { id: 'p2', kind: 'endpoint', x: sh.x2, y: sh.y2 },
+        { id: 'elbow', kind: 'elbowControl', x: (sh.x1 + sh.x2) * 0.5, y: midY }
+      ];
+    }
+    if (sh.type === 'curvedArrow') {
+      let mx, my;
+      if (sh.curveCtrl && Number.isFinite(sh.curveCtrl.x) && Number.isFinite(sh.curveCtrl.y)) {
+        mx = 0.25 * sh.x1 + 0.5 * sh.curveCtrl.x + 0.25 * sh.x2;
+        my = 0.25 * sh.y1 + 0.5 * sh.curveCtrl.y + 0.25 * sh.y2;
+      } else {
+        const dy = sh.y2 - sh.y1;
+        const cp1x = sh.x1, cp1y = sh.y1 + dy * 0.65;
+        const cp2x = sh.x2, cp2y = sh.y2 - dy * 0.65;
+        mx = 0.125 * sh.x1 + 0.375 * cp1x + 0.375 * cp2x + 0.125 * sh.x2;
+        my = 0.125 * sh.y1 + 0.375 * cp1y + 0.375 * cp2y + 0.125 * sh.y2;
+      }
+      return [
+        { id: 'p1', kind: 'endpoint', x: sh.x1, y: sh.y1 },
+        { id: 'p2', kind: 'endpoint', x: sh.x2, y: sh.y2 },
+        { id: 'curve', kind: 'curveControl', x: mx, y: my }
+      ];
+    }
+    if (sh.type === 'arc') {
       const verts = getShapeVertices(sh) || [];
       return verts.map((v, idx) => ({ id: `v:${idx}`, kind: 'vertex', index: idx, x: v.x, y: v.y }));
+    }
+    if (sh.type === 'triangle' || sh.type === 'diamond' || sh.type === 'polygon' || sh.type === 'polyline') {
+      const verts = getShapeVertices(sh) || [];
+      const handles = verts.map((v, idx) => ({ id: `v:${idx}`, kind: 'vertex', index: idx, x: v.x, y: v.y }));
+      // Poignées "+" au milieu des segments (GoodNotes pillInsertHandle / shapesAddRemoveControlPointsEnabled)
+      if (verts.length >= 2 && verts.length < 12) {
+        const isClosedPoly = sh.type !== 'polyline';
+        const segCount = isClosedPoly ? verts.length : verts.length - 1;
+        const minSegLen = 36 / z;
+        for (let i = 0; i < segCount; i++) {
+          const a = verts[i];
+          const b = verts[(i + 1) % verts.length];
+          if (Math.hypot(b.x - a.x, b.y - a.y) >= minSegLen) {
+            handles.push({
+              id: `ins:${i}`,
+              kind: 'insertVertex',
+              insertAfter: i,
+              x: (a.x + b.x) * 0.5,
+              y: (a.y + b.y) * 0.5
+            });
+          }
+        }
+      }
+      if (sh.type !== 'polyline' && verts.length >= 3) {
+        const bb = getShapeBoundingBox(sh);
+        handles.push({
+          id: 'rotate',
+          kind: 'rotate',
+          x: (bb.minX + bb.maxX) * 0.5,
+          y: bb.minY - 26 / z
+        });
+      }
+      return handles;
     }
     // rect, roundedRect, ellipse -> 8 poignées de redimensionnement + poignée de rotation en haut
     const { cx, cy, hw, hh, angle } = getClosedShapeLocalFrame(sh);
@@ -1624,11 +1696,9 @@
       { id: 'se', kind: 'resize', sx: 1, sy: 1, ...toW(hw, hh) },
       { id: 's', kind: 'resize', sx: 0, sy: 1, ...toW(0, hh) },
       { id: 'sw', kind: 'resize', sx: -1, sy: 1, ...toW(-hw, hh) },
-      { id: 'w', kind: 'resize', sx: -1, sy: 0, ...toW(-hw, 0) }
+      { id: 'w', kind: 'resize', sx: -1, sy: 0, ...toW(-hw, 0) },
+      { id: 'rotate', kind: 'rotate', ...toW(0, -(hh + 26 / z)) }
     ];
-    if (sh.type === 'rect' || sh.type === 'ellipse') {
-      handles.push({ id: 'rotate', kind: 'rotate', ...toW(0, -(hh + 26 / z)) });
-    }
     return handles;
   }
 
@@ -1638,8 +1708,15 @@
     const handles = getShapeEditHandles(sh);
     let best = null, bestD = hitR;
     for (let i = 0; i < handles.length; i++) {
-      const d = Math.hypot(wx - handles[i].x, wy - handles[i].y);
-      if (d <= bestD) { bestD = d; best = handles[i]; }
+      const h = handles[i];
+      const isInsert = h.kind === 'insertVertex' || h.kind === 'insertControlPoint';
+      const maxR = isInsert ? hitR * 0.85 : hitR;
+      const d = Math.hypot(wx - h.x, wy - h.y);
+      if (d <= maxR) {
+        // Priorité aux sommets/extrémités sur les poignées "+" en cas de proximité
+        const effD = isInsert ? d + 3 : d;
+        if (!best || effD < bestD) { bestD = effD; best = h; }
+      }
     }
     return best;
   }
@@ -1660,13 +1737,11 @@
       targetCtx.translate(cx, cy);
       if (angle) targetCtx.rotate(angle);
       targetCtx.strokeRect(-hw, -hh, hw * 2, hh * 2);
-      if (sh.type === 'rect' || sh.type === 'ellipse') {
-        targetCtx.setLineDash([]);
-        targetCtx.beginPath();
-        targetCtx.moveTo(0, -hh);
-        targetCtx.lineTo(0, -(hh + 26 / z));
-        targetCtx.stroke();
-      }
+      targetCtx.setLineDash([]);
+      targetCtx.beginPath();
+      targetCtx.moveTo(0, -hh);
+      targetCtx.lineTo(0, -(hh + 26 / z));
+      targetCtx.stroke();
       targetCtx.restore();
     } else if (sh.type === 'arc') {
       const verts = getShapeVertices(sh) || [];
@@ -1681,21 +1756,63 @@
     } else if (sh.type === 'triangle' || sh.type === 'diamond' || sh.type === 'polygon') {
       const bb = getShapeBoundingBox(sh);
       targetCtx.strokeRect(bb.minX - 4 / z, bb.minY - 4 / z, (bb.maxX - bb.minX) + 8 / z, (bb.maxY - bb.minY) + 8 / z);
+      targetCtx.setLineDash([]);
+      const midX = (bb.minX + bb.maxX) * 0.5;
+      targetCtx.beginPath();
+      targetCtx.moveTo(midX, bb.minY - 4 / z);
+      targetCtx.lineTo(midX, bb.minY - 26 / z);
+      targetCtx.stroke();
     }
 
-    // Poignées blanches cerclées bleu GoodNotes
+    // Poignées blanches cerclées bleu GoodNotes + poignées "+" d'insertion de points de contrôle
     targetCtx.setLineDash([]);
-    const r = 5.2 / z;
-    const rotR = 6.0 / z;
+    const r = 5.4 / z;
+    const rotR = 6.2 / z;
+    const insR = 4.4 / z;
+    const activeHandleId = state.shapeEditDrag ? state.shapeEditDrag.handleId : null;
     for (let i = 0; i < handles.length; i++) {
       const h = handles[i];
+      const isInsert = h.kind === 'insertVertex' || h.kind === 'insertControlPoint';
+      const isSelectedVert = h.kind === 'vertex' && state.selectedShapeVertexIndex === h.index;
+      const isActive = activeHandleId && activeHandleId === h.id;
+      const rad = h.kind === 'rotate' ? rotR : (isInsert ? insR : (isActive || isSelectedVert ? r * 1.22 : r));
       targetCtx.beginPath();
-      targetCtx.arc(h.x, h.y, h.kind === 'rotate' ? rotR : r, 0, Math.PI * 2);
-      targetCtx.fillStyle = h.kind === 'rotate' ? '#0072ce' : '#ffffff';
-      targetCtx.fill();
-      targetCtx.lineWidth = 1.8 / z;
-      targetCtx.strokeStyle = h.kind === 'rotate' ? '#ffffff' : '#0072ce';
-      targetCtx.stroke();
+      targetCtx.arc(h.x, h.y, rad, 0, Math.PI * 2);
+      if (h.kind === 'rotate') {
+        targetCtx.fillStyle = '#0072ce';
+        targetCtx.fill();
+        targetCtx.lineWidth = 1.8 / z;
+        targetCtx.strokeStyle = '#ffffff';
+        targetCtx.stroke();
+      } else if (isInsert) {
+        targetCtx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+        targetCtx.fill();
+        targetCtx.lineWidth = 1.35 / z;
+        targetCtx.strokeStyle = 'rgba(0, 114, 206, 0.72)';
+        targetCtx.stroke();
+        // Symbole "+" façon GoodNotes pillInsertHandle
+        const pLen = insR * 0.52;
+        targetCtx.beginPath();
+        targetCtx.moveTo(h.x - pLen, h.y);
+        targetCtx.lineTo(h.x + pLen, h.y);
+        targetCtx.moveTo(h.x, h.y - pLen);
+        targetCtx.lineTo(h.x, h.y + pLen);
+        targetCtx.lineWidth = 1.35 / z;
+        targetCtx.strokeStyle = '#0072ce';
+        targetCtx.stroke();
+      } else if (isSelectedVert || isActive) {
+        targetCtx.fillStyle = '#0072ce';
+        targetCtx.fill();
+        targetCtx.lineWidth = 2.0 / z;
+        targetCtx.strokeStyle = '#ffffff';
+        targetCtx.stroke();
+      } else {
+        targetCtx.fillStyle = '#ffffff';
+        targetCtx.fill();
+        targetCtx.lineWidth = 1.85 / z;
+        targetCtx.strokeStyle = '#0072ce';
+        targetCtx.stroke();
+      }
     }
     targetCtx.restore();
   }
@@ -1714,12 +1831,29 @@
     const fillBtn = document.getElementById('btnShapeEditFill');
     const sizeLbl = document.getElementById('shapeEditSizeLabel');
     const customCol = document.getElementById('shapeEditCustomColor');
+    const deformVertsBtn = document.getElementById('btnShapeEditDeformVerts');
+    const removePtBtn = document.getElementById('btnShapeEditRemovePoint');
 
     if (closedGrp) closedGrp.classList.toggle('hidden', !isClosed);
     if (openGrp) openGrp.classList.toggle('hidden', isClosed);
     if (fillBtn) {
       fillBtn.style.display = isClosed ? '' : 'none';
       fillBtn.classList.toggle('active', Boolean(sh.filled));
+    }
+    if (deformVertsBtn) {
+      deformVertsBtn.classList.toggle('hidden', !(sh.type === 'rect' || sh.type === 'roundedRect'));
+    }
+    if (removePtBtn) {
+      const verts = (sh.type === 'polygon' || sh.type === 'polyline') ? (getShapeVertices(sh) || []) : null;
+      const minVerts = sh.type === 'polyline' ? 2 : 3;
+      const canRemovePt = Boolean(
+        verts &&
+        verts.length > minVerts &&
+        Number.isInteger(state.selectedShapeVertexIndex) &&
+        state.selectedShapeVertexIndex >= 0 &&
+        state.selectedShapeVertexIndex < verts.length
+      );
+      removePtBtn.classList.toggle('hidden', !canRemovePt);
     }
     if (sizeLbl) sizeLbl.textContent = `${Math.round((sh.size || 3) * 10) / 10}px`;
     if (customCol && sh.color && /^#[0-9a-f]{6}$/i.test(sh.color)) customCol.value = sh.color;
@@ -1809,6 +1943,12 @@
       if (Array.isArray(orig.vertices)) {
         sh.vertices = orig.vertices.map((v) => ({ x: v.x + dx, y: v.y + dy }));
       }
+      if (orig.curveCtrl && Number.isFinite(orig.curveCtrl.x) && Number.isFinite(orig.curveCtrl.y)) {
+        sh.curveCtrl = { x: orig.curveCtrl.x + dx, y: orig.curveCtrl.y + dy };
+      }
+      if (Number.isFinite(orig.elbowMidY)) {
+        sh.elbowMidY = orig.elbowMidY + dy;
+      }
       if (isConnectorShape(sh)) {
         delete sh.startConnection;
         delete sh.endConnection;
@@ -1823,7 +1963,20 @@
       const step = Math.PI / 4;
       const nearest = Math.round(ang / step) * step;
       if (Math.abs(ang - nearest) < (4 * Math.PI) / 180) ang = nearest;
-      sh.angle = ang;
+      if (sh.type === 'triangle' || sh.type === 'diamond' || sh.type === 'polygon') {
+        const baseVerts = Array.isArray(orig.vertices) ? orig.vertices : (getShapeVertices(orig) || []);
+        if (baseVerts.length >= 3) {
+          const cosA = Math.cos(ang), sinA = Math.sin(ang);
+          sh.vertices = baseVerts.map((v) => {
+            const vx = v.x - cx, vy = v.y - cy;
+            return { x: cx + vx * cosA - vy * sinA, y: cy + vx * sinA + vy * cosA };
+          });
+          const bb = getShapeBoundingBox(sh);
+          sh.x1 = bb.minX; sh.y1 = bb.minY; sh.x2 = bb.maxX; sh.y2 = bb.maxY;
+        }
+      } else {
+        sh.angle = ang;
+      }
       updateConnectedShapesForPage(page, new Set([sh.id]));
       return;
     }
@@ -1848,6 +2001,68 @@
       sh.x1 = nCx - nHw; sh.y1 = nCy - nHh;
       sh.x2 = nCx + nHw; sh.y2 = nCy + nHh;
       updateConnectedShapesForPage(page, new Set([sh.id]));
+      return;
+    }
+
+    // Insertion directe d'un point de contrôle sur une ligne / flèche (GoodNotes pillInsertHandle)
+    if (drag.mode === 'insertControlPoint') {
+      const wasArrow = orig.type === 'arrow';
+      sh.type = 'polyline';
+      if (wasArrow && (!sh.endArrow || sh.endArrow === 'none')) {
+        sh.endArrow = 'open';
+      }
+      const nextVerts = [
+        { x: orig.x1, y: orig.y1 },
+        { x: worldPt.x, y: worldPt.y },
+        { x: orig.x2, y: orig.y2 }
+      ];
+      sh.vertices = nextVerts;
+      orig.type = 'polyline';
+      orig.vertices = nextVerts.map((v) => ({ x: v.x, y: v.y }));
+      drag.mode = 'vertex';
+      drag.index = 1;
+      drag.handleId = 'v:1';
+      state.selectedShapeVertexIndex = 1;
+      const bb = getShapeBoundingBox(sh);
+      sh.x1 = bb.minX; sh.y1 = bb.minY; sh.x2 = bb.maxX; sh.y2 = bb.maxY;
+      return;
+    }
+
+    // Insertion directe d'un sommet sur une arête de polygone / polyligne (GoodNotes shapesAddRemoveControlPointsEnabled)
+    if (drag.mode === 'insertVertex') {
+      const baseVerts = Array.isArray(orig.vertices) ? orig.vertices : (getShapeVertices(orig) || []);
+      if (baseVerts.length < 2) return;
+      const insertIdx = Math.max(0, Math.min(baseVerts.length, (drag.insertAfter ?? 0) + 1));
+      const nextVerts = baseVerts.map((v) => ({ x: v.x, y: v.y }));
+      nextVerts.splice(insertIdx, 0, { x: worldPt.x, y: worldPt.y });
+      if (sh.type === 'triangle' || sh.type === 'diamond') {
+        sh.type = 'polygon';
+        orig.type = 'polygon';
+      }
+      sh.vertices = nextVerts;
+      orig.vertices = nextVerts.map((v) => ({ x: v.x, y: v.y }));
+      drag.mode = 'vertex';
+      drag.index = insertIdx;
+      drag.handleId = `v:${insertIdx}`;
+      state.selectedShapeVertexIndex = insertIdx;
+      const bb = getShapeBoundingBox(sh);
+      sh.x1 = bb.minX; sh.y1 = bb.minY; sh.x2 = bb.maxX; sh.y2 = bb.maxY;
+      updateConnectedShapesForPage(page, new Set([sh.id]));
+      return;
+    }
+
+    // Déformation libre de la courbure d'une flèche courbe (passe exactement par le pointeur à t=0.5)
+    if (drag.mode === 'curveControl') {
+      sh.curveCtrl = {
+        x: 2 * worldPt.x - 0.5 * (sh.x1 + sh.x2),
+        y: 2 * worldPt.y - 0.5 * (sh.y1 + sh.y2)
+      };
+      return;
+    }
+
+    // Déplacement vertical du coude sur une flèche coudée (GoodNotes ElbowLineGeometry)
+    if (drag.mode === 'elbowControl') {
+      sh.elbowMidY = worldPt.y;
       return;
     }
 
@@ -1904,6 +2119,52 @@
       if (isStart) { sh.x1 = nx; sh.y1 = ny; }
       else { sh.x2 = nx; sh.y2 = ny; }
     }
+  }
+
+  function removeSelectedShapeControlPoint() {
+    const page = getActivePage();
+    const sh = getSelectedShape(page);
+    if (!page || !sh) return false;
+    if (sh.type !== 'polygon' && sh.type !== 'polyline') return false;
+    const verts = getShapeVertices(sh);
+    const minVerts = sh.type === 'polyline' ? 2 : 3;
+    const idx = state.selectedShapeVertexIndex;
+    if (!verts || verts.length <= minVerts || !Number.isInteger(idx) || idx < 0 || idx >= verts.length) return false;
+    pushHistorySnapshot(page);
+    const nextVerts = verts.map((v) => ({ x: v.x, y: v.y }));
+    nextVerts.splice(idx, 1);
+    sh.vertices = nextVerts;
+    state.selectedShapeVertexIndex = null;
+    const bb = getShapeBoundingBox(sh);
+    sh.x1 = bb.minX; sh.y1 = bb.minY; sh.x2 = bb.maxX; sh.y2 = bb.maxY;
+    updateConnectedShapesForPage(page, new Set([sh.id]));
+    invalidateStaticInkCache();
+    renderScene();
+    renderActiveCanvasOnly();
+    updateShapeEditFloatingBar();
+    scheduleSaveActivePage(page);
+    return true;
+  }
+
+  function convertRectToEditablePolygon() {
+    const page = getActivePage();
+    const sh = getSelectedShape(page);
+    if (!page || !sh || (sh.type !== 'rect' && sh.type !== 'roundedRect')) return false;
+    const verts = getClosedShapePolygonVertices(sh);
+    if (!verts || verts.length < 4) return false;
+    pushHistorySnapshot(page);
+    sh.type = 'polygon';
+    sh.vertices = verts.map((v) => ({ x: v.x, y: v.y }));
+    sh.angle = 0;
+    const bb = getShapeBoundingBox(sh);
+    sh.x1 = bb.minX; sh.y1 = bb.minY; sh.x2 = bb.maxX; sh.y2 = bb.maxY;
+    state.selectedShapeVertexIndex = null;
+    invalidateStaticInkCache();
+    renderScene();
+    renderActiveCanvasOnly();
+    updateShapeEditFloatingBar();
+    scheduleSaveActivePage(page);
+    return true;
   }
 
   function duplicateSelectedShape() {
@@ -2654,15 +2915,16 @@
 
   function getPdfBgCacheSignature(page, boundedStack) {
     const desk = getBoundedDeskBackdropColor();
+    const aaFlag = state.autoAdvanceWriting ? 1 : 0;
     if (boundedStack && boundedStack.items.length > 1) {
-      let s = `stack:${desk}:${pdfBgRenderGen}:${boundedStack.totalHeight}:`;
+      let s = `stack:${desk}:${aaFlag}:${pdfBgRenderGen}:${boundedStack.totalHeight}:`;
       for (let i = 0; i < boundedStack.items.length; i++) {
         const p = boundedStack.items[i].page;
         s += `${p.id},${p.paperType || 'grid'},${p.paperTone || 'ivory'},${p.gridSize || 28},${p.pageWidth || 0},${p.pageHeight || 0},${p.pdfId || ''},${p.pdfPageNumber || 0},${p.rotation || 0};`;
       }
       return s;
     }
-    return `single:${page.id}:${desk}:${pdfBgRenderGen}:${page.viewMode || 'infinite'}:${page.paperType || 'grid'}:${page.paperTone || 'ivory'}:${page.gridSize || 28}:${page.pageWidth || 0}:${page.pageHeight || 0}:${page.pdfId || ''}:${page.pdfPageNumber || 0}:${page.rotation || 0}:${page.templateLanguage || 'fr'}:${page.customTemplateDataUrl ? page.customTemplateDataUrl.length : 0}`;
+    return `single:${page.id}:${desk}:${aaFlag}:${pdfBgRenderGen}:${page.viewMode || 'infinite'}:${page.paperType || 'grid'}:${page.paperTone || 'ivory'}:${page.gridSize || 28}:${page.pageWidth || 0}:${page.pageHeight || 0}:${page.pdfId || ''}:${page.pdfPageNumber || 0}:${page.rotation || 0}:${page.templateLanguage || 'fr'}:${page.customTemplateDataUrl ? page.customTemplateDataUrl.length : 0}`;
   }
 
   function ensurePdfBgBitmapCacheReady(page, rect, dpr, boundedStack) {

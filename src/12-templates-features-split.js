@@ -4326,11 +4326,14 @@
     if (posBotBtn) posBotBtn.classList.toggle('active', toolbarCustomConfig.position === 'bottom');
     const chkTabs = document.getElementById('chkToolbarShowDocTabs');
     if (chkTabs) chkTabs.checked = toolbarCustomConfig.showDocTabs !== false;
+    const chkAutoAdv = document.getElementById('chkToolbarAutoAdvance');
+    if (chkAutoAdv) chkAutoAdv.checked = Boolean(state.autoAdvanceWriting);
   }
 
   function initToolbarCustomization() {
     loadToolbarCustomizationConfig();
     applyToolbarCustomization();
+    if (typeof syncAutoAdvanceSwitchesUi === 'function') syncAutoAdvanceSwitchesUi();
     if (typeof document === 'undefined') return;
 
     const btnOpen = document.getElementById('btnCustomizeToolbar');
@@ -4339,6 +4342,8 @@
     const btnPosTop = document.getElementById('btnToolbarPosTop');
     const btnPosBot = document.getElementById('btnToolbarPosBottom');
     const chkTabs = document.getElementById('chkToolbarShowDocTabs');
+    const chkAutoAdv = document.getElementById('chkToolbarAutoAdvance');
+    const btnOpenSettings = document.getElementById('btnOpenAppSettingsFromToolbar');
     const btnReset = document.getElementById('btnResetToolbarConfig');
 
     if (btnOpen && pop) {
@@ -4358,6 +4363,19 @@
     if (btnPosBot) btnPosBot.addEventListener('click', () => setToolbarPosition('bottom'));
     if (chkTabs) {
       chkTabs.addEventListener('change', () => setDocTabsVisibility(chkTabs.checked));
+    }
+    if (chkAutoAdv) {
+      chkAutoAdv.addEventListener('change', () => {
+        if (typeof setAutoAdvanceWriting === 'function') {
+          setAutoAdvanceWriting(Boolean(chkAutoAdv.checked), { silent: false });
+        }
+      });
+    }
+    if (btnOpenSettings) {
+      btnOpenSettings.addEventListener('click', () => {
+        closeToolbarCustomizePopover();
+        if (typeof openAppSettingsModal === 'function') openAppSettingsModal();
+      });
     }
     if (btnReset) btnReset.addEventListener('click', resetToolbarCustomization);
   }
@@ -4434,6 +4452,10 @@
       renderActiveCanvasOnly,
       selectShapeForEditing,
       clearSelectedShape,
+      getShapeEditHandles,
+      applyShapeEditDrag,
+      removeSelectedShapeControlPoint,
+      convertRectToEditablePolygon,
       convertSelectedShapeType,
       duplicateSelectedShape,
       deleteSelectedShape,
@@ -4479,6 +4501,13 @@
       openAppSettingsModal,
       closeAppSettingsModal,
       syncAppSettingsModalUi,
+      setAutoAdvanceWriting,
+      setAutoAdvanceSpeed,
+      getAutoAdvancePageMetrics,
+      scheduleAutoAdvanceAfterStroke,
+      flushAutoAdvanceNow,
+      cancelAutoAdvanceTimer,
+      getAutoAdvanceState,
       openDetentePage,
       closeDetentePage,
       evaluateDetenteLine,

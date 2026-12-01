@@ -3040,6 +3040,7 @@
     if (chkFs) chkFs.checked = Boolean(document.documentElement && document.documentElement.classList && document.documentElement.classList.contains('is-fullscreen'));
     const chkAutoShape = document.getElementById('chkSettingsAutoShape');
     if (chkAutoShape) chkAutoShape.checked = Boolean(state.autoShapeEnabled);
+    if (typeof syncAutoAdvanceSwitchesUi === 'function') syncAutoAdvanceSwitchesUi();
     const chkScribble = document.getElementById('chkSettingsScribbleErase');
     if (chkScribble) chkScribble.checked = Boolean(state.scribbleToErase);
     const chkEraserAuto = document.getElementById('chkSettingsEraserAutoDeselect');
@@ -3128,6 +3129,20 @@
         setFullscreenMode(Boolean(e.target.checked));
       }
     });
+    document.getElementById('chkSettingsAutoAdvance')?.addEventListener('change', (e) => {
+      if (typeof setAutoAdvanceWriting === 'function') {
+        setAutoAdvanceWriting(Boolean(e.target.checked), { silent: false });
+      }
+    });
+    if (typeof document.querySelectorAll === 'function') {
+      document.querySelectorAll('#settingsAutoAdvanceSpeedPills [data-auto-advance-speed]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (typeof setAutoAdvanceSpeed === 'function') {
+            setAutoAdvanceSpeed(btn.dataset.autoAdvanceSpeed);
+          }
+        });
+      });
+    }
     document.getElementById('chkSettingsAutoShape')?.addEventListener('change', (e) => {
       state.autoShapeEnabled = Boolean(e.target.checked);
       if (dom.autoShapeToggle) dom.autoShapeToggle.checked = state.autoShapeEnabled;

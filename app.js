@@ -3030,6 +3030,8 @@
     eraserMode: 'stroke',
     eraserHighlighterOnly: false,
     eraserAutoDeselect: false,
+    autoAdvanceWriting: false,
+    autoAdvanceSpeed: 'normal',
     eraserFilters: { pen: true, pencil: true, highlighter: true, tape: true },
     lassoMode: 'freehand',
     lassoStartWorld: null,
@@ -3063,6 +3065,8 @@
     shapeEndArrow: 'none',
     shapeHoverConnection: null,
     selectedShapeId: null,
+    shapeEditAutoAfterPlace: false,
+    selectedShapeVertexIndex: null,
     shapeEditDrag: null,
     pendingShapeTapCandidateId: null,
     pendingShapeTapStartScreen: null,
@@ -4134,6 +4138,8 @@
     if (dom.colorDotCursor) dom.colorDotCursor.style.display = 'none';
     state.shapeHoverConnection = null;
     state.selectedShapeId = null;
+    state.shapeEditAutoAfterPlace = false;
+    state.selectedShapeVertexIndex = null;
     state.shapeEditDrag = null;
     state.pendingShapeTapCandidateId = null;
     state.pendingShapeTapStartScreen = null;
@@ -4828,7 +4834,13 @@
       const scaledW = b.width * zoom;
       let clampedX = panX;
 
-      if (scaledW <= vw - 32) {
+      if (state.autoAdvanceWriting) {
+        // Avance automatique à l'écriture : débattement horizontal confortable quel que soit le zoom
+        const marginX = Math.max(160, Math.round(vw * 0.62));
+        const minPanX = Math.min(vw - scaledW - marginX, marginX - scaledW);
+        const maxPanX = Math.max(marginX, vw - marginX);
+        clampedX = Math.max(minPanX, Math.min(maxPanX, panX));
+      } else if (scaledW <= vw - 32) {
         const centerX = (vw - scaledW) / 2;
         const slackX = Math.min(120, vw * 0.16);
         clampedX = Math.max(centerX - slackX, Math.min(centerX + slackX, panX));
@@ -4840,9 +4852,12 @@
       }
 
       const vLimits = getBoundedVerticalScrollLimits(zoom, page);
-      const clampedY = vLimits
-        ? Math.max(vLimits.minPanY, Math.min(vLimits.maxPanY, panY))
-        : panY;
+      let clampedY = panY;
+      if (vLimits) {
+        const bottomSlack = state.autoAdvanceWriting ? Math.round(vh * 0.36) : 0;
+        const topSlack = state.autoAdvanceWriting ? Math.round(vh * 0.12) : 0;
+        clampedY = Math.max(vLimits.minPanY - bottomSlack, Math.min(vLimits.maxPanY + topSlack, panY));
+      }
       return { panX: clampedX, panY: clampedY };
     }
 
@@ -5050,6 +5065,379 @@
     if (dom.btnZoomReset) dom.btnZoomReset.textContent = `${Math.round(state.zoom * 100)}%`;
     syncWorldLayerTransform();
     requestRender();
+  }
+
+  // ============================================================================
+  // AVANCE AUTOMATIQUE À L'ÉCRITURE (GLISSEMENT DROITE + RETOUR À LA LIGNE AUTO)
+  // ============================================================================
+  const AUTO_ADVANCE_STORAGE_KEY = 'inkflow_auto_advance_v1';
+  const AUTO_ADVANCE_DELAY_BY_SPEED = {
+    fast: 320,
+    normal: 480,
+    slow: 720
+  };
+  const AUTO_ADVANCE_INFINITE_LINE_WIDTH = 980;
+
+  const autoAdvanceRuntime = {
+    timer: null,
+    pageId: null,
+    anchorScreenX: null,
+    lineOriginWorldX: null,
+    lineBaselineWorldY: null,
+    maxWorldXOnLine: -Infinity,
+    minWorldYOnLine: Infinity,
+    maxWorldYOnLine: -Infinity,
+    strokeCountOnLine: 0
+  };
+
+  function loadAutoAdvancePrefs() {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const raw = localStorage.getItem(AUTO_ADVANCE_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            state.autoAdvanceWriting = Boolean(parsed.enabled);
+            if (parsed.speed === 'fast' || parsed.speed === 'normal' || parsed.speed === 'slow') {
+              state.autoAdvanceSpeed = parsed.speed;
+            }
+          }
+        }
+      }
+    } catch (_) {}
+  }
+  loadAutoAdvancePrefs();
+
+  function saveAutoAdvancePrefs() {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(AUTO_ADVANCE_STORAGE_KEY, JSON.stringify({
+          enabled: Boolean(state.autoAdvanceWriting),
+          speed: state.autoAdvanceSpeed || 'normal'
+        }));
+      }
+    } catch (_) {}
+  }
+
+  function getAutoAdvanceDelayMs() {
+    return AUTO_ADVANCE_DELAY_BY_SPEED[state.autoAdvanceSpeed] || AUTO_ADVANCE_DELAY_BY_SPEED.normal;
+  }
+
+  function resetAutoAdvanceLineState() {
+    autoAdvanceRuntime.pageId = null;
+    autoAdvanceRuntime.anchorScreenX = null;
+    autoAdvanceRuntime.lineOriginWorldX = null;
+    autoAdvanceRuntime.lineBaselineWorldY = null;
+    autoAdvanceRuntime.maxWorldXOnLine = -Infinity;
+    autoAdvanceRuntime.minWorldYOnLine = Infinity;
+    autoAdvanceRuntime.maxWorldYOnLine = -Infinity;
+    autoAdvanceRuntime.strokeCountOnLine = 0;
+  }
+
+  function cancelAutoAdvanceTimer(resetLine = false) {
+    if (autoAdvanceRuntime.timer) {
+      clearTimeout(autoAdvanceRuntime.timer);
+      autoAdvanceRuntime.timer = null;
+    }
+    if (resetLine) {
+      resetAutoAdvanceLineState();
+    }
+  }
+
+  function syncAutoAdvanceSwitchesUi() {
+    if (typeof document === 'undefined') return;
+    const enabled = Boolean(state.autoAdvanceWriting);
+    const speed = state.autoAdvanceSpeed || 'normal';
+    const ids = ['gnAutoAdvanceSwitch', 'gnPencilAutoAdvanceSwitch', 'chkSettingsAutoAdvance', 'chkToolbarAutoAdvance'];
+    for (let i = 0; i < ids.length; i++) {
+      const el = document.getElementById(ids[i]);
+      if (el) el.checked = enabled;
+    }
+    const speedRow = document.getElementById('settingsAutoAdvanceSpeedRow');
+    if (speedRow && speedRow.classList) {
+      speedRow.classList.toggle('is-disabled', !enabled);
+    }
+    if (typeof document.querySelectorAll === 'function') {
+      document.querySelectorAll('#settingsAutoAdvanceSpeedPills [data-auto-advance-speed]').forEach((btn) => {
+        const active = btn.dataset.autoAdvanceSpeed === speed;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-checked', active ? 'true' : 'false');
+      });
+    }
+  }
+
+  function setAutoAdvanceWriting(enabled, { silent = true } = {}) {
+    const next = Boolean(enabled);
+    state.autoAdvanceWriting = next;
+    cancelAutoAdvanceTimer(true);
+    saveAutoAdvancePrefs();
+    syncAutoAdvanceSwitchesUi();
+    if (typeof invalidatePdfBgCache === 'function') invalidatePdfBgCache();
+    if (typeof requestRender === 'function') requestRender();
+    if (!silent && typeof showToast === 'function') {
+      showToast(next ? 'Avance automatique à l’écriture activée' : 'Avance automatique à l’écriture désactivée');
+    }
+    return state.autoAdvanceWriting;
+  }
+
+  function setAutoAdvanceSpeed(speed) {
+    if (speed === 'fast' || speed === 'normal' || speed === 'slow') {
+      state.autoAdvanceSpeed = speed;
+    } else {
+      state.autoAdvanceSpeed = 'normal';
+    }
+    saveAutoAdvancePrefs();
+    syncAutoAdvanceSwitchesUi();
+    return state.autoAdvanceSpeed;
+  }
+
+  function getAutoAdvancePageMetrics(page) {
+    const targetPage = page || getActivePage();
+    const spacing = Math.max(12, Number(targetPage && targetPage.gridSize) || 32);
+    const paperType = (targetPage && targetPage.paperType) || 'grid';
+    const bounded = isBoundedPage(targetPage);
+    const bounds = bounded ? getPageBounds(targetPage) : { width: PAGE_WIDTH, height: PAGE_HEIGHT };
+    const isPdf = Boolean(targetPage && targetPage.pdfId);
+
+    let lineStepWorldY = 46;
+    let snapGridStep = 0;
+    if (!isPdf) {
+      if (paperType === 'seyes') {
+        lineStepWorldY = spacing * 1.25;
+        snapGridStep = lineStepWorldY;
+      } else if (paperType === 'lined') {
+        lineStepWorldY = Math.round(spacing * 1.18);
+        snapGridStep = lineStepWorldY;
+      } else if (paperType === 'ruled-narrow') {
+        lineStepWorldY = Math.max(14, Math.round(spacing * 0.72));
+        snapGridStep = lineStepWorldY;
+      } else if (paperType === 'legal' || paperType === 'cornell') {
+        lineStepWorldY = spacing;
+        snapGridStep = spacing;
+      } else if (paperType === 'calligraphy') {
+        lineStepWorldY = Math.round(spacing * 3.2);
+        snapGridStep = lineStepWorldY;
+      } else if (paperType === 'music') {
+        lineStepWorldY = Math.round(spacing * 3.4);
+        snapGridStep = lineStepWorldY;
+      } else if (paperType === 'guitar-tablature') {
+        lineStepWorldY = Math.round(spacing * 3.8);
+        snapGridStep = lineStepWorldY;
+      } else if (paperType === 'grid' || paperType === 'dotted' || paperType === 'engineering' || paperType === 'crosses') {
+        lineStepWorldY = spacing >= 34 ? spacing : spacing * 2;
+        snapGridStep = spacing;
+      }
+    }
+
+    if (bounded) {
+      let leftMarginWorldX = Math.max(36, Math.round(bounds.width * 0.055));
+      if (!isPdf && (paperType === 'seyes' || paperType === 'legal')) {
+        leftMarginWorldX = Math.round(bounds.width * 0.13) + 14;
+      } else if (!isPdf && paperType === 'cornell') {
+        leftMarginWorldX = Math.round(bounds.width * 0.27) + 14;
+      }
+      const rightPad = Math.max(68, Math.round(bounds.width * 0.085));
+      const rightWrapWorldX = Math.max(leftMarginWorldX + 140, bounds.width - rightPad);
+      const topMarginWorldY = (!isPdf && paperType === 'cornell')
+        ? Math.round(bounds.height * 0.12) + spacing
+        : Math.max(44, Math.round(bounds.height * 0.06));
+      const bottomMarginWorldY = bounds.height - Math.max(44, Math.round(bounds.height * 0.045));
+      return {
+        bounded: true,
+        bounds,
+        leftMarginWorldX,
+        rightWrapWorldX,
+        topMarginWorldY,
+        bottomMarginWorldY,
+        lineStepWorldY,
+        snapGridStep
+      };
+    }
+
+    const originX = Number.isFinite(autoAdvanceRuntime.lineOriginWorldX) ? autoAdvanceRuntime.lineOriginWorldX : 64;
+    return {
+      bounded: false,
+      bounds,
+      leftMarginWorldX: originX,
+      rightWrapWorldX: originX + AUTO_ADVANCE_INFINITE_LINE_WIDTH,
+      topMarginWorldY: 64,
+      bottomMarginWorldY: Infinity,
+      lineStepWorldY,
+      snapGridStep
+    };
+  }
+
+  function executeAutoAdvanceStep(page, animateDurationMs) {
+    if (!state.autoAdvanceWriting || state.isDrawing || state.isPanning || state.isPinching || state.readOnlyMode) {
+      return { action: 'none' };
+    }
+    const targetPage = page || getActivePage();
+    if (!targetPage || autoAdvanceRuntime.pageId !== targetPage.id || !Number.isFinite(autoAdvanceRuntime.maxWorldXOnLine)) {
+      return { action: 'none' };
+    }
+    const metrics = getAutoAdvancePageMetrics(targetPage);
+    const rect = dom.canvasViewport ? dom.canvasViewport.getBoundingClientRect() : null;
+    const vw = (rect && rect.width > 0) ? rect.width : 1280;
+    const zoom = Math.max(0.1, state.zoom || 1);
+    const anchorScreenX = Number.isFinite(autoAdvanceRuntime.anchorScreenX)
+      ? autoAdvanceRuntime.anchorScreenX
+      : Math.round(vw * 0.35);
+    const rightWrapX = metrics.bounded
+      ? metrics.rightWrapWorldX
+      : ((Number.isFinite(autoAdvanceRuntime.lineOriginWorldX) ? autoAdvanceRuntime.lineOriginWorldX : 64) + AUTO_ADVANCE_INFINITE_LINE_WIDTH);
+
+    // 1. Arrivé au bord droit de la feuille / de la ligne -> Retour automatique à la ligne
+    if (autoAdvanceRuntime.maxWorldXOnLine >= rightWrapX) {
+      let nextStartWorldX = metrics.leftMarginWorldX;
+      if (!metrics.bounded) {
+        nextStartWorldX = Number.isFinite(autoAdvanceRuntime.lineOriginWorldX) ? autoAdvanceRuntime.lineOriginWorldX : 64;
+      } else if (Number.isFinite(autoAdvanceRuntime.lineOriginWorldX) && autoAdvanceRuntime.lineOriginWorldX > metrics.bounds.width * 0.46) {
+        // Préserve l'alignement si l'utilisateur annote dans une colonne de droite (ex. marge d'un PDF)
+        nextStartWorldX = autoAdvanceRuntime.lineOriginWorldX;
+      }
+
+      let deltaWorldY = metrics.lineStepWorldY;
+      const drawnH = autoAdvanceRuntime.maxWorldYOnLine - autoAdvanceRuntime.minWorldYOnLine;
+      if (Number.isFinite(drawnH) && drawnH > deltaWorldY * 0.92) {
+        const needed = drawnH * 1.2;
+        deltaWorldY = metrics.snapGridStep > 0
+          ? Math.ceil(needed / metrics.snapGridStep) * metrics.snapGridStep
+          : Math.round(needed);
+      }
+
+      let jumpedToNextPage = false;
+      if (metrics.bounded && (autoAdvanceRuntime.lineBaselineWorldY + deltaWorldY) > metrics.bottomMarginWorldY) {
+        const pages = getActiveNotebookPages();
+        const curIdx = pages.findIndex((p) => p.id === targetPage.id);
+        if (curIdx >= 0 && curIdx < pages.length - 1) {
+          const nextPg = pages[curIdx + 1];
+          const nextMetrics = getAutoAdvancePageMetrics(nextPg);
+          deltaWorldY = (metrics.bounds.height - autoAdvanceRuntime.lineBaselineWorldY) + PAGE_STACK_GAP + nextMetrics.topMarginWorldY;
+          nextStartWorldX = nextMetrics.leftMarginWorldX;
+          jumpedToNextPage = true;
+        }
+      }
+
+      const targetPanX = Math.round(anchorScreenX - nextStartWorldX * zoom);
+      const targetPanY = Math.round(state.panY - deltaWorldY * zoom);
+
+      if (jumpedToNextPage) {
+        resetAutoAdvanceLineState();
+      } else {
+        autoAdvanceRuntime.lineOriginWorldX = nextStartWorldX;
+        autoAdvanceRuntime.lineBaselineWorldY += deltaWorldY;
+        autoAdvanceRuntime.maxWorldXOnLine = nextStartWorldX;
+        autoAdvanceRuntime.minWorldYOnLine = Infinity;
+        autoAdvanceRuntime.maxWorldYOnLine = -Infinity;
+        autoAdvanceRuntime.strokeCountOnLine = 0;
+      }
+
+      const dur = typeof animateDurationMs === 'number' ? animateDurationMs : 250;
+      animateViewportTo(zoom, targetPanX, targetPanY, dur);
+      return {
+        action: 'newline',
+        targetPanX: dur === 0 ? state.panX : targetPanX,
+        targetPanY: dur === 0 ? state.panY : targetPanY,
+        nextStartWorldX,
+        stepY: deltaWorldY
+      };
+    }
+
+    // 2. Déplacement progressif vers la droite le long de la ligne en cours
+    const wordGapWorld = Math.max(18, Math.round(metrics.lineStepWorldY * 0.45));
+    const nextCursorWorldX = Math.min(rightWrapX, autoAdvanceRuntime.maxWorldXOnLine + wordGapWorld);
+    const cursorScreenX = nextCursorWorldX * zoom + state.panX;
+    if (cursorScreenX >= anchorScreenX + 44) {
+      const targetPanX = Math.round(anchorScreenX - nextCursorWorldX * zoom);
+      if (targetPanX <= state.panX - 16) {
+        const dur = typeof animateDurationMs === 'number' ? animateDurationMs : 200;
+        animateViewportTo(zoom, targetPanX, state.panY, dur);
+        return {
+          action: 'advance-right',
+          targetPanX: dur === 0 ? state.panX : targetPanX,
+          targetPanY: state.panY,
+          nextCursorWorldX
+        };
+      }
+    }
+
+    return { action: 'none' };
+  }
+
+  function scheduleAutoAdvanceAfterStroke(stroke, page) {
+    if (!state.autoAdvanceWriting || !stroke || !page || state.readOnlyMode) return false;
+    if (stroke.tool !== 'pen' && stroke.tool !== 'pencil') return false;
+
+    const sb = (typeof getCachedStrokeBounds === 'function' ? getCachedStrokeBounds(stroke) : null) || computeStrokeBounds(stroke);
+    if (!sb || !Number.isFinite(sb.minX) || !Number.isFinite(sb.maxX)) return false;
+
+    const strokeW = sb.maxX - sb.minX;
+    const strokeH = sb.maxY - sb.minY;
+    if (autoAdvanceRuntime.strokeCountOnLine === 0 && strokeW < 2.5 && strokeH < 2.5) {
+      return false;
+    }
+
+    const metrics = getAutoAdvancePageMetrics(page);
+    const rect = dom.canvasViewport ? dom.canvasViewport.getBoundingClientRect() : null;
+    const vw = (rect && rect.width > 0) ? rect.width : 1280;
+    const strokeMidY = (sb.minY + sb.maxY) * 0.5;
+
+    const isNewLine =
+      autoAdvanceRuntime.pageId !== page.id ||
+      !Number.isFinite(autoAdvanceRuntime.lineBaselineWorldY) ||
+      Math.abs(strokeMidY - autoAdvanceRuntime.lineBaselineWorldY) > Math.max(metrics.lineStepWorldY * 1.85, 78) ||
+      (autoAdvanceRuntime.strokeCountOnLine > 0 && sb.maxX < autoAdvanceRuntime.maxWorldXOnLine - 160);
+
+    if (isNewLine) {
+      autoAdvanceRuntime.pageId = page.id;
+      autoAdvanceRuntime.lineOriginWorldX = sb.minX;
+      autoAdvanceRuntime.lineBaselineWorldY = strokeMidY;
+      autoAdvanceRuntime.maxWorldXOnLine = sb.maxX;
+      autoAdvanceRuntime.minWorldYOnLine = sb.minY;
+      autoAdvanceRuntime.maxWorldYOnLine = sb.maxY;
+      autoAdvanceRuntime.strokeCountOnLine = 1;
+      const startScreenX = sb.minX * state.zoom + state.panX;
+      autoAdvanceRuntime.anchorScreenX = Math.round(
+        Math.max(
+          vw * 0.24,
+          Math.min(vw * 0.42, (Number.isFinite(startScreenX) && startScreenX >= vw * 0.18) ? startScreenX : vw * 0.35)
+        )
+      );
+    } else {
+      if (sb.maxX > autoAdvanceRuntime.maxWorldXOnLine) autoAdvanceRuntime.maxWorldXOnLine = sb.maxX;
+      if (sb.minY < autoAdvanceRuntime.minWorldYOnLine) autoAdvanceRuntime.minWorldYOnLine = sb.minY;
+      if (sb.maxY > autoAdvanceRuntime.maxWorldYOnLine) autoAdvanceRuntime.maxWorldYOnLine = sb.maxY;
+      autoAdvanceRuntime.lineBaselineWorldY = autoAdvanceRuntime.lineBaselineWorldY * 0.82 + strokeMidY * 0.18;
+      autoAdvanceRuntime.strokeCountOnLine += 1;
+    }
+
+    cancelAutoAdvanceTimer(false);
+    const delayMs = getAutoAdvanceDelayMs();
+    autoAdvanceRuntime.timer = setTimeout(() => {
+      autoAdvanceRuntime.timer = null;
+      executeAutoAdvanceStep(getActivePage());
+    }, delayMs);
+    return true;
+  }
+
+  function flushAutoAdvanceNow(animateDurationMs = 0) {
+    cancelAutoAdvanceTimer(false);
+    return executeAutoAdvanceStep(getActivePage(), animateDurationMs);
+  }
+
+  function getAutoAdvanceState() {
+    return {
+      enabled: Boolean(state.autoAdvanceWriting),
+      speed: state.autoAdvanceSpeed || 'normal',
+      delayMs: getAutoAdvanceDelayMs(),
+      hasPendingTimer: Boolean(autoAdvanceRuntime.timer),
+      pageId: autoAdvanceRuntime.pageId,
+      anchorScreenX: autoAdvanceRuntime.anchorScreenX,
+      lineOriginWorldX: autoAdvanceRuntime.lineOriginWorldX,
+      lineBaselineWorldY: autoAdvanceRuntime.lineBaselineWorldY,
+      maxWorldXOnLine: autoAdvanceRuntime.maxWorldXOnLine,
+      strokeCountOnLine: autoAdvanceRuntime.strokeCountOnLine
+    };
   }
 
   function zoomAtScreenPoint(newZoom, screenX, screenY, animate = false) {
@@ -6726,6 +7114,20 @@
 
     // Bordure nette autour de la feuille en format A4 / page bornée (jamais en mode Page Infinie)
     if (!isInfinite) {
+      if (!isThumbnail && state.autoAdvanceWriting && typeof getAutoAdvancePageMetrics === 'function') {
+        const aaMetrics = getAutoAdvancePageMetrics(page);
+        if (aaMetrics && Number.isFinite(aaMetrics.rightWrapWorldX)) {
+          targetCtx.save();
+          targetCtx.strokeStyle = palette.isDark ? 'rgba(96, 165, 250, 0.24)' : 'rgba(0, 114, 206, 0.18)';
+          targetCtx.lineWidth = 1.15 * invZoom;
+          targetCtx.setLineDash([5 * invZoom, 5 * invZoom]);
+          targetCtx.beginPath();
+          targetCtx.moveTo(aaMetrics.rightWrapWorldX, 16);
+          targetCtx.lineTo(aaMetrics.rightWrapWorldX, pageH - 16);
+          targetCtx.stroke();
+          targetCtx.restore();
+        }
+      }
       targetCtx.restore();
       const isAppDark = getBoundedDeskBackdropColor() === '#1d1f25';
       targetCtx.save();
@@ -6772,7 +7174,7 @@
       }
       return { minX, minY, maxX, maxY };
     }
-    if (sh.angle && (sh.type === 'rect' || sh.type === 'ellipse')) {
+    if (sh.angle && (sh.type === 'rect' || sh.type === 'roundedRect' || sh.type === 'ellipse')) {
       const cx = (sh.x1 + sh.x2) * 0.5;
       const cy = (sh.y1 + sh.y2) * 0.5;
       const hw = Math.abs(sh.x2 - sh.x1) * 0.5;
@@ -6781,6 +7183,24 @@
       const ex = Math.abs(hw * c) + Math.abs(hh * s);
       const ey = Math.abs(hw * s) + Math.abs(hh * c);
       return { minX: cx - ex, minY: cy - ey, maxX: cx + ex, maxY: cy + ey };
+    }
+    if (sh.type === 'curvedArrow' && sh.curveCtrl && Number.isFinite(sh.curveCtrl.x) && Number.isFinite(sh.curveCtrl.y)) {
+      const midX = 0.25 * sh.x1 + 0.5 * sh.curveCtrl.x + 0.25 * sh.x2;
+      const midY = 0.25 * sh.y1 + 0.5 * sh.curveCtrl.y + 0.25 * sh.y2;
+      return {
+        minX: Math.min(sh.x1, sh.x2, midX),
+        minY: Math.min(sh.y1, sh.y2, midY),
+        maxX: Math.max(sh.x1, sh.x2, midX),
+        maxY: Math.max(sh.y1, sh.y2, midY)
+      };
+    }
+    if (sh.type === 'elbowArrow' && Number.isFinite(sh.elbowMidY)) {
+      return {
+        minX: Math.min(sh.x1, sh.x2),
+        minY: Math.min(sh.y1, sh.y2, sh.elbowMidY),
+        maxX: Math.max(sh.x1, sh.x2),
+        maxY: Math.max(sh.y1, sh.y2, sh.elbowMidY)
+      };
     }
     return {
       minX: Math.min(sh.x1, sh.x2),
@@ -6853,7 +7273,7 @@
       return Boolean(sh.filled && pointInPolygon(wx, wy, verts));
     }
     if (sh.type === 'elbowArrow') {
-      const midY = (sh.y1 + sh.y2) * 0.5;
+      const midY = Number.isFinite(sh.elbowMidY) ? sh.elbowMidY : (sh.y1 + sh.y2) * 0.5;
       const p0 = { x: sh.x1, y: sh.y1 };
       const p1 = { x: sh.x1, y: midY };
       const p2 = { x: sh.x2, y: midY };
@@ -6864,12 +7284,26 @@
         pointToSegmentDist(pt, p2, p3) <= thr;
     }
     if (sh.type === 'curvedArrow') {
-      const dy = sh.y2 - sh.y1;
-      const cp1x = sh.x1, cp1y = sh.y1 + dy * 0.65;
-      const cp2x = sh.x2, cp2y = sh.y2 - dy * 0.65;
       const pt = { x: wx, y: wy };
       let prev = { x: sh.x1, y: sh.y1 };
       const steps = 14;
+      if (sh.curveCtrl && Number.isFinite(sh.curveCtrl.x) && Number.isFinite(sh.curveCtrl.y)) {
+        const cxCtrl = sh.curveCtrl.x, cyCtrl = sh.curveCtrl.y;
+        for (let s = 1; s <= steps; s++) {
+          const t = s / steps;
+          const mt = 1 - t;
+          const cur = {
+            x: mt * mt * sh.x1 + 2 * mt * t * cxCtrl + t * t * sh.x2,
+            y: mt * mt * sh.y1 + 2 * mt * t * cyCtrl + t * t * sh.y2
+          };
+          if (pointToSegmentDist(pt, prev, cur) <= thr) return true;
+          prev = cur;
+        }
+        return false;
+      }
+      const dy = sh.y2 - sh.y1;
+      const cp1x = sh.x1, cp1y = sh.y1 + dy * 0.65;
+      const cp2x = sh.x2, cp2y = sh.y2 - dy * 0.65;
       for (let s = 1; s <= steps; s++) {
         const t = s / steps;
         const mt = 1 - t;
@@ -7023,9 +7457,9 @@
       if (filled) targetCtx.fill();
       targetCtx.stroke();
     } else if (type === 'elbowArrow') {
-      const midY = (y1 + y2) * 0.5;
+      const midY = Number.isFinite(shape.elbowMidY) ? shape.elbowMidY : (y1 + y2) * 0.5;
       const dotR = Math.max(3, strokeSz * 0.95);
-      const startAng = y2 >= y1 ? -Math.PI / 2 : Math.PI / 2;
+      const startAng = midY >= y1 ? -Math.PI / 2 : Math.PI / 2;
       if (startArrow === 'none') {
         targetCtx.save();
         if (typeof targetCtx.setLineDash === 'function') targetCtx.setLineDash([]);
@@ -7034,7 +7468,7 @@
         targetCtx.stroke();
         targetCtx.restore();
       }
-      const startY = startArrow === 'none' ? y1 + (y2 >= y1 ? dotR : -dotR) : y1;
+      const startY = startArrow === 'none' ? y1 + (midY >= y1 ? dotR : -dotR) : y1;
       targetCtx.beginPath();
       tracePolygonPath(targetCtx, [
         { x: x1, y: startY },
@@ -7050,8 +7484,7 @@
     } else if (type === 'curvedArrow') {
       const dx = x2 - x1, dy = y2 - y1;
       const dotR = Math.max(3, strokeSz * 0.95);
-      const cp1x = x1, cp1y = y1 + dy * 0.65;
-      const cp2x = x2, cp2y = y2 - dy * 0.65;
+      const hasCustomCtrl = Boolean(shape.curveCtrl && Number.isFinite(shape.curveCtrl.x) && Number.isFinite(shape.curveCtrl.y));
       if (startArrow === 'none') {
         targetCtx.save();
         if (typeof targetCtx.setLineDash === 'function') targetCtx.setLineDash([]);
@@ -7060,16 +7493,27 @@
         targetCtx.stroke();
         targetCtx.restore();
       }
+      let startAng, ang;
       targetCtx.beginPath();
       targetCtx.moveTo(x1, y1);
-      targetCtx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, x2, y2);
-      targetCtx.stroke();
-      const tangStartX = (cp1x - x1) || dx;
-      const tangStartY = (cp1y - y1) || dy;
-      const startAng = Math.atan2(-tangStartY, -tangStartX);
-      const tangX = (x2 - cp2x) || dx;
-      const tangY = (y2 - cp2y) || dy;
-      const ang = Math.atan2(tangY, tangX);
+      if (hasCustomCtrl) {
+        const cxCtrl = shape.curveCtrl.x, cyCtrl = shape.curveCtrl.y;
+        targetCtx.quadraticCurveTo(cxCtrl, cyCtrl, x2, y2);
+        targetCtx.stroke();
+        startAng = Math.atan2(-(cyCtrl - y1) || -dy, -(cxCtrl - x1) || -dx);
+        ang = Math.atan2((y2 - cyCtrl) || dy, (x2 - cxCtrl) || dx);
+      } else {
+        const cp1x = x1, cp1y = y1 + dy * 0.65;
+        const cp2x = x2, cp2y = y2 - dy * 0.65;
+        targetCtx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, x2, y2);
+        targetCtx.stroke();
+        const tangStartX = (cp1x - x1) || dx;
+        const tangStartY = (cp1y - y1) || dy;
+        startAng = Math.atan2(-tangStartY, -tangStartX);
+        const tangX = (x2 - cp2x) || dx;
+        const tangY = (y2 - cp2y) || dy;
+        ang = Math.atan2(tangY, tangX);
+      }
       const effEnd = endArrow !== 'none' ? endArrow : 'open';
       if (startArrow !== 'none') drawShapeArrowhead(targetCtx, x1, y1, startAng, startArrow, strokeSz, strokeCol);
       drawShapeArrowhead(targetCtx, x2, y2, ang, effEnd, strokeSz, strokeCol);
@@ -7081,13 +7525,18 @@
         targetCtx.stroke();
       }
     } else if (type === 'roundedRect') {
-      const rx = Math.min(x1, x2), ry = Math.min(y1, y2);
+      const cx = (x1 + x2) * 0.5, cy = (y1 + y2) * 0.5;
       const rw = Math.abs(x2 - x1), rh = Math.abs(y2 - y1);
       const rad = isRounded ? Math.min(rw, rh) * 0.28 : 0;
-      if (rad > 0 && targetCtx.roundRect) targetCtx.roundRect(rx, ry, rw, rh, rad);
-      else targetCtx.rect(rx, ry, rw, rh);
+      targetCtx.save();
+      targetCtx.translate(cx, cy);
+      if (angle) targetCtx.rotate(angle);
+      targetCtx.beginPath();
+      if (rad > 0 && targetCtx.roundRect) targetCtx.roundRect(-rw * 0.5, -rh * 0.5, rw, rh, rad);
+      else targetCtx.rect(-rw * 0.5, -rh * 0.5, rw, rh);
       if (filled) targetCtx.fill();
       targetCtx.stroke();
+      targetCtx.restore();
     } else if (type === 'triangle' || type === 'polygon') {
       const verts = getShapeVertices(shape);
       if (verts && verts.length >= 3) {
@@ -8801,6 +9250,8 @@
   function clearSelectedShape(rerender = true) {
     const had = Boolean(state.selectedShapeId || state.shapeEditDrag);
     state.selectedShapeId = null;
+    state.shapeEditAutoAfterPlace = false;
+    state.selectedShapeVertexIndex = null;
     state.shapeEditDrag = null;
     state.pendingShapeTapCandidateId = null;
     state.pendingShapeTapStartScreen = null;
@@ -8808,13 +9259,15 @@
     if (had && rerender) renderActiveCanvasOnly();
   }
 
-  function selectShapeForEditing(shapeId) {
+  function selectShapeForEditing(shapeId, opts = {}) {
     const page = getActivePage();
     if (!page || !Array.isArray(page.shapes)) return null;
     const sh = page.shapes.find((s) => s && s.id === shapeId);
     if (!sh) return null;
     clearLassoSelection();
     state.selectedShapeId = sh.id;
+    state.shapeEditAutoAfterPlace = Boolean(opts && opts.autoAfterPlace);
+    state.selectedShapeVertexIndex = null;
     state.shapeEditDrag = null;
     state.shapeHoverConnection = null;
     updateShapeEditFloatingBar();
@@ -8860,15 +9313,83 @@
   function getShapeEditHandles(sh) {
     if (!sh) return [];
     const z = Math.max(0.35, state.zoom || 1);
-    if (sh.type === 'line' || sh.type === 'arrow' || sh.type === 'elbowArrow' || sh.type === 'curvedArrow') {
-      return [
+    if (sh.type === 'line' || sh.type === 'arrow') {
+      const handles = [
         { id: 'p1', kind: 'endpoint', x: sh.x1, y: sh.y1 },
         { id: 'p2', kind: 'endpoint', x: sh.x2, y: sh.y2 }
       ];
+      if (Math.hypot(sh.x2 - sh.x1, sh.y2 - sh.y1) >= 30 / z) {
+        handles.push({
+          id: 'mid',
+          kind: 'insertControlPoint',
+          x: (sh.x1 + sh.x2) * 0.5,
+          y: (sh.y1 + sh.y2) * 0.5
+        });
+      }
+      return handles;
     }
-    if (sh.type === 'triangle' || sh.type === 'diamond' || sh.type === 'polygon' || sh.type === 'polyline' || sh.type === 'arc') {
+    if (sh.type === 'elbowArrow') {
+      const midY = Number.isFinite(sh.elbowMidY) ? sh.elbowMidY : (sh.y1 + sh.y2) * 0.5;
+      return [
+        { id: 'p1', kind: 'endpoint', x: sh.x1, y: sh.y1 },
+        { id: 'p2', kind: 'endpoint', x: sh.x2, y: sh.y2 },
+        { id: 'elbow', kind: 'elbowControl', x: (sh.x1 + sh.x2) * 0.5, y: midY }
+      ];
+    }
+    if (sh.type === 'curvedArrow') {
+      let mx, my;
+      if (sh.curveCtrl && Number.isFinite(sh.curveCtrl.x) && Number.isFinite(sh.curveCtrl.y)) {
+        mx = 0.25 * sh.x1 + 0.5 * sh.curveCtrl.x + 0.25 * sh.x2;
+        my = 0.25 * sh.y1 + 0.5 * sh.curveCtrl.y + 0.25 * sh.y2;
+      } else {
+        const dy = sh.y2 - sh.y1;
+        const cp1x = sh.x1, cp1y = sh.y1 + dy * 0.65;
+        const cp2x = sh.x2, cp2y = sh.y2 - dy * 0.65;
+        mx = 0.125 * sh.x1 + 0.375 * cp1x + 0.375 * cp2x + 0.125 * sh.x2;
+        my = 0.125 * sh.y1 + 0.375 * cp1y + 0.375 * cp2y + 0.125 * sh.y2;
+      }
+      return [
+        { id: 'p1', kind: 'endpoint', x: sh.x1, y: sh.y1 },
+        { id: 'p2', kind: 'endpoint', x: sh.x2, y: sh.y2 },
+        { id: 'curve', kind: 'curveControl', x: mx, y: my }
+      ];
+    }
+    if (sh.type === 'arc') {
       const verts = getShapeVertices(sh) || [];
       return verts.map((v, idx) => ({ id: `v:${idx}`, kind: 'vertex', index: idx, x: v.x, y: v.y }));
+    }
+    if (sh.type === 'triangle' || sh.type === 'diamond' || sh.type === 'polygon' || sh.type === 'polyline') {
+      const verts = getShapeVertices(sh) || [];
+      const handles = verts.map((v, idx) => ({ id: `v:${idx}`, kind: 'vertex', index: idx, x: v.x, y: v.y }));
+      // Poignées "+" au milieu des segments (GoodNotes pillInsertHandle / shapesAddRemoveControlPointsEnabled)
+      if (verts.length >= 2 && verts.length < 12) {
+        const isClosedPoly = sh.type !== 'polyline';
+        const segCount = isClosedPoly ? verts.length : verts.length - 1;
+        const minSegLen = 36 / z;
+        for (let i = 0; i < segCount; i++) {
+          const a = verts[i];
+          const b = verts[(i + 1) % verts.length];
+          if (Math.hypot(b.x - a.x, b.y - a.y) >= minSegLen) {
+            handles.push({
+              id: `ins:${i}`,
+              kind: 'insertVertex',
+              insertAfter: i,
+              x: (a.x + b.x) * 0.5,
+              y: (a.y + b.y) * 0.5
+            });
+          }
+        }
+      }
+      if (sh.type !== 'polyline' && verts.length >= 3) {
+        const bb = getShapeBoundingBox(sh);
+        handles.push({
+          id: 'rotate',
+          kind: 'rotate',
+          x: (bb.minX + bb.maxX) * 0.5,
+          y: bb.minY - 26 / z
+        });
+      }
+      return handles;
     }
     // rect, roundedRect, ellipse -> 8 poignées de redimensionnement + poignée de rotation en haut
     const { cx, cy, hw, hh, angle } = getClosedShapeLocalFrame(sh);
@@ -8882,11 +9403,9 @@
       { id: 'se', kind: 'resize', sx: 1, sy: 1, ...toW(hw, hh) },
       { id: 's', kind: 'resize', sx: 0, sy: 1, ...toW(0, hh) },
       { id: 'sw', kind: 'resize', sx: -1, sy: 1, ...toW(-hw, hh) },
-      { id: 'w', kind: 'resize', sx: -1, sy: 0, ...toW(-hw, 0) }
+      { id: 'w', kind: 'resize', sx: -1, sy: 0, ...toW(-hw, 0) },
+      { id: 'rotate', kind: 'rotate', ...toW(0, -(hh + 26 / z)) }
     ];
-    if (sh.type === 'rect' || sh.type === 'ellipse') {
-      handles.push({ id: 'rotate', kind: 'rotate', ...toW(0, -(hh + 26 / z)) });
-    }
     return handles;
   }
 
@@ -8896,8 +9415,15 @@
     const handles = getShapeEditHandles(sh);
     let best = null, bestD = hitR;
     for (let i = 0; i < handles.length; i++) {
-      const d = Math.hypot(wx - handles[i].x, wy - handles[i].y);
-      if (d <= bestD) { bestD = d; best = handles[i]; }
+      const h = handles[i];
+      const isInsert = h.kind === 'insertVertex' || h.kind === 'insertControlPoint';
+      const maxR = isInsert ? hitR * 0.85 : hitR;
+      const d = Math.hypot(wx - h.x, wy - h.y);
+      if (d <= maxR) {
+        // Priorité aux sommets/extrémités sur les poignées "+" en cas de proximité
+        const effD = isInsert ? d + 3 : d;
+        if (!best || effD < bestD) { bestD = effD; best = h; }
+      }
     }
     return best;
   }
@@ -8918,13 +9444,11 @@
       targetCtx.translate(cx, cy);
       if (angle) targetCtx.rotate(angle);
       targetCtx.strokeRect(-hw, -hh, hw * 2, hh * 2);
-      if (sh.type === 'rect' || sh.type === 'ellipse') {
-        targetCtx.setLineDash([]);
-        targetCtx.beginPath();
-        targetCtx.moveTo(0, -hh);
-        targetCtx.lineTo(0, -(hh + 26 / z));
-        targetCtx.stroke();
-      }
+      targetCtx.setLineDash([]);
+      targetCtx.beginPath();
+      targetCtx.moveTo(0, -hh);
+      targetCtx.lineTo(0, -(hh + 26 / z));
+      targetCtx.stroke();
       targetCtx.restore();
     } else if (sh.type === 'arc') {
       const verts = getShapeVertices(sh) || [];
@@ -8939,21 +9463,63 @@
     } else if (sh.type === 'triangle' || sh.type === 'diamond' || sh.type === 'polygon') {
       const bb = getShapeBoundingBox(sh);
       targetCtx.strokeRect(bb.minX - 4 / z, bb.minY - 4 / z, (bb.maxX - bb.minX) + 8 / z, (bb.maxY - bb.minY) + 8 / z);
+      targetCtx.setLineDash([]);
+      const midX = (bb.minX + bb.maxX) * 0.5;
+      targetCtx.beginPath();
+      targetCtx.moveTo(midX, bb.minY - 4 / z);
+      targetCtx.lineTo(midX, bb.minY - 26 / z);
+      targetCtx.stroke();
     }
 
-    // Poignées blanches cerclées bleu GoodNotes
+    // Poignées blanches cerclées bleu GoodNotes + poignées "+" d'insertion de points de contrôle
     targetCtx.setLineDash([]);
-    const r = 5.2 / z;
-    const rotR = 6.0 / z;
+    const r = 5.4 / z;
+    const rotR = 6.2 / z;
+    const insR = 4.4 / z;
+    const activeHandleId = state.shapeEditDrag ? state.shapeEditDrag.handleId : null;
     for (let i = 0; i < handles.length; i++) {
       const h = handles[i];
+      const isInsert = h.kind === 'insertVertex' || h.kind === 'insertControlPoint';
+      const isSelectedVert = h.kind === 'vertex' && state.selectedShapeVertexIndex === h.index;
+      const isActive = activeHandleId && activeHandleId === h.id;
+      const rad = h.kind === 'rotate' ? rotR : (isInsert ? insR : (isActive || isSelectedVert ? r * 1.22 : r));
       targetCtx.beginPath();
-      targetCtx.arc(h.x, h.y, h.kind === 'rotate' ? rotR : r, 0, Math.PI * 2);
-      targetCtx.fillStyle = h.kind === 'rotate' ? '#0072ce' : '#ffffff';
-      targetCtx.fill();
-      targetCtx.lineWidth = 1.8 / z;
-      targetCtx.strokeStyle = h.kind === 'rotate' ? '#ffffff' : '#0072ce';
-      targetCtx.stroke();
+      targetCtx.arc(h.x, h.y, rad, 0, Math.PI * 2);
+      if (h.kind === 'rotate') {
+        targetCtx.fillStyle = '#0072ce';
+        targetCtx.fill();
+        targetCtx.lineWidth = 1.8 / z;
+        targetCtx.strokeStyle = '#ffffff';
+        targetCtx.stroke();
+      } else if (isInsert) {
+        targetCtx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+        targetCtx.fill();
+        targetCtx.lineWidth = 1.35 / z;
+        targetCtx.strokeStyle = 'rgba(0, 114, 206, 0.72)';
+        targetCtx.stroke();
+        // Symbole "+" façon GoodNotes pillInsertHandle
+        const pLen = insR * 0.52;
+        targetCtx.beginPath();
+        targetCtx.moveTo(h.x - pLen, h.y);
+        targetCtx.lineTo(h.x + pLen, h.y);
+        targetCtx.moveTo(h.x, h.y - pLen);
+        targetCtx.lineTo(h.x, h.y + pLen);
+        targetCtx.lineWidth = 1.35 / z;
+        targetCtx.strokeStyle = '#0072ce';
+        targetCtx.stroke();
+      } else if (isSelectedVert || isActive) {
+        targetCtx.fillStyle = '#0072ce';
+        targetCtx.fill();
+        targetCtx.lineWidth = 2.0 / z;
+        targetCtx.strokeStyle = '#ffffff';
+        targetCtx.stroke();
+      } else {
+        targetCtx.fillStyle = '#ffffff';
+        targetCtx.fill();
+        targetCtx.lineWidth = 1.85 / z;
+        targetCtx.strokeStyle = '#0072ce';
+        targetCtx.stroke();
+      }
     }
     targetCtx.restore();
   }
@@ -8972,12 +9538,29 @@
     const fillBtn = document.getElementById('btnShapeEditFill');
     const sizeLbl = document.getElementById('shapeEditSizeLabel');
     const customCol = document.getElementById('shapeEditCustomColor');
+    const deformVertsBtn = document.getElementById('btnShapeEditDeformVerts');
+    const removePtBtn = document.getElementById('btnShapeEditRemovePoint');
 
     if (closedGrp) closedGrp.classList.toggle('hidden', !isClosed);
     if (openGrp) openGrp.classList.toggle('hidden', isClosed);
     if (fillBtn) {
       fillBtn.style.display = isClosed ? '' : 'none';
       fillBtn.classList.toggle('active', Boolean(sh.filled));
+    }
+    if (deformVertsBtn) {
+      deformVertsBtn.classList.toggle('hidden', !(sh.type === 'rect' || sh.type === 'roundedRect'));
+    }
+    if (removePtBtn) {
+      const verts = (sh.type === 'polygon' || sh.type === 'polyline') ? (getShapeVertices(sh) || []) : null;
+      const minVerts = sh.type === 'polyline' ? 2 : 3;
+      const canRemovePt = Boolean(
+        verts &&
+        verts.length > minVerts &&
+        Number.isInteger(state.selectedShapeVertexIndex) &&
+        state.selectedShapeVertexIndex >= 0 &&
+        state.selectedShapeVertexIndex < verts.length
+      );
+      removePtBtn.classList.toggle('hidden', !canRemovePt);
     }
     if (sizeLbl) sizeLbl.textContent = `${Math.round((sh.size || 3) * 10) / 10}px`;
     if (customCol && sh.color && /^#[0-9a-f]{6}$/i.test(sh.color)) customCol.value = sh.color;
@@ -9067,6 +9650,12 @@
       if (Array.isArray(orig.vertices)) {
         sh.vertices = orig.vertices.map((v) => ({ x: v.x + dx, y: v.y + dy }));
       }
+      if (orig.curveCtrl && Number.isFinite(orig.curveCtrl.x) && Number.isFinite(orig.curveCtrl.y)) {
+        sh.curveCtrl = { x: orig.curveCtrl.x + dx, y: orig.curveCtrl.y + dy };
+      }
+      if (Number.isFinite(orig.elbowMidY)) {
+        sh.elbowMidY = orig.elbowMidY + dy;
+      }
       if (isConnectorShape(sh)) {
         delete sh.startConnection;
         delete sh.endConnection;
@@ -9081,7 +9670,20 @@
       const step = Math.PI / 4;
       const nearest = Math.round(ang / step) * step;
       if (Math.abs(ang - nearest) < (4 * Math.PI) / 180) ang = nearest;
-      sh.angle = ang;
+      if (sh.type === 'triangle' || sh.type === 'diamond' || sh.type === 'polygon') {
+        const baseVerts = Array.isArray(orig.vertices) ? orig.vertices : (getShapeVertices(orig) || []);
+        if (baseVerts.length >= 3) {
+          const cosA = Math.cos(ang), sinA = Math.sin(ang);
+          sh.vertices = baseVerts.map((v) => {
+            const vx = v.x - cx, vy = v.y - cy;
+            return { x: cx + vx * cosA - vy * sinA, y: cy + vx * sinA + vy * cosA };
+          });
+          const bb = getShapeBoundingBox(sh);
+          sh.x1 = bb.minX; sh.y1 = bb.minY; sh.x2 = bb.maxX; sh.y2 = bb.maxY;
+        }
+      } else {
+        sh.angle = ang;
+      }
       updateConnectedShapesForPage(page, new Set([sh.id]));
       return;
     }
@@ -9106,6 +9708,68 @@
       sh.x1 = nCx - nHw; sh.y1 = nCy - nHh;
       sh.x2 = nCx + nHw; sh.y2 = nCy + nHh;
       updateConnectedShapesForPage(page, new Set([sh.id]));
+      return;
+    }
+
+    // Insertion directe d'un point de contrôle sur une ligne / flèche (GoodNotes pillInsertHandle)
+    if (drag.mode === 'insertControlPoint') {
+      const wasArrow = orig.type === 'arrow';
+      sh.type = 'polyline';
+      if (wasArrow && (!sh.endArrow || sh.endArrow === 'none')) {
+        sh.endArrow = 'open';
+      }
+      const nextVerts = [
+        { x: orig.x1, y: orig.y1 },
+        { x: worldPt.x, y: worldPt.y },
+        { x: orig.x2, y: orig.y2 }
+      ];
+      sh.vertices = nextVerts;
+      orig.type = 'polyline';
+      orig.vertices = nextVerts.map((v) => ({ x: v.x, y: v.y }));
+      drag.mode = 'vertex';
+      drag.index = 1;
+      drag.handleId = 'v:1';
+      state.selectedShapeVertexIndex = 1;
+      const bb = getShapeBoundingBox(sh);
+      sh.x1 = bb.minX; sh.y1 = bb.minY; sh.x2 = bb.maxX; sh.y2 = bb.maxY;
+      return;
+    }
+
+    // Insertion directe d'un sommet sur une arête de polygone / polyligne (GoodNotes shapesAddRemoveControlPointsEnabled)
+    if (drag.mode === 'insertVertex') {
+      const baseVerts = Array.isArray(orig.vertices) ? orig.vertices : (getShapeVertices(orig) || []);
+      if (baseVerts.length < 2) return;
+      const insertIdx = Math.max(0, Math.min(baseVerts.length, (drag.insertAfter ?? 0) + 1));
+      const nextVerts = baseVerts.map((v) => ({ x: v.x, y: v.y }));
+      nextVerts.splice(insertIdx, 0, { x: worldPt.x, y: worldPt.y });
+      if (sh.type === 'triangle' || sh.type === 'diamond') {
+        sh.type = 'polygon';
+        orig.type = 'polygon';
+      }
+      sh.vertices = nextVerts;
+      orig.vertices = nextVerts.map((v) => ({ x: v.x, y: v.y }));
+      drag.mode = 'vertex';
+      drag.index = insertIdx;
+      drag.handleId = `v:${insertIdx}`;
+      state.selectedShapeVertexIndex = insertIdx;
+      const bb = getShapeBoundingBox(sh);
+      sh.x1 = bb.minX; sh.y1 = bb.minY; sh.x2 = bb.maxX; sh.y2 = bb.maxY;
+      updateConnectedShapesForPage(page, new Set([sh.id]));
+      return;
+    }
+
+    // Déformation libre de la courbure d'une flèche courbe (passe exactement par le pointeur à t=0.5)
+    if (drag.mode === 'curveControl') {
+      sh.curveCtrl = {
+        x: 2 * worldPt.x - 0.5 * (sh.x1 + sh.x2),
+        y: 2 * worldPt.y - 0.5 * (sh.y1 + sh.y2)
+      };
+      return;
+    }
+
+    // Déplacement vertical du coude sur une flèche coudée (GoodNotes ElbowLineGeometry)
+    if (drag.mode === 'elbowControl') {
+      sh.elbowMidY = worldPt.y;
       return;
     }
 
@@ -9162,6 +9826,52 @@
       if (isStart) { sh.x1 = nx; sh.y1 = ny; }
       else { sh.x2 = nx; sh.y2 = ny; }
     }
+  }
+
+  function removeSelectedShapeControlPoint() {
+    const page = getActivePage();
+    const sh = getSelectedShape(page);
+    if (!page || !sh) return false;
+    if (sh.type !== 'polygon' && sh.type !== 'polyline') return false;
+    const verts = getShapeVertices(sh);
+    const minVerts = sh.type === 'polyline' ? 2 : 3;
+    const idx = state.selectedShapeVertexIndex;
+    if (!verts || verts.length <= minVerts || !Number.isInteger(idx) || idx < 0 || idx >= verts.length) return false;
+    pushHistorySnapshot(page);
+    const nextVerts = verts.map((v) => ({ x: v.x, y: v.y }));
+    nextVerts.splice(idx, 1);
+    sh.vertices = nextVerts;
+    state.selectedShapeVertexIndex = null;
+    const bb = getShapeBoundingBox(sh);
+    sh.x1 = bb.minX; sh.y1 = bb.minY; sh.x2 = bb.maxX; sh.y2 = bb.maxY;
+    updateConnectedShapesForPage(page, new Set([sh.id]));
+    invalidateStaticInkCache();
+    renderScene();
+    renderActiveCanvasOnly();
+    updateShapeEditFloatingBar();
+    scheduleSaveActivePage(page);
+    return true;
+  }
+
+  function convertRectToEditablePolygon() {
+    const page = getActivePage();
+    const sh = getSelectedShape(page);
+    if (!page || !sh || (sh.type !== 'rect' && sh.type !== 'roundedRect')) return false;
+    const verts = getClosedShapePolygonVertices(sh);
+    if (!verts || verts.length < 4) return false;
+    pushHistorySnapshot(page);
+    sh.type = 'polygon';
+    sh.vertices = verts.map((v) => ({ x: v.x, y: v.y }));
+    sh.angle = 0;
+    const bb = getShapeBoundingBox(sh);
+    sh.x1 = bb.minX; sh.y1 = bb.minY; sh.x2 = bb.maxX; sh.y2 = bb.maxY;
+    state.selectedShapeVertexIndex = null;
+    invalidateStaticInkCache();
+    renderScene();
+    renderActiveCanvasOnly();
+    updateShapeEditFloatingBar();
+    scheduleSaveActivePage(page);
+    return true;
   }
 
   function duplicateSelectedShape() {
@@ -9912,15 +10622,16 @@
 
   function getPdfBgCacheSignature(page, boundedStack) {
     const desk = getBoundedDeskBackdropColor();
+    const aaFlag = state.autoAdvanceWriting ? 1 : 0;
     if (boundedStack && boundedStack.items.length > 1) {
-      let s = `stack:${desk}:${pdfBgRenderGen}:${boundedStack.totalHeight}:`;
+      let s = `stack:${desk}:${aaFlag}:${pdfBgRenderGen}:${boundedStack.totalHeight}:`;
       for (let i = 0; i < boundedStack.items.length; i++) {
         const p = boundedStack.items[i].page;
         s += `${p.id},${p.paperType || 'grid'},${p.paperTone || 'ivory'},${p.gridSize || 28},${p.pageWidth || 0},${p.pageHeight || 0},${p.pdfId || ''},${p.pdfPageNumber || 0},${p.rotation || 0};`;
       }
       return s;
     }
-    return `single:${page.id}:${desk}:${pdfBgRenderGen}:${page.viewMode || 'infinite'}:${page.paperType || 'grid'}:${page.paperTone || 'ivory'}:${page.gridSize || 28}:${page.pageWidth || 0}:${page.pageHeight || 0}:${page.pdfId || ''}:${page.pdfPageNumber || 0}:${page.rotation || 0}:${page.templateLanguage || 'fr'}:${page.customTemplateDataUrl ? page.customTemplateDataUrl.length : 0}`;
+    return `single:${page.id}:${desk}:${aaFlag}:${pdfBgRenderGen}:${page.viewMode || 'infinite'}:${page.paperType || 'grid'}:${page.paperTone || 'ivory'}:${page.gridSize || 28}:${page.pageWidth || 0}:${page.pageHeight || 0}:${page.pdfId || ''}:${page.pdfPageNumber || 0}:${page.rotation || 0}:${page.templateLanguage || 'fr'}:${page.customTemplateDataUrl ? page.customTemplateDataUrl.length : 0}`;
   }
 
   function ensurePdfBgBitmapCacheReady(page, rect, dpr, boundedStack) {
@@ -11619,6 +12330,7 @@
       if (state.touchPoints.size >= 2) {
         cancelHoldShapeTimer();
         cancelColorWheelTimer();
+        cancelAutoAdvanceTimer(true);
         if (state.isDrawing) {
           state.isDrawing = false;
           state.currentStroke = null;
@@ -11659,6 +12371,7 @@
       (isPen && e.button === 1 && !isPenLassoButton(e));
     const isTouchPan = e.pointerType === 'touch';
     if (isMiddleOrMouseRight || state.isSpacePressed || state.tool === 'pan' || isTouchPan || state.readOnlyMode) {
+      cancelAutoAdvanceTimer(true);
       resetPullToAddState();
       state.isPanning = true;
       setCanvasInteractingClass(true);
@@ -11674,6 +12387,8 @@
     }
 
     if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 5 && (e.buttons & 1) === 0 && (e.buttons & 32) === 0) return;
+
+    cancelAutoAdvanceTimer(false);
 
     // Boutons latéraux du stylet : Gomme (bouton 5 / mask 32) vs Lasso temporaire (2e bouton / mask 2,8,16)
     // Un double-clic sur le 2e bouton du stylet ouvre directement la roue de couleurs radiale
@@ -11779,17 +12494,28 @@
     }
 
     // Une sélection (lasso, forme ou zone de texte) est active et l'appui tombe hors de celle-ci :
-    // cet appui sert uniquement à terminer la manœuvre (désélection), sans dessiner ni créer quoi que ce soit.
+    // - Lasso / Texte : termine la sélection sans dessiner (UX Désélection)
+    // - Forme (GoodNotes ShapeToolShapeEditingViewModel) :
+    //   • Si l'appui tombe sur une poignée ou sur le corps de la forme -> on édite/déplace même avec Stylo/Crayon/Surligneur/Formes
+    //   • Si l'appui tombe hors de la forme après pose auto (autoAfterPlace) ou en mode écriture -> cancelledShapeEditingByWriting (on quitte l'édition et on trace directement)
+    const canInteractWithSelectedShape = state.tool === 'shape' || state.tool === 'pen' || state.tool === 'pencil' || state.tool === 'highlighter';
     if (state.tool !== 'pan' && !state.temporaryEraserOverride) {
       const hasLassoSel = hasAnyLassoSelection();
       const selShape = state.selectedShapeId ? getSelectedShape(page) : null;
-      const keepForShapeEdit = Boolean(selShape) && state.tool === 'shape' && (
-        hitTestShapeEditHandle(selShape, worldPt.x, worldPt.y) ||
-        isPointOnOrInsideShape(selShape, worldPt.x, worldPt.y) ||
-        findShapeAtPoint(page, worldPt.x, worldPt.y)
+      const hitSelectedShapeInteractive = Boolean(selShape) && canInteractWithSelectedShape && (
+        Boolean(hitTestShapeEditHandle(selShape, worldPt.x, worldPt.y)) ||
+        isPointOnOrInsideShape(selShape, worldPt.x, worldPt.y)
       );
+      const hitAnotherShapeInShapeTool = Boolean(selShape) && state.tool === 'shape' && Boolean(findShapeAtPoint(page, worldPt.x, worldPt.y));
+      const keepForShapeEdit = hitSelectedShapeInteractive || hitAnotherShapeInShapeTool;
+      // Comportement GoodNotes `cancelledShapeEditingByWriting` :
+      // un appui/tracé hors de la forme quitte l'édition et laisse immédiatement tracer (un simple tap < 4 px en outil Formes ne crée rien)
+      const cancelShapeByWriting = Boolean(selShape) && !keepForShapeEdit;
       const hasTextSel = Boolean(state.selectedTextId || state.editingTextId);
-      if (((hasLassoSel || selShape) && !keepForShapeEdit) || hasTextSel) {
+      if (cancelShapeByWriting && !hasLassoSel && !hasTextSel) {
+        // Comportement GoodNotes `cancelledShapeEditingByWriting` : écrire ailleurs valide la forme et commence le nouveau trait sans blocage
+        clearSelectedShape(true);
+      } else if (((hasLassoSel || (selShape && !cancelShapeByWriting)) && !keepForShapeEdit) || hasTextSel) {
         if (hasLassoSel) clearLassoSelection();
         if (state.selectedShapeId && !keepForShapeEdit) clearSelectedShape(false);
         if (hasTextSel) clearSelectedTextBox(true);
@@ -11830,15 +12556,22 @@
     // Annule le minuteur de sauvegarde différée (500 ms) si un nouveau trait commence pour ne jamais bloquer le Main Thread pendant l'écriture
     deferPendingPageSaveDuringGesture(page);
 
-    // Édition interactive de forme sélectionnée (GoodNotes ShapeTool Editing : poignées + déplacement + clic sur forme)
+    // Édition interactive de forme sélectionnée (GoodNotes ShapeToolShapeEditingViewModel : poignées + déformation + déplacement)
     state.pendingShapeTapCandidateId = null;
     state.pendingShapeTapStartScreen = null;
-    if (state.tool === 'shape') {
+    if (canInteractWithSelectedShape) {
       const curSelSh = getSelectedShape(page);
       if (curSelSh) {
+        const cloneShapeForDrag = (sh) => ({
+          ...sh,
+          vertices: Array.isArray(sh.vertices) ? sh.vertices.map((v) => ({ x: v.x, y: v.y })) : undefined,
+          curveCtrl: sh.curveCtrl ? { x: sh.curveCtrl.x, y: sh.curveCtrl.y } : undefined
+        });
         const hitHandle = hitTestShapeEditHandle(curSelSh, worldPt.x, worldPt.y);
         if (hitHandle) {
           pushHistorySnapshot(page);
+          state.shapeEditAutoAfterPlace = false;
+          state.selectedShapeVertexIndex = hitHandle.kind === 'vertex' ? hitHandle.index : null;
           state.activePointerId = e.pointerId;
           state.isDrawing = true;
           state.shapeEditDrag = {
@@ -11847,43 +12580,44 @@
             sx: hitHandle.sx || 0,
             sy: hitHandle.sy || 0,
             index: hitHandle.index,
+            insertAfter: hitHandle.insertAfter,
             startWorld: { x: worldPt.x, y: worldPt.y },
-            origShape: {
-              ...curSelSh,
-              vertices: Array.isArray(curSelSh.vertices) ? curSelSh.vertices.map((v) => ({ x: v.x, y: v.y })) : undefined
-            }
+            origShape: cloneShapeForDrag(curSelSh)
           };
           try { if (typeof e.pointerId === 'number') dom.inkCanvas.setPointerCapture(e.pointerId); } catch (_) {}
           invalidateStaticInkCache();
           renderStaticInkLayerOnly();
           renderActiveCanvasOnly();
+          updateShapeEditFloatingBar();
           return;
         }
         if (isPointOnOrInsideShape(curSelSh, worldPt.x, worldPt.y)) {
           pushHistorySnapshot(page);
+          state.shapeEditAutoAfterPlace = false;
+          state.selectedShapeVertexIndex = null;
           state.activePointerId = e.pointerId;
           state.isDrawing = true;
           state.shapeEditDrag = {
             mode: 'move',
             handleId: 'body',
             startWorld: { x: worldPt.x, y: worldPt.y },
-            origShape: {
-              ...curSelSh,
-              vertices: Array.isArray(curSelSh.vertices) ? curSelSh.vertices.map((v) => ({ x: v.x, y: v.y })) : undefined
-            }
+            origShape: cloneShapeForDrag(curSelSh)
           };
           try { if (typeof e.pointerId === 'number') dom.inkCanvas.setPointerCapture(e.pointerId); } catch (_) {}
           invalidateStaticInkCache();
           renderStaticInkLayerOnly();
           renderActiveCanvasOnly();
+          updateShapeEditFloatingBar();
           return;
         }
         clearSelectedShape(false);
       }
-      const tapHit = findShapeAtPoint(page, worldPt.x, worldPt.y);
-      if (tapHit) {
-        state.pendingShapeTapCandidateId = tapHit.id;
-        state.pendingShapeTapStartScreen = { x: e.clientX, y: e.clientY };
+      if (state.tool === 'shape') {
+        const tapHit = findShapeAtPoint(page, worldPt.x, worldPt.y);
+        if (tapHit) {
+          state.pendingShapeTapCandidateId = tapHit.id;
+          state.pendingShapeTapStartScreen = { x: e.clientX, y: e.clientY };
+        }
       }
     } else if (state.selectedShapeId) {
       clearSelectedShape(false);
@@ -12125,6 +12859,25 @@
         handlePointerDown(e);
         return;
       }
+      if (state.selectedShapeId && e.pointerType !== 'touch' && dom.canvasViewport) {
+        const hoverPgSel = getActivePage();
+        const hoverSelSh = getSelectedShape(hoverPgSel);
+        if (hoverSelSh) {
+          const wH = screenToWorld(e.clientX, e.clientY);
+          const hHit = hitTestShapeEditHandle(hoverSelSh, wH.x, wH.y);
+          if (hHit) {
+            dom.canvasViewport.style.cursor = hHit.kind === 'rotate' ? 'grab' : 'pointer';
+          } else if (isPointOnOrInsideShape(hoverSelSh, wH.x, wH.y)) {
+            dom.canvasViewport.style.cursor = 'move';
+          } else {
+            dom.canvasViewport.style.cursor = '';
+          }
+        } else if (dom.canvasViewport.style.cursor) {
+          dom.canvasViewport.style.cursor = '';
+        }
+      } else if (dom.canvasViewport && dom.canvasViewport.style.cursor) {
+        dom.canvasViewport.style.cursor = '';
+      }
       if (isConnectorToolMode() && e.pointerType !== 'touch') {
         const hoverPg = getActivePage();
         if (hoverPg && hoverPg.shapes && hoverPg.shapes.length > 0) {
@@ -12250,6 +13003,7 @@
                 invalidateStrokeCache(finishedStroke);
                 activePageForMove.strokes.push(finishedStroke);
                 mergeCompletedItemIntoStaticCanvas(finishedStroke, 'stroke');
+                scheduleAutoAdvanceAfterStroke(finishedStroke, activePageForMove);
               }
               clearActiveCanvas();
               scheduleSaveActivePage(activePageForMove);
@@ -12677,6 +13431,8 @@
           mergeCompletedItemIntoStaticCanvas(snapped, 'shape');
           mergedDirectlyIntoStatic = true;
           scheduleSaveActivePage(page);
+          // Comportement GoodNotes (holdingRecognizedShape -> editingShape) : poignées actives immédiatement pour déplacer/déformer
+          selectShapeForEditing(snapped.id, { autoAfterPlace: true });
         } else {
           if (state.currentStroke.points.length === 1) {
             const p0 = state.currentStroke.points[0];
@@ -12708,7 +13464,7 @@
               mergeCompletedItemIntoStaticCanvas(instantDetected, 'shape');
               mergedDirectlyIntoStatic = true;
               scheduleSaveActivePage(page);
-              clearActiveCanvas();
+              selectShapeForEditing(instantDetected.id, { autoAfterPlace: true });
               requestRender();
               return;
             } else if (state.tool === 'shape') {
@@ -12795,7 +13551,11 @@
           mergeCompletedItemIntoStaticCanvas(finishedStroke, 'stroke');
           mergedDirectlyIntoStatic = true;
           scheduleSaveActivePage(page);
+          scheduleAutoAdvanceAfterStroke(finishedStroke, page);
         }
+      } else if ((state.tool === 'pen' || state.tool === 'pencil') && state.drawingPausedOutsidePage && state.autoAdvanceWriting && page.strokes && page.strokes.length > 0) {
+        state.drawingPausedOutsidePage = false;
+        scheduleAutoAdvanceAfterStroke(page.strokes[page.strokes.length - 1], page);
       } else if (state.tool === 'tape' && state.currentTape) {
         if (getTapeTotalLength(state.currentTape) > 10) {
           if (!Array.isArray(page.tapes)) page.tapes = [];
@@ -12819,6 +13579,7 @@
           mergeCompletedItemIntoStaticCanvas(finishedShape, 'shape');
           mergedDirectlyIntoStatic = true;
           scheduleSaveActivePage(page);
+          selectShapeForEditing(finishedShape.id, { autoAfterPlace: true });
         } else {
           clearActiveCanvas();
           mergedDirectlyIntoStatic = true;
@@ -13357,6 +14118,15 @@
     const clampedY = Math.max(96, Math.min(vpRect.height - 64, topScreenY));
     dom.lassoFloatingActions.style.left = `${clampedX}px`;
     dom.lassoFloatingActions.style.top = `${clampedY}px`;
+    const btnEditShapeLasso = document.getElementById('btnQuickEditShapeLasso');
+    if (btnEditShapeLasso) {
+      const onlyOneShape =
+        state.selectedIds.shapes.size === 1 &&
+        state.selectedIds.strokes.size === 0 &&
+        state.selectedIds.texts.size === 0 &&
+        (!state.selectedIds.images || state.selectedIds.images.size === 0);
+      btnEditShapeLasso.classList.toggle('hidden', !onlyOneShape);
+    }
     dom.lassoFloatingActions.classList.remove('hidden');
   }
 
@@ -16258,6 +17028,7 @@
       runPdfAndNotebookSearch(pdfSearchState.query, { preservePage: false });
     }
     if (prevNbId && prevNbId !== nbId) {
+      cancelAutoAdvanceTimer(true);
       restoreNotebookViewportOrFit(nbId, getActivePage());
     }
     updateUndoRedoButtons();
@@ -16270,6 +17041,7 @@
   function selectPage(pageId) {
     const changed = state.activePageId !== pageId;
     if (changed) {
+      cancelAutoAdvanceTimer(true);
       // Finalise immédiatement le trait en cours sur l'ancienne page et lance sa sauvegarde isolée
       finalizeActiveDrawingOnCurrentPage();
       flushPendingPageSaves();
@@ -18247,6 +19019,10 @@
 
     const holdSw = document.getElementById('gnHoldToShapeSwitch');
     if (holdSw) holdSw.checked = Boolean(state.autoShapeEnabled);
+    const autoAdvSw = document.getElementById('gnAutoAdvanceSwitch');
+    if (autoAdvSw) autoAdvSw.checked = Boolean(state.autoAdvanceWriting);
+    const pencilAutoAdvSw = document.getElementById('gnPencilAutoAdvanceSwitch');
+    if (pencilAutoAdvSw) pencilAutoAdvSw.checked = Boolean(state.autoAdvanceWriting);
     const scribSw = document.getElementById('gnScribbleEraseSwitch');
     if (scribSw) scribSw.checked = Boolean(state.scribbleToErase);
     const scribShSw = document.getElementById('gnScribbleEraseShapesHlSwitch');
@@ -18643,6 +19419,19 @@
       holdSw.addEventListener('change', (e) => {
         state.autoShapeEnabled = e.target.checked;
         if (dom.autoShapeToggle) dom.autoShapeToggle.checked = state.autoShapeEnabled;
+      });
+    }
+
+    const autoAdvSw = document.getElementById('gnAutoAdvanceSwitch');
+    if (autoAdvSw) {
+      autoAdvSw.addEventListener('change', (e) => {
+        setAutoAdvanceWriting(Boolean(e.target.checked), { silent: false });
+      });
+    }
+    const pencilAutoAdvSw = document.getElementById('gnPencilAutoAdvanceSwitch');
+    if (pencilAutoAdvSw) {
+      pencilAutoAdvSw.addEventListener('change', (e) => {
+        setAutoAdvanceWriting(Boolean(e.target.checked), { silent: false });
       });
     }
 
@@ -20125,6 +20914,16 @@
         });
       });
     }
+    const btnQuickEditShape = document.getElementById('btnQuickEditShapeLasso');
+    if (btnQuickEditShape) {
+      btnQuickEditShape.addEventListener('click', (e) => {
+        if (e && e.stopPropagation) e.stopPropagation();
+        if (state.selectedIds.shapes.size === 1) {
+          const onlyId = [...state.selectedIds.shapes][0];
+          selectShapeForEditing(onlyId);
+        }
+      });
+    }
     if (dom.btnQuickDupLasso) dom.btnQuickDupLasso.addEventListener('click', (e) => { e.stopPropagation(); duplicateLassoSelection(); });
     if (dom.btnQuickRecogLasso) dom.btnQuickRecogLasso.addEventListener('click', (e) => { e.stopPropagation(); openRecognitionModal(); });
     if (dom.btnQuickDelLasso) dom.btnQuickDelLasso.addEventListener('click', (e) => { e.stopPropagation(); deleteLassoSelection(); });
@@ -20209,6 +21008,10 @@
           applySelectedShapeColor(e.target.value);
         });
       }
+      const deformVertsBtn = document.getElementById('btnShapeEditDeformVerts');
+      if (deformVertsBtn) deformVertsBtn.addEventListener('click', (e) => { if (e && e.stopPropagation) e.stopPropagation(); convertRectToEditablePolygon(); });
+      const removePtBtn = document.getElementById('btnShapeEditRemovePoint');
+      if (removePtBtn) removePtBtn.addEventListener('click', (e) => { if (e && e.stopPropagation) e.stopPropagation(); removeSelectedShapeControlPoint(); });
       const dupBtn = document.getElementById('btnShapeEditDup');
       if (dupBtn) dupBtn.addEventListener('click', (e) => { if (e && e.stopPropagation) e.stopPropagation(); duplicateSelectedShape(); });
       const delBtn = document.getElementById('btnShapeEditDel');
@@ -28161,6 +28964,7 @@
     if (chkFs) chkFs.checked = Boolean(document.documentElement && document.documentElement.classList && document.documentElement.classList.contains('is-fullscreen'));
     const chkAutoShape = document.getElementById('chkSettingsAutoShape');
     if (chkAutoShape) chkAutoShape.checked = Boolean(state.autoShapeEnabled);
+    if (typeof syncAutoAdvanceSwitchesUi === 'function') syncAutoAdvanceSwitchesUi();
     const chkScribble = document.getElementById('chkSettingsScribbleErase');
     if (chkScribble) chkScribble.checked = Boolean(state.scribbleToErase);
     const chkEraserAuto = document.getElementById('chkSettingsEraserAutoDeselect');
@@ -28249,6 +29053,20 @@
         setFullscreenMode(Boolean(e.target.checked));
       }
     });
+    document.getElementById('chkSettingsAutoAdvance')?.addEventListener('change', (e) => {
+      if (typeof setAutoAdvanceWriting === 'function') {
+        setAutoAdvanceWriting(Boolean(e.target.checked), { silent: false });
+      }
+    });
+    if (typeof document.querySelectorAll === 'function') {
+      document.querySelectorAll('#settingsAutoAdvanceSpeedPills [data-auto-advance-speed]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (typeof setAutoAdvanceSpeed === 'function') {
+            setAutoAdvanceSpeed(btn.dataset.autoAdvanceSpeed);
+          }
+        });
+      });
+    }
     document.getElementById('chkSettingsAutoShape')?.addEventListener('change', (e) => {
       state.autoShapeEnabled = Boolean(e.target.checked);
       if (dom.autoShapeToggle) dom.autoShapeToggle.checked = state.autoShapeEnabled;
@@ -34666,11 +35484,14 @@
     if (posBotBtn) posBotBtn.classList.toggle('active', toolbarCustomConfig.position === 'bottom');
     const chkTabs = document.getElementById('chkToolbarShowDocTabs');
     if (chkTabs) chkTabs.checked = toolbarCustomConfig.showDocTabs !== false;
+    const chkAutoAdv = document.getElementById('chkToolbarAutoAdvance');
+    if (chkAutoAdv) chkAutoAdv.checked = Boolean(state.autoAdvanceWriting);
   }
 
   function initToolbarCustomization() {
     loadToolbarCustomizationConfig();
     applyToolbarCustomization();
+    if (typeof syncAutoAdvanceSwitchesUi === 'function') syncAutoAdvanceSwitchesUi();
     if (typeof document === 'undefined') return;
 
     const btnOpen = document.getElementById('btnCustomizeToolbar');
@@ -34679,6 +35500,8 @@
     const btnPosTop = document.getElementById('btnToolbarPosTop');
     const btnPosBot = document.getElementById('btnToolbarPosBottom');
     const chkTabs = document.getElementById('chkToolbarShowDocTabs');
+    const chkAutoAdv = document.getElementById('chkToolbarAutoAdvance');
+    const btnOpenSettings = document.getElementById('btnOpenAppSettingsFromToolbar');
     const btnReset = document.getElementById('btnResetToolbarConfig');
 
     if (btnOpen && pop) {
@@ -34698,6 +35521,19 @@
     if (btnPosBot) btnPosBot.addEventListener('click', () => setToolbarPosition('bottom'));
     if (chkTabs) {
       chkTabs.addEventListener('change', () => setDocTabsVisibility(chkTabs.checked));
+    }
+    if (chkAutoAdv) {
+      chkAutoAdv.addEventListener('change', () => {
+        if (typeof setAutoAdvanceWriting === 'function') {
+          setAutoAdvanceWriting(Boolean(chkAutoAdv.checked), { silent: false });
+        }
+      });
+    }
+    if (btnOpenSettings) {
+      btnOpenSettings.addEventListener('click', () => {
+        closeToolbarCustomizePopover();
+        if (typeof openAppSettingsModal === 'function') openAppSettingsModal();
+      });
     }
     if (btnReset) btnReset.addEventListener('click', resetToolbarCustomization);
   }
@@ -34774,6 +35610,10 @@
       renderActiveCanvasOnly,
       selectShapeForEditing,
       clearSelectedShape,
+      getShapeEditHandles,
+      applyShapeEditDrag,
+      removeSelectedShapeControlPoint,
+      convertRectToEditablePolygon,
       convertSelectedShapeType,
       duplicateSelectedShape,
       deleteSelectedShape,
@@ -34819,6 +35659,13 @@
       openAppSettingsModal,
       closeAppSettingsModal,
       syncAppSettingsModalUi,
+      setAutoAdvanceWriting,
+      setAutoAdvanceSpeed,
+      getAutoAdvancePageMetrics,
+      scheduleAutoAdvanceAfterStroke,
+      flushAutoAdvanceNow,
+      cancelAutoAdvanceTimer,
+      getAutoAdvanceState,
       openDetentePage,
       closeDetentePage,
       evaluateDetenteLine,
