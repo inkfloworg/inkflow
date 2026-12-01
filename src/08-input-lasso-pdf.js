@@ -1008,11 +1008,11 @@
       return;
     }
 
-    // Déplacement (Pan) : 1 doigt tactile automatiquement = bouger, Clic molette, Clic droit souris (hors bouton stylet !), Barre Espace, Outil Main
+    // Déplacement (Pan) : 1 doigt tactile automatiquement = bouger, Clic molette, Clic droit souris (hors bouton stylet !), Barre Espace, Outil Main, Mode Lecture seule
     const isMiddleOrMouseRight = (!isPen && (e.button === 1 || e.button === 2 || (e.buttons & 4) !== 0 || (e.buttons & 2) !== 0)) ||
       (isPen && e.button === 1 && !isPenLassoButton(e));
     const isTouchPan = e.pointerType === 'touch';
-    if (isMiddleOrMouseRight || state.isSpacePressed || state.tool === 'pan' || isTouchPan) {
+    if (isMiddleOrMouseRight || state.isSpacePressed || state.tool === 'pan' || isTouchPan || state.readOnlyMode) {
       resetPullToAddState();
       state.isPanning = true;
       setCanvasInteractingClass(true);
@@ -1389,9 +1389,9 @@
   }
 
   function handlePointerMove(e) {
-    const showEraserCircle = state.tool === 'eraser' || (!state.isDrawing && isPenEraserButton(e));
+    const showEraserCircle = !state.readOnlyMode && (state.tool === 'eraser' || (!state.isDrawing && isPenEraserButton(e)));
     updateEraserCursor(e.clientX, e.clientY, showEraserCircle);
-    updateColorDotCursor(e.clientX, e.clientY, shouldShowColorDotCursor(e, showEraserCircle));
+    updateColorDotCursor(e.clientX, e.clientY, !state.readOnlyMode && shouldShowColorDotCursor(e, showEraserCircle));
 
     // Pincement à 2 doigts (Pinch-to-Zoom + Pan simultané)
     if (e.pointerType === 'touch' && state.touchPoints.has(e.pointerId)) {
@@ -1459,6 +1459,7 @@
     }
 
     if (!state.isDrawing) {
+      if (state.readOnlyMode) return;
       if (e.pointerType === 'pen' && !isPenEraserButton(e) && !isPenLassoButton(e)) {
         state.waitBarrelReleaseBeforeHoverTrigger = false;
       }

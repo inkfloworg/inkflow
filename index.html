@@ -309,8 +309,21 @@
             </button>
           </div>
 
-          <!-- ZONE DROITE : Recherche, IA, Papier, Export, Thème, Plein écran & Personnalisation -->
+          <!-- ZONE DROITE : Lecture seule, Recherche, IA, Papier, Export, Thème, Plein écran & Personnalisation -->
           <div class="gn-bar-group gn-bar-right" id="gnBarRight">
+            <button class="tool-btn gn-icon-only gn-readonly-btn" id="btnReadOnlyToggle" type="button" title="Mode lecture seule (verrouiller l'écriture)" aria-label="Basculer le mode lecture seule" aria-pressed="false">
+              <svg class="icon-ro-enter" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 20h9"></path>
+                <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
+                <line x1="3" y1="3" x2="21" y2="21"></line>
+              </svg>
+              <svg class="icon-ro-exit" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 20h9"></path>
+                <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
+              </svg>
+              <span class="gn-readonly-pill-text">Lecture seule</span>
+            </button>
+
             <button class="tool-btn gn-icon-only" id="btnPdfSearch" title="Rechercher du texte dans le PDF / cahier (Ctrl+F)" aria-label="Rechercher du texte">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="11" cy="11" r="7.2"></circle>
@@ -716,6 +729,14 @@
                 </span>
               </label>
 
+              <label class="gn-setting-row">
+                <span class="gn-setting-title">Avance automatique à l'écriture</span>
+                <span class="gn-ios-switch">
+                  <input type="checkbox" id="gnAutoAdvanceSwitch" />
+                  <span class="gn-ios-slider"></span>
+                </span>
+              </label>
+
               <button class="gn-setting-row gn-setting-nav-btn" id="btnOpenStylusGestures" type="button">
                 <span class="gn-setting-title">Gestes au stylet</span>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -790,6 +811,13 @@
               </span>
             </label>
             <p class="gn-setting-desc gn-pencil-setting-desc">Transformez votre dessin en formes parfaites en dessinant et en maintenant le stylet.</p>
+            <label class="gn-setting-row">
+              <span class="gn-setting-title">Avance automatique à l'écriture</span>
+              <span class="gn-ios-switch">
+                <input type="checkbox" id="gnPencilAutoAdvanceSwitch" />
+                <span class="gn-ios-slider"></span>
+              </span>
+            </label>
           </div>
         </div>
 
@@ -1977,17 +2005,16 @@
             </div>
           </div>
           <div class="split-pane-right">
+            <span class="split-readonly-badge" id="splitReadOnlyBadge" title="Ce panneau est en visualisation — cliquez sur Éditer ici pour écrire dedans">Lecture seule</span>
             <div class="split-zoom-group">
               <button class="split-icon-btn" id="btnSplitZoomOut" type="button" title="Zoom arrière" aria-label="Zoom arrière">−</button>
               <button class="split-zoom-readout" id="btnSplitZoomFit" type="button" title="Ajuster à la largeur">100%</button>
               <button class="split-icon-btn" id="btnSplitZoomIn" type="button" title="Zoom avant" aria-label="Zoom avant">+</button>
             </div>
-            <button class="split-swap-btn" id="btnSplitSwapPanes" type="button" title="Échanger gauche / droite pour éditer ce cahier">
+            <button class="split-swap-btn" id="btnSplitSwapPanes" type="button" title="Basculer l'édition sur ce panneau (l'autre passe en lecture seule)">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="17 1 21 5 17 9"></polyline>
-                <path d="M3 11V9a4 4 0 0 1 4-4h14"></path>
-                <polyline points="7 23 3 19 7 15"></polyline>
-                <path d="M21 13v2a4 4 0 0 1-4 4H3"></path>
+                <path d="M12 20h9"></path>
+                <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
               </svg>
               <span>Éditer ici</span>
             </button>
@@ -3015,6 +3042,27 @@ npm run build:linux  # Exporter en .AppImage / .deb</pre>
           <h4 class="app-settings-section-title">Stylet &amp; Écriture</h4>
           <label class="app-settings-row app-settings-toggle-row">
             <span class="app-settings-row-info">
+              <span class="app-settings-label">Avance automatique à l'écriture</span>
+              <span class="app-settings-sub">Déplace la page vers la droite pendant l'écriture et revient à la ligne au bord</span>
+            </span>
+            <span class="gn-ios-switch">
+              <input type="checkbox" id="chkSettingsAutoAdvance" />
+              <span class="gn-ios-slider"></span>
+            </span>
+          </label>
+          <div class="app-settings-row" id="settingsAutoAdvanceSpeedRow">
+            <div class="app-settings-row-info">
+              <span class="app-settings-label">Cadence de l'avance auto</span>
+              <span class="app-settings-sub">Délai après le lever du stylet avant le glissement</span>
+            </div>
+            <div class="gdrive-format-pills" id="settingsAutoAdvanceSpeedPills" role="radiogroup" aria-label="Cadence de l'avance automatique">
+              <button type="button" class="drive-format-pill" data-auto-advance-speed="fast" role="radio" aria-checked="false">Rapide</button>
+              <button type="button" class="drive-format-pill active" data-auto-advance-speed="normal" role="radio" aria-checked="true">Normale</button>
+              <button type="button" class="drive-format-pill" data-auto-advance-speed="slow" role="radio" aria-checked="false">Lente</button>
+            </div>
+          </div>
+          <label class="app-settings-row app-settings-toggle-row">
+            <span class="app-settings-row-info">
               <span class="app-settings-label">Formes automatiques au maintien</span>
               <span class="app-settings-sub">Redresse lignes, cercles et triangles en maintenant le stylet immobile</span>
             </span>
@@ -3956,6 +4004,13 @@ npm run build:linux  # Exporter en .AppImage / .deb</pre>
           <span class="gn-ios-slider"></span>
         </span>
       </label>
+      <label class="tb-cust-row tb-cust-toggle-row">
+        <span class="tb-cust-row-label">Avance auto à l'écriture</span>
+        <span class="gn-ios-switch">
+          <input type="checkbox" id="chkToolbarAutoAdvance" />
+          <span class="gn-ios-slider"></span>
+        </span>
+      </label>
     </div>
 
     <div class="tb-cust-hint">Glissez la poignée ≡ ou utilisez ▲ ▼ pour réorganiser vos outils.</div>
@@ -3971,6 +4026,7 @@ npm run build:linux  # Exporter en .AppImage / .deb</pre>
     </div>
 
     <div class="tb-cust-footer">
+      <button class="tb-cust-settings-btn" id="btnOpenAppSettingsFromToolbar" type="button">Tous les paramètres…</button>
       <button class="tb-cust-reset-btn" id="btnResetToolbarConfig" type="button">Réinitialiser par défaut</button>
     </div>
   </div>

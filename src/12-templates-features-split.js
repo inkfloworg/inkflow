@@ -1358,9 +1358,17 @@
     }
     if (shell) {
       shell.classList.toggle('split-active', Boolean(sv.open));
+      shell.classList.toggle('split-edit-right', Boolean(sv.open && sv.editSide === 'right'));
       if (shell.style && typeof shell.style.setProperty === 'function') {
         shell.style.setProperty('--split-primary-width', `${(sv.ratio * 100).toFixed(2)}%`);
       }
+    }
+    const swapBtn = document.getElementById('btnSplitSwapPanes');
+    if (swapBtn && typeof swapBtn.setAttribute === 'function') {
+      const sideLabel = sv.editSide === 'right'
+        ? 'Éditer le panneau de gauche (celui de droite passera en lecture seule)'
+        : 'Éditer le panneau de droite (celui de gauche passera en lecture seule)';
+      swapBtn.setAttribute('title', sideLabel);
     }
     if (resizer) resizer.classList.toggle('hidden', !sv.open);
     if (pane) pane.classList.toggle('hidden', !sv.open);
@@ -1576,8 +1584,14 @@
     const targetPageId = state.splitView.pageId;
     if (!targetNbId) return false;
 
+    // Bascule l'édition sur l'autre côté (gauche ↔ droite) tout en gardant chaque document à sa place visuelle
+    state.splitView.editSide = state.splitView.editSide === 'right' ? 'left' : 'right';
     state.splitView.notebookId = prevPrimaryNbId;
     state.splitView.pageId = prevPrimaryPageId;
+
+    if (state.readOnlyMode) {
+      setReadOnlyMode(false, true);
+    }
 
     if (targetNbId !== prevPrimaryNbId) {
       openNotebookInTab(targetNbId, true);
@@ -1587,7 +1601,13 @@
     }
     syncSplitViewUi();
     fitSplitPaneToWidth();
-    showToast('Panneaux échangés');
+    invalidateStaticInkCache();
+    requestRender();
+    showToast(
+      state.splitView.editSide === 'right'
+        ? 'Édition à droite · Lecture seule à gauche'
+        : 'Édition à gauche · Lecture seule à droite'
+    );
     return true;
   }
 
@@ -2312,7 +2332,10 @@
         if (!dragging) return;
         const rect = shell.getBoundingClientRect();
         if (rect.width <= 0) return;
-        const ratio = Math.max(0.25, Math.min(0.75, (e.clientX - rect.left) / rect.width));
+        const rawRatio = state.splitView.editSide === 'right'
+          ? (rect.right - e.clientX) / rect.width
+          : (e.clientX - rect.left) / rect.width;
+        const ratio = Math.max(0.25, Math.min(0.75, rawRatio));
         state.splitView.ratio = ratio;
         if (shell.style && typeof shell.style.setProperty === 'function') {
           shell.style.setProperty('--split-primary-width', `${(ratio * 100).toFixed(2)}%`);
@@ -3919,6 +3942,7 @@
   ];
 
   const TOOLBAR_RIGHT_ITEMS_META = [
+    { id: 'btnReadOnlyToggle', label: 'Mode lecture seule' },
     { id: 'btnPdfSearch', label: 'Recherche (Ctrl+F)' },
     { id: 'btnOpenRecognition', label: 'Reconnaissance IA / LaTeX' },
     { id: 'btnPaperSettings', label: 'Modèles & fonds de page' },
@@ -4509,6 +4533,8 @@
       closeSplitView,
       toggleSplitView,
       swapSplitViewPanes,
+      setReadOnlyMode,
+      toggleReadOnlyMode,
       applySplitZoom,
       fitSplitPaneToWidth,
       renderSplitPane,

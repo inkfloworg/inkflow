@@ -76,8 +76,10 @@
     lassoFilters: { handwriting: true, shapes: true, texts: true, images: true },
     gnLassoFilterPopoverOpen: false,
     gnLassoAlignPopoverOpen: false,
+    readOnlyMode: false,
     splitView: {
       open: false,
+      editSide: 'left',
       notebookId: null,
       pageId: null,
       ratio: 0.5,
@@ -843,6 +845,7 @@
     btnPaperSettings: document.getElementById('btnPaperSettings'),
     btnExportMenu: document.getElementById('btnExportMenu'),
     btnThemeToggle: document.getElementById('btnThemeToggle'),
+    btnReadOnlyToggle: document.getElementById('btnReadOnlyToggle'),
     btnFullscreenToggle: document.getElementById('btnFullscreenToggle'),
     toolOptionsDock: document.getElementById('toolOptionsDock'),
     colorPaletteGroup: document.getElementById('colorPaletteGroup'),

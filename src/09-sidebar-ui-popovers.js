@@ -5500,6 +5500,12 @@
       requestRender();
     });
 
+    if (dom.btnReadOnlyToggle) {
+      dom.btnReadOnlyToggle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleReadOnlyMode();
+      });
+    }
     if (dom.btnFullscreenToggle) {
       dom.btnFullscreenToggle.addEventListener('click', () => {
         toggleFullscreenMode();
@@ -5848,11 +5854,17 @@
         e.preventDefault();
         if (!state.isSpacePressed) { state.isSpacePressed = true; dom.canvasViewport.classList.add('pan-cursor'); }
       }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') { e.preventDefault(); toggleSb(); return; }
+      if (state.readOnlyMode) {
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        const kRo = e.key.toLowerCase();
+        if (kRo === 'j' && e.shiftKey) { e.preventDefault(); openDetentePage(); }
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) performRedo(); else performUndo(); return; }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); performRedo(); return; }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c' && hasAnyLassoSelection()) { e.preventDefault(); copyLassoSelection(); return; }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v' && state.lassoClipboard) { e.preventDefault(); pasteLassoSelection(); return; }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') { e.preventDefault(); toggleSb(); return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedShapeId) { e.preventDefault(); deleteSelectedShape(); return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && hasAnyLassoSelection()) { e.preventDefault(); deleteLassoSelection(); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -5920,6 +5932,73 @@
       });
       ro.observe(dom.canvasViewport);
     }
+  }
+
+  function syncReadOnlyUi() {
+    const enabled = Boolean(state.readOnlyMode);
+    if (dom.appRoot) dom.appRoot.classList.toggle('read-only-mode', enabled);
+    if (typeof document !== 'undefined') {
+      if (document.documentElement && document.documentElement.classList) {
+        document.documentElement.classList.toggle('read-only-mode', enabled);
+      }
+      if (document.body && document.body.classList) {
+        document.body.classList.toggle('read-only-mode', enabled);
+      }
+    }
+    const btn = dom.btnReadOnlyToggle || (typeof document !== 'undefined' ? document.getElementById('btnReadOnlyToggle') : null);
+    if (btn) {
+      btn.classList.toggle('active', enabled);
+      const label = enabled
+        ? 'Mode lecture seule actif — Cliquer pour repasser en édition'
+        : 'Mode lecture seule (verrouiller l\'écriture)';
+      if (typeof btn.setAttribute === 'function') {
+        btn.setAttribute('title', label);
+        btn.setAttribute('aria-label', label);
+        btn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+      } else {
+        btn.title = label;
+      }
+    }
+  }
+
+  function setReadOnlyMode(enabled, silent = false) {
+    const next = Boolean(enabled);
+    if (state.readOnlyMode === next) {
+      syncReadOnlyUi();
+      return state.readOnlyMode;
+    }
+    state.readOnlyMode = next;
+    if (next) {
+      finalizeActiveDrawingOnCurrentPage();
+      cleanupTransientInteractionState(false);
+      clearLassoSelection();
+      clearSelectedShape(false);
+      clearSelectedTextBox(true);
+      state.toolOptionsOpen = false;
+      state.gnPenPopoverOpen = false;
+      state.gnPencilPopoverOpen = false;
+      state.gnHighlighterPopoverOpen = false;
+      state.gnTapePopoverOpen = false;
+      state.gnStrokePopoverOpen = false;
+      state.gnShapeStrokePopoverOpen = false;
+      state.gnLassoFilterPopoverOpen = false;
+      state.gnLassoAlignPopoverOpen = false;
+      state.gnTextPopover = null;
+      if (dom.eraserCursor) dom.eraserCursor.style.display = 'none';
+      if (dom.colorDotCursor) dom.colorDotCursor.style.display = 'none';
+    }
+    syncReadOnlyUi();
+    updateToolbarActiveState();
+    if (typeof syncSplitViewUi === 'function') syncSplitViewUi();
+    requestRender();
+    if (!silent) {
+      showToast(next ? 'Mode lecture seule activé' : 'Mode édition réactivé');
+    }
+    return state.readOnlyMode;
+  }
+
+  function toggleReadOnlyMode() {
+    return setReadOnlyMode(!state.readOnlyMode, false);
   }
 
   let isWindowFullscreen = false;

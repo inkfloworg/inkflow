@@ -3036,8 +3036,10 @@
     lassoFilters: { handwriting: true, shapes: true, texts: true, images: true },
     gnLassoFilterPopoverOpen: false,
     gnLassoAlignPopoverOpen: false,
+    readOnlyMode: false,
     splitView: {
       open: false,
+      editSide: 'left',
       notebookId: null,
       pageId: null,
       ratio: 0.5,
@@ -3803,6 +3805,7 @@
     btnPaperSettings: document.getElementById('btnPaperSettings'),
     btnExportMenu: document.getElementById('btnExportMenu'),
     btnThemeToggle: document.getElementById('btnThemeToggle'),
+    btnReadOnlyToggle: document.getElementById('btnReadOnlyToggle'),
     btnFullscreenToggle: document.getElementById('btnFullscreenToggle'),
     toolOptionsDock: document.getElementById('toolOptionsDock'),
     colorPaletteGroup: document.getElementById('colorPaletteGroup'),
@@ -11651,11 +11654,11 @@
       return;
     }
 
-    // Déplacement (Pan) : 1 doigt tactile automatiquement = bouger, Clic molette, Clic droit souris (hors bouton stylet !), Barre Espace, Outil Main
+    // Déplacement (Pan) : 1 doigt tactile automatiquement = bouger, Clic molette, Clic droit souris (hors bouton stylet !), Barre Espace, Outil Main, Mode Lecture seule
     const isMiddleOrMouseRight = (!isPen && (e.button === 1 || e.button === 2 || (e.buttons & 4) !== 0 || (e.buttons & 2) !== 0)) ||
       (isPen && e.button === 1 && !isPenLassoButton(e));
     const isTouchPan = e.pointerType === 'touch';
-    if (isMiddleOrMouseRight || state.isSpacePressed || state.tool === 'pan' || isTouchPan) {
+    if (isMiddleOrMouseRight || state.isSpacePressed || state.tool === 'pan' || isTouchPan || state.readOnlyMode) {
       resetPullToAddState();
       state.isPanning = true;
       setCanvasInteractingClass(true);
@@ -12032,9 +12035,9 @@
   }
 
   function handlePointerMove(e) {
-    const showEraserCircle = state.tool === 'eraser' || (!state.isDrawing && isPenEraserButton(e));
+    const showEraserCircle = !state.readOnlyMode && (state.tool === 'eraser' || (!state.isDrawing && isPenEraserButton(e)));
     updateEraserCursor(e.clientX, e.clientY, showEraserCircle);
-    updateColorDotCursor(e.clientX, e.clientY, shouldShowColorDotCursor(e, showEraserCircle));
+    updateColorDotCursor(e.clientX, e.clientY, !state.readOnlyMode && shouldShowColorDotCursor(e, showEraserCircle));
 
     // Pincement à 2 doigts (Pinch-to-Zoom + Pan simultané)
     if (e.pointerType === 'touch' && state.touchPoints.has(e.pointerId)) {
@@ -12102,6 +12105,7 @@
     }
 
     if (!state.isDrawing) {
+      if (state.readOnlyMode) return;
       if (e.pointerType === 'pen' && !isPenEraserButton(e) && !isPenLassoButton(e)) {
         state.waitBarrelReleaseBeforeHoverTrigger = false;
       }
@@ -20604,6 +20608,12 @@
       requestRender();
     });
 
+    if (dom.btnReadOnlyToggle) {
+      dom.btnReadOnlyToggle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleReadOnlyMode();
+      });
+    }
     if (dom.btnFullscreenToggle) {
       dom.btnFullscreenToggle.addEventListener('click', () => {
         toggleFullscreenMode();
@@ -20952,11 +20962,17 @@
         e.preventDefault();
         if (!state.isSpacePressed) { state.isSpacePressed = true; dom.canvasViewport.classList.add('pan-cursor'); }
       }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') { e.preventDefault(); toggleSb(); return; }
+      if (state.readOnlyMode) {
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        const kRo = e.key.toLowerCase();
+        if (kRo === 'j' && e.shiftKey) { e.preventDefault(); openDetentePage(); }
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) performRedo(); else performUndo(); return; }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); performRedo(); return; }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c' && hasAnyLassoSelection()) { e.preventDefault(); copyLassoSelection(); return; }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v' && state.lassoClipboard) { e.preventDefault(); pasteLassoSelection(); return; }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') { e.preventDefault(); toggleSb(); return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedShapeId) { e.preventDefault(); deleteSelectedShape(); return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && hasAnyLassoSelection()) { e.preventDefault(); deleteLassoSelection(); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -21024,6 +21040,73 @@
       });
       ro.observe(dom.canvasViewport);
     }
+  }
+
+  function syncReadOnlyUi() {
+    const enabled = Boolean(state.readOnlyMode);
+    if (dom.appRoot) dom.appRoot.classList.toggle('read-only-mode', enabled);
+    if (typeof document !== 'undefined') {
+      if (document.documentElement && document.documentElement.classList) {
+        document.documentElement.classList.toggle('read-only-mode', enabled);
+      }
+      if (document.body && document.body.classList) {
+        document.body.classList.toggle('read-only-mode', enabled);
+      }
+    }
+    const btn = dom.btnReadOnlyToggle || (typeof document !== 'undefined' ? document.getElementById('btnReadOnlyToggle') : null);
+    if (btn) {
+      btn.classList.toggle('active', enabled);
+      const label = enabled
+        ? 'Mode lecture seule actif — Cliquer pour repasser en édition'
+        : 'Mode lecture seule (verrouiller l\'écriture)';
+      if (typeof btn.setAttribute === 'function') {
+        btn.setAttribute('title', label);
+        btn.setAttribute('aria-label', label);
+        btn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+      } else {
+        btn.title = label;
+      }
+    }
+  }
+
+  function setReadOnlyMode(enabled, silent = false) {
+    const next = Boolean(enabled);
+    if (state.readOnlyMode === next) {
+      syncReadOnlyUi();
+      return state.readOnlyMode;
+    }
+    state.readOnlyMode = next;
+    if (next) {
+      finalizeActiveDrawingOnCurrentPage();
+      cleanupTransientInteractionState(false);
+      clearLassoSelection();
+      clearSelectedShape(false);
+      clearSelectedTextBox(true);
+      state.toolOptionsOpen = false;
+      state.gnPenPopoverOpen = false;
+      state.gnPencilPopoverOpen = false;
+      state.gnHighlighterPopoverOpen = false;
+      state.gnTapePopoverOpen = false;
+      state.gnStrokePopoverOpen = false;
+      state.gnShapeStrokePopoverOpen = false;
+      state.gnLassoFilterPopoverOpen = false;
+      state.gnLassoAlignPopoverOpen = false;
+      state.gnTextPopover = null;
+      if (dom.eraserCursor) dom.eraserCursor.style.display = 'none';
+      if (dom.colorDotCursor) dom.colorDotCursor.style.display = 'none';
+    }
+    syncReadOnlyUi();
+    updateToolbarActiveState();
+    if (typeof syncSplitViewUi === 'function') syncSplitViewUi();
+    requestRender();
+    if (!silent) {
+      showToast(next ? 'Mode lecture seule activé' : 'Mode édition réactivé');
+    }
+    return state.readOnlyMode;
+  }
+
+  function toggleReadOnlyMode() {
+    return setReadOnlyMode(!state.readOnlyMode, false);
   }
 
   let isWindowFullscreen = false;
@@ -31615,9 +31698,17 @@
     }
     if (shell) {
       shell.classList.toggle('split-active', Boolean(sv.open));
+      shell.classList.toggle('split-edit-right', Boolean(sv.open && sv.editSide === 'right'));
       if (shell.style && typeof shell.style.setProperty === 'function') {
         shell.style.setProperty('--split-primary-width', `${(sv.ratio * 100).toFixed(2)}%`);
       }
+    }
+    const swapBtn = document.getElementById('btnSplitSwapPanes');
+    if (swapBtn && typeof swapBtn.setAttribute === 'function') {
+      const sideLabel = sv.editSide === 'right'
+        ? 'Éditer le panneau de gauche (celui de droite passera en lecture seule)'
+        : 'Éditer le panneau de droite (celui de gauche passera en lecture seule)';
+      swapBtn.setAttribute('title', sideLabel);
     }
     if (resizer) resizer.classList.toggle('hidden', !sv.open);
     if (pane) pane.classList.toggle('hidden', !sv.open);
@@ -31833,8 +31924,14 @@
     const targetPageId = state.splitView.pageId;
     if (!targetNbId) return false;
 
+    // Bascule l'édition sur l'autre côté (gauche ↔ droite) tout en gardant chaque document à sa place visuelle
+    state.splitView.editSide = state.splitView.editSide === 'right' ? 'left' : 'right';
     state.splitView.notebookId = prevPrimaryNbId;
     state.splitView.pageId = prevPrimaryPageId;
+
+    if (state.readOnlyMode) {
+      setReadOnlyMode(false, true);
+    }
 
     if (targetNbId !== prevPrimaryNbId) {
       openNotebookInTab(targetNbId, true);
@@ -31844,7 +31941,13 @@
     }
     syncSplitViewUi();
     fitSplitPaneToWidth();
-    showToast('Panneaux échangés');
+    invalidateStaticInkCache();
+    requestRender();
+    showToast(
+      state.splitView.editSide === 'right'
+        ? 'Édition à droite · Lecture seule à gauche'
+        : 'Édition à gauche · Lecture seule à droite'
+    );
     return true;
   }
 
@@ -32569,7 +32672,10 @@
         if (!dragging) return;
         const rect = shell.getBoundingClientRect();
         if (rect.width <= 0) return;
-        const ratio = Math.max(0.25, Math.min(0.75, (e.clientX - rect.left) / rect.width));
+        const rawRatio = state.splitView.editSide === 'right'
+          ? (rect.right - e.clientX) / rect.width
+          : (e.clientX - rect.left) / rect.width;
+        const ratio = Math.max(0.25, Math.min(0.75, rawRatio));
         state.splitView.ratio = ratio;
         if (shell.style && typeof shell.style.setProperty === 'function') {
           shell.style.setProperty('--split-primary-width', `${(ratio * 100).toFixed(2)}%`);
@@ -34176,6 +34282,7 @@
   ];
 
   const TOOLBAR_RIGHT_ITEMS_META = [
+    { id: 'btnReadOnlyToggle', label: 'Mode lecture seule' },
     { id: 'btnPdfSearch', label: 'Recherche (Ctrl+F)' },
     { id: 'btnOpenRecognition', label: 'Reconnaissance IA / LaTeX' },
     { id: 'btnPaperSettings', label: 'Modèles & fonds de page' },
@@ -34766,6 +34873,8 @@
       closeSplitView,
       toggleSplitView,
       swapSplitViewPanes,
+      setReadOnlyMode,
+      toggleReadOnlyMode,
       applySplitZoom,
       fitSplitPaneToWidth,
       renderSplitPane,

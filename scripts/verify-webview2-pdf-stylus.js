@@ -849,9 +849,69 @@ async function runVerification() {
   }
   btnSplitFZFit.dispatchEvent({ type: 'click', stopPropagation: () => {} });
 
+  // Vérification Mode Lecture seule + édition droite/gauche en Split View
+  const savedPanXRo = state.panX;
+  const savedPanYRo = state.panY;
+  const roOn = api.toggleReadOnlyMode();
+  const roBtnEl = sandbox.document.getElementById('btnReadOnlyToggle');
+  if (!roOn || !state.readOnlyMode || !sandbox.document.documentElement.classList.contains('read-only-mode') || !roBtnEl.classList.contains('active')) {
+    throw new Error('L\'activation du mode lecture seule a échoué');
+  }
+  const pgRo = api.getActivePage();
+  const strokesBeforeRo = (pgRo.strokes || []).length;
+  state.tool = 'pen';
+  api.handlePointerDown({
+    pointerId: 91,
+    pointerType: 'pen',
+    button: 0,
+    buttons: 1,
+    clientX: 300,
+    clientY: 300,
+    pressure: 0.6,
+    timeStamp: 6100,
+    cancelable: true,
+    preventDefault: () => {}
+  });
+  api.handlePointerMove({
+    pointerId: 91,
+    pointerType: 'pen',
+    button: 0,
+    buttons: 1,
+    clientX: 340,
+    clientY: 320,
+    pressure: 0.6,
+    timeStamp: 6120,
+    cancelable: true,
+    preventDefault: () => {}
+  });
+  api.handlePointerUpOrCancel({
+    pointerId: 91,
+    pointerType: 'pen',
+    button: 0,
+    buttons: 0,
+    clientX: 340,
+    clientY: 320,
+    pressure: 0,
+    timeStamp: 6140
+  });
+  if ((pgRo.strokes || []).length !== strokesBeforeRo) {
+    throw new Error('Le mode lecture seule a laissé un trait se dessiner au stylet');
+  }
+  state.panX = savedPanXRo;
+  state.panY = savedPanYRo;
+
   const swapped = api.swapSplitViewPanes();
-  if (!swapped) {
-    throw new Error('L\'échange des panneaux de la Vue divisée a échoué');
+  const splitShellEl = elementsById.get('workspaceSplitShell');
+  if (!swapped || state.splitView.editSide !== 'right' || !splitShellEl.classList.contains('split-edit-right') || state.readOnlyMode) {
+    throw new Error('La bascule vers l\'édition à droite en Split View (avec sortie auto lecture seule) a échoué');
+  }
+  const swappedBack = api.swapSplitViewPanes();
+  if (!swappedBack || state.splitView.editSide !== 'left' || splitShellEl.classList.contains('split-edit-right')) {
+    throw new Error('Le retour vers l\'édition à gauche en Split View a échoué');
+  }
+  const swappedRightAgain = api.swapSplitViewPanes();
+  if (!swappedRightAgain || state.splitView.editSide !== 'right') {
+    throw new Error('La re-bascule vers l\'édition à droite en Split View a échoué');
   }
   const splitClosed = api.closeSplitView();
   if (!splitClosed || state.splitView.open) {
