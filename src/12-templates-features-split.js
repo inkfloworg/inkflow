@@ -4360,6 +4360,11 @@
   // PERSONNALISATION DE LA BARRE D'OUTILS (ORDRE, VISIBILITÉ, POSITION HAUT/BAS)
   // ============================================================================
   const TOOLBAR_CONFIG_STORAGE_KEY = 'inkflow_toolbar_config_v1';
+  const TOOLBAR_FINISH_OPTIONS = [
+    { id: 'classic', label: 'Classique' },
+    { id: 'liquid-glass', label: 'Liquid Glass' },
+    { id: 'material-expressive', label: 'Material Expressive' }
+  ];
 
   const TOOLBAR_CENTER_ITEMS_META = [
     { id: 'toolPen', label: 'Stylo / Surligneur / Ruban' },
@@ -4389,6 +4394,7 @@
       position: 'top',
       showDocTabs: true,
       layout: 'bar',
+      finish: 'classic',
       surfaceColor: null,
       activeColor: null,
       centerOrder: TOOLBAR_CENTER_ITEMS_META.map((x) => x.id),
@@ -4426,6 +4432,7 @@
               position: parsed.position === 'bottom' ? 'bottom' : 'top',
               showDocTabs: parsed.showDocTabs !== false,
               layout: parsed.layout === 'bubbles' ? 'bubbles' : def.layout,
+              finish: normalizeToolbarFinish(parsed.finish),
               surfaceColor: normalizeToolbarColor(parsed.surfaceColor),
               activeColor: normalizeToolbarColor(parsed.activeColor),
               centerOrder: normalizeOrderList(parsed.centerOrder, def.centerOrder),
@@ -4469,10 +4476,15 @@
     return typeof value === 'string' && /^#[\da-f]{6}$/i.test(value) ? value.toLowerCase() : null;
   }
 
+  function normalizeToolbarFinish(value) {
+    return TOOLBAR_FINISH_OPTIONS.some((option) => option.id === value) ? value : 'classic';
+  }
+
   function applyToolbarAppearance() {
     const root = document.documentElement;
-    const { layout, surfaceColor, activeColor } = toolbarCustomConfig;
+    const { layout, finish, surfaceColor, activeColor } = toolbarCustomConfig;
     root.setAttribute('data-toolbar-layout', layout);
+    root.setAttribute('data-toolbar-finish', finish);
     for (const [part, color] of [['surface', surfaceColor], ['active', activeColor]]) {
       root.setAttribute(`data-toolbar-${part}`, color || 'theme');
       if (!root.style || typeof root.style.setProperty !== 'function') continue;
@@ -4492,9 +4504,15 @@
     }
   }
 
-  function setToolbarAppearance({ layout = toolbarCustomConfig.layout, surfaceColor = toolbarCustomConfig.surfaceColor, activeColor = toolbarCustomConfig.activeColor }) {
+  function setToolbarAppearance({
+    layout = toolbarCustomConfig.layout,
+    finish = toolbarCustomConfig.finish,
+    surfaceColor = toolbarCustomConfig.surfaceColor,
+    activeColor = toolbarCustomConfig.activeColor
+  }) {
     const appearance = {
       layout: layout === 'bubbles' ? 'bubbles' : 'bar',
+      finish: normalizeToolbarFinish(finish),
       surfaceColor: normalizeToolbarColor(surfaceColor),
       activeColor: normalizeToolbarColor(activeColor)
     };
@@ -5194,10 +5212,21 @@
             </div>
           </div>
 
-          <div class="perso-toolbar-preview" aria-hidden="true">
-            ${['toolPen', 'toolEraser', 'toolShape', 'toolText'].map((id, i) => `
-              <span class="tool-btn${i === 0 ? ' active' : ''}">${document.getElementById(id)?.querySelector('svg')?.outerHTML || ''}</span>
-            `).join('')}
+          <div class="perso-toolbar-finish-row">
+            <span class="perso-row-title">Finition</span>
+            <div class="gdrive-format-pills" role="group" aria-label="Finition de la barre d'outils">
+              ${TOOLBAR_FINISH_OPTIONS.map(({ id, label }) => `
+                <button type="button" class="drive-format-pill${tbCfg.finish === id ? ' active' : ''}" data-perso-tb-finish="${id}" aria-pressed="${tbCfg.finish === id}">${label}</button>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="perso-toolbar-stage" aria-hidden="true">
+            <div class="perso-toolbar-preview">
+              ${['toolPen', 'toolEraser', 'toolShape', 'toolText'].map((id, i) => `
+                <span class="tool-btn${i === 0 ? ' active' : ''}">${document.getElementById(id)?.querySelector('svg')?.outerHTML || ''}</span>
+              `).join('')}
+            </div>
           </div>
 
           <div class="perso-toolbar-colors">
@@ -5363,24 +5392,38 @@
     }
 
     // Liaisons d'événements Carte 2 (Barre d'outils)
-    const layoutButtons = container.querySelectorAll('[data-perso-tb-layout]');
-    layoutButtons.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        setToolbarAppearance({ layout: btn.dataset.persoTbLayout });
-        layoutButtons.forEach((option) => {
-          const active = option.dataset.persoTbLayout === toolbarCustomConfig.layout;
-          option.classList.toggle('active', active);
-          option.setAttribute('aria-pressed', String(active));
+    const colorInputs = [
+      { input: container.querySelector('#persoToolbarSurface'), key: 'surfaceColor', token: '--toolbar-finish-surface', fallback: resolveEffectiveThemeFromMode(curThemeMode) === 'dark' ? '#1e2028' : '#f6f7fa' },
+      { input: container.querySelector('#persoToolbarActive'), key: 'activeColor', token: '--toolbar-finish-selected', fallback: curAccent }
+    ];
+    const syncToolbarColorInputs = () => {
+      const style = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(document.documentElement) : null;
+      for (const { input, key, token, fallback } of colorInputs) {
+        if (input) input.value = toolbarCustomConfig[key] || normalizeToolbarColor(style?.getPropertyValue(token).trim()) || fallback;
+      }
+    };
+    for (const key of ['layout', 'finish']) {
+      const attr = `data-perso-tb-${key}`;
+      const buttons = container.querySelectorAll(`[${attr}]`);
+      buttons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          setToolbarAppearance({ [key]: btn.getAttribute(attr) });
+          if (key === 'finish') syncToolbarColorInputs();
+          buttons.forEach((option) => {
+            const active = option.getAttribute(attr) === toolbarCustomConfig[key];
+            option.classList.toggle('active', active);
+            option.setAttribute('aria-pressed', String(active));
+          });
         });
       });
-    });
-    for (const [selector, key] of [['#persoToolbarSurface', 'surfaceColor'], ['#persoToolbarActive', 'activeColor']]) {
-      const input = container.querySelector(selector);
+    }
+    for (const { input, key } of colorInputs) {
       if (!input) continue;
       const updateColor = () => setToolbarAppearance({ [key]: input.value });
       input.addEventListener('input', updateColor);
       input.addEventListener('change', updateColor);
     }
+    syncToolbarColorInputs();
     container.querySelector('#btnPersoResetToolbarColors')?.addEventListener('click', () => {
       setToolbarAppearance({ surfaceColor: null, activeColor: null });
       renderGnFilesPage();

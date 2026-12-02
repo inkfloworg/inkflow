@@ -16980,3 +16980,114 @@ html[data-toolbar-layout="bubbles"] .perso-toolbar-preview .tool-btn {
   background: transparent;
   cursor: pointer;
 }
+
+.perso-toolbar-finish-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.perso-toolbar-finish-row .gdrive-format-pills {
+  flex-wrap: wrap;
+}
+
+html[data-toolbar-finish="liquid-glass"] {
+  --toolbar-finish-surface: #e7f2ff;
+  --toolbar-finish-ink: #203748;
+  --toolbar-finish-selected: #c4e6fa;
+  --toolbar-finish-selected-ink: #143b57;
+  --toolbar-glass-shine: linear-gradient(155deg, rgba(255, 255, 255, 0.46), transparent 58%, rgba(119, 191, 244, 0.19));
+  --toolbar-glass-edge: rgba(255, 255, 255, 0.78);
+  --toolbar-glass-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.74), 0 2px 6px rgba(32, 63, 94, 0.20);
+}
+
+html[data-theme="dark"][data-toolbar-finish="liquid-glass"] {
+  --toolbar-finish-surface: #23384e;
+  --toolbar-finish-ink: #f0f8ff;
+  --toolbar-finish-selected: #305c79;
+  --toolbar-finish-selected-ink: #f5fbff;
+  --toolbar-glass-shine: linear-gradient(155deg, rgba(211, 235, 255, 0.23), transparent 58%, rgba(44, 104, 158, 0.28));
+  --toolbar-glass-edge: rgba(188, 219, 253, 0.42);
+  --toolbar-glass-shadow: inset 0 1px 1px rgba(224, 240, 255, 0.25), 0 2px 6px rgba(0, 0, 0, 0.34);
+}
+
+html[data-toolbar-finish="material-expressive"] {
+  --toolbar-finish-surface: #ece5f8;
+  --toolbar-finish-ink: #352a49;
+  --toolbar-finish-selected: #665098;
+  --toolbar-finish-selected-ink: #ffffff;
+  --toolbar-material-shadow: 0 2px 0 rgba(87, 67, 117, 0.25);
+}
+
+html[data-theme="dark"][data-toolbar-finish="material-expressive"] {
+  --toolbar-finish-surface: #332942;
+  --toolbar-finish-ink: #f3ebff;
+  --toolbar-finish-selected: #d7c3fa;
+  --toolbar-finish-selected-ink: #30214e;
+  --toolbar-material-shadow: 0 2px 0 rgba(0, 0, 0, 0.48);
+}
+
+html[data-toolbar-finish]:not([data-toolbar-finish="classic"]) .perso-toolbar-stage {
+  padding: 8px;
+  border-radius: 14px;
+  background:
+    repeating-linear-gradient(0deg, transparent 0 15px, color-mix(in srgb, var(--text-secondary) 16%, transparent) 15px 16px),
+    linear-gradient(115deg, var(--surface-subtle), color-mix(in srgb, var(--accent-primary) 22%, var(--surface-subtle)));
+}
+
+html[data-toolbar-layout="bar"][data-toolbar-finish="liquid-glass"] :is(.gn-header .unified-top-bar, .perso-toolbar-preview) {
+  background: var(--toolbar-glass-shine), color-mix(in srgb, var(--toolbar-surface, var(--toolbar-finish-surface)) 86%, transparent);
+  border-color: var(--toolbar-glass-edge);
+  box-shadow: var(--toolbar-glass-shadow);
+  backdrop-filter: blur(14px) saturate(145%);
+}
+
+/* Les bulles utilisent le même reflet sans créer une surface de flou pour chaque bouton. */
+html[data-toolbar-layout="bubbles"][data-toolbar-finish="liquid-glass"] :is(.gn-header .unified-top-bar, .perso-toolbar-preview) .tool-btn:not(.active) {
+  background: var(--toolbar-glass-shine), color-mix(in srgb, var(--toolbar-surface, var(--toolbar-finish-surface)) 90%, transparent);
+  border-color: var(--toolbar-glass-edge);
+  box-shadow: var(--toolbar-glass-shadow);
+}
+
+html[data-toolbar-layout="bar"][data-toolbar-finish="material-expressive"] :is(.gn-header .unified-top-bar, .perso-toolbar-preview) {
+  background: var(--toolbar-surface, var(--toolbar-finish-surface));
+  border-color: color-mix(in srgb, var(--toolbar-surface-ink, var(--toolbar-finish-ink)) 23%, transparent);
+  box-shadow: var(--toolbar-material-shadow);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+html[data-toolbar-layout="bar"][data-toolbar-finish="material-expressive"] .gn-header .unified-top-bar {
+  border-radius: 0 0 22px 22px;
+}
+
+html.toolbar-pos-bottom[data-toolbar-layout="bar"][data-toolbar-finish="material-expressive"] .gn-header .unified-top-bar {
+  border-radius: 22px 22px 0 0;
+}
+
+html[data-toolbar-layout="bubbles"][data-toolbar-finish="material-expressive"] :is(.gn-header .unified-top-bar, .perso-toolbar-preview) .tool-btn:not(.active) {
+  background: var(--toolbar-surface, var(--toolbar-finish-surface));
+  box-shadow: var(--toolbar-material-shadow);
+}
+
+html[data-toolbar-finish]:not([data-toolbar-finish="classic"]) :is(.gn-header .unified-top-bar, .perso-toolbar-preview) .tool-btn:not(.active) {
+  color: var(--toolbar-surface-ink, var(--toolbar-finish-ink));
+}
+
+html[data-toolbar-finish]:not([data-toolbar-finish="classic"]) :is(.gn-header .unified-top-bar, .perso-toolbar-preview) .tool-btn.active {
+  background-color: var(--toolbar-active, var(--toolbar-finish-selected));
+  color: var(--toolbar-active-ink, var(--toolbar-finish-selected-ink));
+  border-color: color-mix(in srgb, currentColor 32%, transparent);
+}
+
+html[data-toolbar-finish="liquid-glass"] :is(.gn-header .unified-top-bar, .perso-toolbar-preview) .tool-btn.active {
+  background-image: var(--toolbar-glass-shine);
+  box-shadow: var(--toolbar-glass-shadow);
+}
+
+html[data-toolbar-finish="material-expressive"] :is(.gn-header .unified-top-bar, .perso-toolbar-preview) .tool-btn.active {
+  border-radius: 15px;
+  box-shadow: var(--toolbar-material-shadow);
+}

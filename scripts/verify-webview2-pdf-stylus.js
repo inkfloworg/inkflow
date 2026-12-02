@@ -1148,12 +1148,22 @@ async function runVerification() {
   const activePicker = sandbox.document.getElementById('persoToolbarActive');
   const queryPersonalization = personalization.querySelector;
   personalization.querySelector = (selector) => selector === '#persoToolbarActive' ? activePicker : queryPersonalization(selector);
+  const finishOptions = ['classic', 'liquid-glass', 'material-expressive'].map((finish) => {
+    const option = sandbox.document.createElement('button');
+    option.setAttribute('data-perso-tb-finish', finish);
+    return option;
+  });
+  const queryPersonalizationAll = personalization.querySelectorAll;
+  personalization.querySelectorAll = (selector) => selector === '[data-perso-tb-finish]' ? finishOptions : queryPersonalizationAll(selector);
   api.setAppAccentColor('#4f46e5');
   if (api.getPersonalizationConfig().accentColor !== '#4f46e5' || sandbox.document.documentElement.getAttribute('data-custom-accent') !== 'true') {
     throw new Error('L\'application d\'une couleur d\'accentuation personnalisée a échoué');
   }
   if (!personalization?.innerHTML.includes('data-perso-tb-layout="bubbles"') || !personalization.innerHTML.includes('id="persoToolbarActive"')) {
     throw new Error('Les contrôles de style et de couleurs de la barre sont absents');
+  }
+  if (!finishOptions.every((option) => personalization.innerHTML.includes(`data-perso-tb-finish="${option.getAttribute('data-perso-tb-finish')}"`))) {
+    throw new Error('Les sélecteurs de finition de la barre sont absents');
   }
   const root = sandbox.document.documentElement;
   const toolbarStyles = new Map();
@@ -1162,11 +1172,15 @@ async function runVerification() {
   const localToolbarConfig = new Map();
   sandbox.localStorage.setItem = (key, value) => localToolbarConfig.set(key, value);
   api.setToolbarPosition('bottom');
+  finishOptions[1].dispatchEvent({ type: 'click' });
+  if (root.getAttribute('data-toolbar-finish') !== 'liquid-glass' || finishOptions[1].getAttribute('aria-pressed') !== 'true') {
+    throw new Error('La finition Liquid Glass ne s’applique pas depuis son bouton');
+  }
   api.setToolbarAppearance({ layout: 'bubbles', surfaceColor: '#182252' });
   activePicker.value = '#fcd34d';
   activePicker.dispatchEvent({ type: 'input' });
   const toolbarConfig = JSON.parse(localToolbarConfig.get('inkflow_toolbar_config_v1'));
-  if (toolbarConfig.layout !== 'bubbles' || toolbarConfig.position !== 'bottom' ||
+  if (toolbarConfig.layout !== 'bubbles' || toolbarConfig.position !== 'bottom' || toolbarConfig.finish !== 'liquid-glass' ||
       toolbarConfig.surfaceColor !== '#182252' || toolbarConfig.activeColor !== '#fcd34d' ||
       root.getAttribute('data-toolbar-layout') !== 'bubbles' || !root.classList.contains('toolbar-pos-bottom') ||
       toolbarStyles.get('--toolbar-surface-ink') !== '#ffffff' || toolbarStyles.get('--toolbar-active') !== '#fcd34d' ||
@@ -1178,12 +1192,20 @@ async function runVerification() {
   if (toolbarStyles.get('--toolbar-active') !== '#182252' || toolbarStyles.get('--toolbar-active-ink') !== '#ffffff') {
     throw new Error('La validation du sélecteur n’applique pas le nouveau fond de l’outil actif');
   }
+  finishOptions[2].dispatchEvent({ type: 'click' });
+  const expressiveConfig = JSON.parse(localToolbarConfig.get('inkflow_toolbar_config_v1'));
+  if (root.getAttribute('data-toolbar-finish') !== 'material-expressive' || expressiveConfig.finish !== 'material-expressive' ||
+      expressiveConfig.layout !== 'bubbles' || expressiveConfig.surfaceColor !== '#182252' || expressiveConfig.activeColor !== '#182252' ||
+      finishOptions[1].getAttribute('aria-pressed') !== 'false' || finishOptions[2].getAttribute('aria-pressed') !== 'true') {
+    throw new Error('Material Expressive doit conserver la disposition et les couleurs personnalisées');
+  }
   api.setToolbarAppearance({ surfaceColor: null, activeColor: null });
-  if (root.getAttribute('data-toolbar-layout') !== 'bubbles' || toolbarStyles.has('--toolbar-surface') || toolbarStyles.has('--toolbar-active')) {
+  if (root.getAttribute('data-toolbar-layout') !== 'bubbles' || root.getAttribute('data-toolbar-finish') !== 'material-expressive' ||
+      toolbarStyles.has('--toolbar-surface') || toolbarStyles.has('--toolbar-active')) {
     throw new Error('Le retour aux couleurs du thème doit conserver le style de la barre');
   }
   api.resetAllPersonalization();
-  if (root.getAttribute('data-toolbar-layout') !== 'bar' || root.classList.contains('toolbar-pos-bottom')) {
+  if (root.getAttribute('data-toolbar-layout') !== 'bar' || root.getAttribute('data-toolbar-finish') !== 'classic' || root.classList.contains('toolbar-pos-bottom')) {
     throw new Error('La réinitialisation ne rétablit pas le bandeau en haut');
   }
   api.closeFilesPage();
