@@ -17106,12 +17106,8 @@ html[data-toolbar-finish="liquid-glass"] :is(.perso-toolbar-stage, .gn-header).t
   display: block;
 }
 
-html[data-toolbar-finish="liquid-glass"].is-canvas-interacting .gn-header.toolbar-glass-ready > .toolbar-glass-layer {
-  display: none;
-}
-
 html[data-toolbar-finish="liquid-glass"] .perso-toolbar-stage.toolbar-glass-ready > .perso-toolbar-preview,
-html[data-toolbar-finish="liquid-glass"]:not(.is-canvas-interacting) .gn-header.toolbar-glass-ready > .unified-top-bar {
+html[data-toolbar-finish="liquid-glass"] .gn-header.toolbar-glass-ready > .unified-top-bar {
   position: relative;
   background: transparent;
   border-color: transparent;
@@ -17120,13 +17116,13 @@ html[data-toolbar-finish="liquid-glass"]:not(.is-canvas-interacting) .gn-header.
   -webkit-backdrop-filter: none;
 }
 
-html[data-toolbar-finish="liquid-glass"][data-toolbar-layout="bar"]:not(.is-canvas-interacting) .gn-header.toolbar-glass-ready .gn-bar-center {
+html[data-toolbar-finish="liquid-glass"][data-toolbar-layout="bar"] .gn-header.toolbar-glass-ready .gn-bar-center {
   background: transparent;
   border-color: transparent;
 }
 
 html[data-toolbar-finish="liquid-glass"][data-toolbar-layout="bubbles"] .perso-toolbar-stage.toolbar-glass-ready > .perso-toolbar-preview .tool-btn,
-html[data-toolbar-finish="liquid-glass"][data-toolbar-layout="bubbles"]:not(.is-canvas-interacting) .gn-header.toolbar-glass-ready .tool-btn {
+html[data-toolbar-finish="liquid-glass"][data-toolbar-layout="bubbles"] .gn-header.toolbar-glass-ready > .unified-top-bar .tool-btn {
   background: transparent;
   border-color: transparent;
   box-shadow: none;

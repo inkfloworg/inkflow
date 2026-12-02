@@ -4502,7 +4502,7 @@
       root.style.setProperty(`--toolbar-${part}`, color);
       root.style.setProperty(`--toolbar-${part}-ink`, luminance > 0.179 ? '#000000' : '#ffffff');
     }
-    requestToolbarGlassRender();
+    invalidateToolbarGlassLayout();
   }
 
   function setToolbarAppearance({
@@ -5006,6 +5006,7 @@
     if (typeof root.setAttribute === 'function') {
       root.setAttribute('data-theme', effTheme);
     }
+    invalidateToolbarGlassLayout();
     try {
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem('inkflow.theme', effTheme);
