@@ -909,9 +909,50 @@ async function runVerification() {
   if (!swappedBack || state.splitView.editSide !== 'left' || splitShellEl.classList.contains('split-edit-right')) {
     throw new Error('Le retour vers l\'édition à gauche en Split View a échoué');
   }
-  const swappedRightAgain = api.swapSplitViewPanes();
-  if (!swappedRightAgain || state.splitView.editSide !== 'right') {
-    throw new Error('La re-bascule vers l\'édition à droite en Split View a échoué');
+  // Écriture directe au stylet sur le panneau de droite (#splitViewport) sans cliquer sur « Éditer ici »
+  state.tool = 'pen';
+  const rightNbIdBefore = state.splitView.notebookId;
+  const rightPagesList = state.pagesByNotebook.get(rightNbIdBefore) || [];
+  const rightTargetPage = rightPagesList.find((p) => p.id === state.splitView.pageId) || rightPagesList[0];
+  const rightStrokesBefore = (rightTargetPage.strokes || []).length;
+  splitVp.dispatchEvent({
+    type: 'pointerdown',
+    pointerId: 95,
+    pointerType: 'pen',
+    button: 0,
+    buttons: 1,
+    clientX: 260,
+    clientY: 260,
+    pressure: 0.65,
+    timeStamp: 6300,
+    target: splitVp,
+    cancelable: true,
+    preventDefault: () => {}
+  });
+  api.handlePointerMove({
+    pointerId: 95,
+    pointerType: 'pen',
+    button: 0,
+    buttons: 1,
+    clientX: 310,
+    clientY: 285,
+    pressure: 0.7,
+    timeStamp: 6320,
+    cancelable: true,
+    preventDefault: () => {}
+  });
+  api.handlePointerUpOrCancel({
+    pointerId: 95,
+    pointerType: 'pen',
+    button: 0,
+    buttons: 0,
+    clientX: 310,
+    clientY: 285,
+    pressure: 0,
+    timeStamp: 6340
+  });
+  if (state.splitView.editSide !== 'right' || (rightTargetPage.strokes || []).length !== rightStrokesBefore + 1) {
+    throw new Error('L\'écriture directe au stylet sur le panneau droit en Split View a échoué');
   }
   const splitClosed = api.closeSplitView();
   if (!splitClosed || state.splitView.open) {

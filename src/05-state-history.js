@@ -1351,13 +1351,22 @@
   // ============================================================================
 
   let cachedViewportRect = null;
+  let cachedViewportRectTs = 0;
   function invalidateViewportRectCache() {
     cachedViewportRect = null;
+    cachedViewportRectTs = 0;
   }
   function getCachedViewportRect() {
-    if (!cachedViewportRect || !(cachedViewportRect.width > 0) || !(cachedViewportRect.height > 0)) {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (
+      !cachedViewportRect ||
+      !(cachedViewportRect.width > 0) ||
+      !(cachedViewportRect.height > 0) ||
+      (!state.isDrawing && !state.isPanning && !state.isPinching && (now - cachedViewportRectTs > 40))
+    ) {
       const target = dom.canvasViewport || dom.inkCanvas;
       cachedViewportRect = target ? target.getBoundingClientRect() : { left: 0, top: 0, width: 1200, height: 800 };
+      cachedViewportRectTs = now;
     }
     return cachedViewportRect;
   }

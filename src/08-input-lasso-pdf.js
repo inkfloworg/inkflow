@@ -916,7 +916,7 @@
       e.target.closest('.gn-text-popover') ||
       e.target.closest('.gn-lasso-subbar') ||
       e.target.closest('.gn-lasso-popover') ||
-      e.target.closest('.split-secondary-pane') ||
+      (!e._fromSplitAutoSwitch && e.target.closest('.split-secondary-pane')) ||
       e.target.closest('.split-resizer') ||
       e.target.closest('.split-nb-popover') ||
       e.target.closest('.radial-color-wheel')

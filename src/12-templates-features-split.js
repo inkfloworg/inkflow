@@ -1303,10 +1303,107 @@
   let splitPinchLastDist = 0;
   let splitPinchLastCenter = { x: 0, y: 0 };
 
+  function getSplitContentHorizontalBounds(page) {
+    const baseW = (page && (page.pdfWidth || page.pageWidth)) || PAGE_WIDTH;
+    if (!page || isBoundedPage(page)) {
+      return { minX: 0, maxX: baseW, spanW: baseW };
+    }
+    let minX = 0;
+    let maxX = baseW;
+    (page.strokes || []).forEach((s) => {
+      if (s && s._bounds) {
+        if (s._bounds.minX < minX) minX = s._bounds.minX;
+        if (s._bounds.maxX > maxX) maxX = s._bounds.maxX;
+      } else if (s && Array.isArray(s.points)) {
+        for (let i = 0; i < s.points.length; i++) {
+          const px = s.points[i].x;
+          if (px < minX) minX = px;
+          if (px > maxX) maxX = px;
+        }
+      }
+    });
+    (page.shapes || []).forEach((sh) => {
+      const bb = getShapeBoundingBox(sh);
+      if (bb) {
+        if (bb.minX < minX) minX = bb.minX;
+        if (bb.maxX > maxX) maxX = bb.maxX;
+      }
+    });
+    (page.texts || []).forEach((tb) => {
+      const tx = tb.x || 0;
+      const tw = tb.width || 240;
+      if (tx < minX) minX = tx;
+      if (tx + tw > maxX) maxX = tx + tw;
+    });
+    (page.images || []).forEach((im) => {
+      const ix = im.x || 0;
+      const iw = im.width || 240;
+      if (ix < minX) minX = ix;
+      if (ix + iw > maxX) maxX = ix + iw;
+    });
+    const spanW = Math.max(baseW, (maxX - minX) + 24);
+    return { minX, maxX, spanW };
+  }
+
+  function getSplitBoundedStack(refPage) {
+    if (!refPage || !isBoundedPage(refPage)) return null;
+    const allPages = getSplitPanePages().filter((p) => isBoundedPage(p));
+    const list = allPages.length > 0 ? allPages : [refPage];
+    let maxW = 0;
+    for (let i = 0; i < list.length; i++) {
+      const b = getPageBounds(list[i]);
+      if (b.width > maxW) maxW = b.width;
+    }
+    const items = [];
+    let curY = 0;
+    let activeIdx = 0;
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      const b = getPageBounds(p);
+      const xOffset = Math.round((maxW - b.width) * 0.5);
+      items.push({ page: p, index: i, width: b.width, height: b.height, xOffset, yOffset: curY, relX: 0, relY: 0 });
+      if (p.id === refPage.id) activeIdx = i;
+      curY += b.height + PAGE_STACK_GAP;
+    }
+    const activeItem = items[activeIdx] || items[0];
+    for (let i = 0; i < items.length; i++) {
+      items[i].relX = items[i].xOffset - activeItem.xOffset;
+      items[i].relY = items[i].yOffset - activeItem.yOffset;
+    }
+    return { items, activeIdx, activeItem, maxWidth: maxW };
+  }
+
+  function syncSplitActivePageFromScroll(viewportHeight) {
+    const sv = state.splitView;
+    if (!sv || !sv.open) return;
+    const curPage = getSplitPaneActivePage();
+    if (!curPage || !isBoundedPage(curPage)) return;
+    const stack = getSplitBoundedStack(curPage);
+    if (!stack || stack.items.length <= 1) return;
+    const z = Math.max(0.1, sv.zoom || 0.72);
+    const centerWorldY = ((viewportHeight || 600) * 0.45 - sv.panY) / z;
+    let best = stack.activeItem;
+    let bestDist = Infinity;
+    for (let i = 0; i < stack.items.length; i++) {
+      const it = stack.items[i];
+      const midY = it.relY + it.height * 0.5;
+      const d = Math.abs(centerWorldY - midY);
+      if (d < bestDist) {
+        bestDist = d;
+        best = it;
+      }
+    }
+    if (best && best.page.id !== curPage.id) {
+      sv.panY += best.relY * z;
+      sv.pageId = best.page.id;
+      syncSplitViewUi();
+    }
+  }
+
   function getSplitFitZoom(page, rect) {
     if (!page || !rect || rect.width <= 0) return 0.72;
-    const pw = page.pdfWidth || page.pageWidth || PAGE_WIDTH;
-    return Math.max(SPLIT_MIN_ZOOM, Math.min(2.2, (rect.width - 36) / pw));
+    const hb = getSplitContentHorizontalBounds(page);
+    return Math.max(SPLIT_MIN_ZOOM, Math.min(2.2, (rect.width - 28) / Math.max(1, hb.spanW)));
   }
 
   function applySplitZoom(factor, anchorScreenX = null, anchorScreenY = null) {
@@ -1335,11 +1432,15 @@
     if (!vp || !page || typeof vp.getBoundingClientRect !== 'function') return;
     const rect = vp.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
-    const pw = page.pdfWidth || page.pageWidth || PAGE_WIDTH;
+    const hb = getSplitContentHorizontalBounds(page);
     const targetZoom = getSplitFitZoom(page, rect);
     state.splitView.zoom = targetZoom;
-    state.splitView.panX = Math.max(12, Math.round((rect.width - pw * targetZoom) * 0.5));
-    state.splitView.panY = 18;
+    const centeredLeft = Math.max(10, Math.round((rect.width - hb.spanW * targetZoom) * 0.5));
+    state.splitView.panX = Math.round(centeredLeft - hb.minX * targetZoom);
+    const topClearance = document.documentElement && document.documentElement.classList && document.documentElement.classList.contains('is-fullscreen')
+      ? 58
+      : 108;
+    state.splitView.panY = topClearance;
     syncSplitViewUi();
     renderSplitPane();
   }
@@ -1363,6 +1464,7 @@
         shell.style.setProperty('--split-primary-width', `${(sv.ratio * 100).toFixed(2)}%`);
       }
     }
+    invalidateViewportRectCache();
     const swapBtn = document.getElementById('btnSplitSwapPanes');
     if (swapBtn && typeof swapBtn.setAttribute === 'function') {
       const sideLabel = sv.editSide === 'right'
@@ -1427,6 +1529,44 @@
     if (btnFZIn) btnFZIn.disabled = atMaxZoom;
   }
 
+  function drawSplitSinglePageContent(ctx, pageItem, pw, ph, dpr, zoom, isAppDark, useOffscreenCache) {
+    if (pageItem.pdfId) {
+      const splitPdfScale = Math.max(1.2, Math.min(4.0, dpr * zoom * (pw / Math.max(1, pageItem.pdfOriginalWidth || pw))));
+      const entry = ensurePdfPageRendered(pageItem, splitPdfScale, false);
+      if (entry && entry.renderingPromise) {
+        entry.renderingPromise.then(() => scheduleSplitPaneRender()).catch(() => {});
+      }
+    }
+    const isDark = !pageItem.pdfId && (pageItem.paperTone === 'dark' || pageItem.paperTone === 'blueprint');
+    const cachedSurface = (useOffscreenCache && typeof ensureSplitOffscreenPageBitmap === 'function')
+      ? ensureSplitOffscreenPageBitmap(pageItem, pw, ph, Math.max(1, dpr * zoom), isDark)
+      : null;
+
+    if (cachedSurface && typeof ctx.drawImage === 'function') {
+      ctx.drawImage(cachedSurface, 0, 0, pw, ph);
+      return;
+    }
+    drawPaperBackground(ctx, pageItem, pw, ph, true);
+    if (pageItem.pdfId) {
+      drawLockedPdfBackground(ctx, pageItem, false);
+    }
+    (pageItem.images || []).forEach((imgItem) => {
+      const imgEl = getCachedThumbnailImage(imgItem);
+      if (imgEl && typeof ctx.drawImage === 'function') {
+        try { ctx.drawImage(imgEl, imgItem.x || 0, imgItem.y || 0, imgItem.width || 240, imgItem.height || 180); } catch (_) {}
+      } else if (imgItem && imgItem.src && typeof Image !== 'undefined') {
+        const loader = new Image();
+        loader.onload = () => scheduleSplitPaneRender();
+        loader.src = imgItem.src;
+      }
+    });
+    (pageItem.strokes || []).forEach((s) => { if (s.tool === 'highlighter') drawSingleStroke(ctx, s, isDark, false); });
+    (pageItem.shapes || []).forEach((sh) => drawGeometricShape(ctx, sh, false, isDark));
+    (pageItem.strokes || []).forEach((s) => { if (s.tool !== 'highlighter') drawSingleStroke(ctx, s, isDark, false); });
+    (pageItem.tapes || []).forEach((tp) => { if (!tp.revealed) drawTapeItem(ctx, tp, false); });
+    drawTextBlocksOnCanvas(ctx, pageItem.texts);
+  }
+
   function renderSplitPane() {
     if (!state.splitView || !state.splitView.open) return;
     const canvas = document.getElementById('splitCanvas');
@@ -1448,7 +1588,7 @@
     const isAppDark = document.documentElement && document.documentElement.getAttribute('data-theme') === 'dark';
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = isAppDark ? '#171920' : '#edece8';
+    ctx.fillStyle = isAppDark ? '#1d1f25' : '#e6e5e4';
     ctx.fillRect(0, 0, rect.width, rect.height);
 
     const page = getSplitPaneActivePage();
@@ -1462,46 +1602,26 @@
     }
 
     const sv = state.splitView;
-    const pw = page.pdfWidth || page.pageWidth || PAGE_WIDTH;
-    const ph = page.pdfHeight || page.pageHeight || PAGE_HEIGHT;
-
+    const z = Math.max(0.1, sv.zoom || 0.72);
     ctx.translate(sv.panX, sv.panY);
-    ctx.scale(sv.zoom, sv.zoom);
+    ctx.scale(z, z);
 
-    // Ombre de la feuille A4 / PDF dans le panneau secondaire
-    ctx.save();
-    ctx.shadowColor = isAppDark ? 'rgba(0,0,0,0.45)' : 'rgba(15,23,42,0.14)';
-    ctx.shadowBlur = 22 / Math.max(0.4, sv.zoom);
-    ctx.shadowOffsetY = 6 / Math.max(0.4, sv.zoom);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, pw, ph);
-    ctx.restore();
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, 0, pw, ph);
-    ctx.clip();
-
-    if (page.pdfId) {
-      const splitPdfScale = Math.max(1.2, Math.min(4.0, dpr * sv.zoom * (pw / Math.max(1, page.pdfOriginalWidth || pw))));
-      const entry = ensurePdfPageRendered(page, splitPdfScale, false);
-      if (entry && entry.renderingPromise) {
-        entry.renderingPromise.then(() => scheduleSplitPaneRender()).catch(() => {});
+    // CAS 1 : Page infinie -> papier infini bord à bord + tous les traits/formes/images/textes sans aucune découpe
+    if (!isBoundedPage(page)) {
+      const savedZ = state.zoom;
+      const savedPX = state.panX;
+      const savedPY = state.panY;
+      try {
+        state.zoom = z;
+        state.panX = sv.panX;
+        state.panY = sv.panY;
+        drawPaperBackground(ctx, page, rect.width, rect.height, false);
+      } finally {
+        state.zoom = savedZ;
+        state.panX = savedPX;
+        state.panY = savedPY;
       }
-    }
-
-    const isDark = !page.pdfId && (page.paperTone === 'dark' || page.paperTone === 'blueprint');
-    const cachedSurface = typeof ensureSplitOffscreenPageBitmap === 'function'
-      ? ensureSplitOffscreenPageBitmap(page, pw, ph, Math.max(1, dpr * sv.zoom), isDark)
-      : null;
-
-    if (cachedSurface && typeof ctx.drawImage === 'function') {
-      ctx.drawImage(cachedSurface, 0, 0, pw, ph);
-    } else {
-      drawPaperBackground(ctx, page, pw, ph, true);
-      if (page.pdfId) {
-        drawLockedPdfBackground(ctx, page, false);
-      }
+      const isDark = page.paperTone === 'dark' || page.paperTone === 'blueprint';
       (page.images || []).forEach((imgItem) => {
         const imgEl = getCachedThumbnailImage(imgItem);
         if (imgEl && typeof ctx.drawImage === 'function') {
@@ -1517,10 +1637,61 @@
       (page.strokes || []).forEach((s) => { if (s.tool !== 'highlighter') drawSingleStroke(ctx, s, isDark, false); });
       (page.tapes || []).forEach((tp) => { if (!tp.revealed) drawTapeItem(ctx, tp, false); });
       drawTextBlocksOnCanvas(ctx, page.texts);
+      ctx.restore();
+      return;
+    }
+
+    // CAS 2 : Pages bornées (A4 / Standard / PDF) -> pile verticale complète pour défiler d'une page à l'autre sans zone vide
+    const stack = getSplitBoundedStack(page);
+    const items = stack ? stack.items : [{ page, relX: 0, relY: 0, width: page.pdfWidth || page.pageWidth || PAGE_WIDTH, height: page.pdfHeight || page.pageHeight || PAGE_HEIGHT }];
+    const visTop = (-sv.panY / z) - 120;
+    const visBottom = ((rect.height - sv.panY) / z) + 120;
+
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (it.relY + it.height < visTop || it.relY > visBottom) continue;
+      ctx.save();
+      ctx.translate(it.relX, it.relY);
+
+      ctx.save();
+      ctx.shadowColor = isAppDark ? 'rgba(0,0,0,0.45)' : 'rgba(15,23,42,0.14)';
+      ctx.shadowBlur = 18 / Math.max(0.4, z);
+      ctx.shadowOffsetY = 5 / Math.max(0.4, z);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, it.width, it.height);
+      ctx.restore();
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, it.width, it.height);
+      ctx.clip();
+      drawSplitSinglePageContent(ctx, it.page, it.width, it.height, dpr, z, isAppDark, it.page.id === page.id);
+      ctx.restore();
+
+      ctx.restore();
     }
 
     ctx.restore();
-    ctx.restore();
+  }
+
+  function syncPrimaryCanvasesNow() {
+    invalidateViewportRectCache();
+    const rect = getCachedViewportRect();
+    const dpr = getEffectiveCanvasDpr(rect);
+    const targetW = Math.max(1, Math.floor(rect.width * dpr));
+    const targetH = Math.max(1, Math.floor(rect.height * dpr));
+    if (dom.pdfBgCanvas && (dom.pdfBgCanvas.width !== targetW || dom.pdfBgCanvas.height !== targetH)) {
+      dom.pdfBgCanvas.width = targetW;
+      dom.pdfBgCanvas.height = targetH;
+    }
+    if (dom.inkCanvas && (dom.inkCanvas.width !== targetW || dom.inkCanvas.height !== targetH)) {
+      dom.inkCanvas.width = targetW;
+      dom.inkCanvas.height = targetH;
+    }
+    if (dom.activeInkCanvas && (dom.activeInkCanvas.width !== targetW || dom.activeInkCanvas.height !== targetH)) {
+      dom.activeInkCanvas.width = targetW;
+      dom.activeInkCanvas.height = targetH;
+    }
   }
 
   function openSplitView(targetNbId = null, targetPageId = null) {
@@ -1544,9 +1715,14 @@
       state.splitView.pageId = pages[0] ? pages[0].id : null;
     }
     syncSplitViewUi();
+    syncPrimaryCanvasesNow();
+    fitPageToViewport(false);
+    fitSplitPaneToWidth();
     invalidateStaticInkCache();
     requestRender();
     setTimeout(() => {
+      syncPrimaryCanvasesNow();
+      fitPageToViewport(false);
       fitSplitPaneToWidth();
       invalidateStaticInkCache();
       requestRender();
@@ -1557,14 +1733,18 @@
   function closeSplitView() {
     if (!state.splitView || !state.splitView.open) return false;
     state.splitView.open = false;
+    state.splitView.editSide = 'left';
     state.splitView.isPanning = false;
     splitTouchPoints.clear();
     splitIsPinching = false;
     if (typeof releaseSplitOffscreenCache === 'function') releaseSplitOffscreenCache();
     syncSplitViewUi();
+    syncPrimaryCanvasesNow();
+    fitPageToViewport(false);
     invalidateStaticInkCache();
     requestRender();
     setTimeout(() => {
+      syncPrimaryCanvasesNow();
       invalidateStaticInkCache();
       requestRender();
     }, 30);
@@ -1576,16 +1756,30 @@
     return openSplitView();
   }
 
-  function swapSplitViewPanes() {
+  function swapSplitViewPanes(opts = {}) {
     if (!state.splitView || !state.splitView.open) return false;
+    const silent = Boolean(opts && opts.silent);
+    const preserveViewports = !opts || opts.preserveViewports !== false;
+
+    finalizeActiveDrawingOnCurrentPage();
+    flushPendingPageSaves();
+
     const prevPrimaryNbId = state.activeNotebookId;
     const prevPrimaryPageId = state.activePageId;
+    const prevPrimaryZoom = state.zoom;
+    const prevPrimaryPanX = state.panX;
+    const prevPrimaryPanY = state.panY;
+
     const targetNbId = state.splitView.notebookId;
     const targetPageId = state.splitView.pageId;
+    const targetZoom = state.splitView.zoom || 0.72;
+    const targetPanX = state.splitView.panX;
+    const targetPanY = state.splitView.panY;
     if (!targetNbId) return false;
 
-    // Bascule l'édition sur l'autre côté (gauche ↔ droite) tout en gardant chaque document à sa place visuelle
+    // Bascule l'édition sur l'autre côté (gauche ↔ droite) tout en gardant le séparateur et chaque document exactement à leur place
     state.splitView.editSide = state.splitView.editSide === 'right' ? 'left' : 'right';
+    state.splitView.ratio = Math.max(0.25, Math.min(0.75, Math.round((1 - (state.splitView.ratio || 0.5)) * 10000) / 10000));
     state.splitView.notebookId = prevPrimaryNbId;
     state.splitView.pageId = prevPrimaryPageId;
 
@@ -1593,21 +1787,46 @@
       setReadOnlyMode(false, true);
     }
 
+    // Met à jour la disposition CSS AVANT le changement de cahier/page pour que getCachedViewportRect lise le vrai côté (gauche ou droite)
+    syncSplitViewUi();
+    syncPrimaryCanvasesNow();
+
     if (targetNbId !== prevPrimaryNbId) {
       openNotebookInTab(targetNbId, true);
     }
     if (targetPageId && state.activePageId !== targetPageId) {
       selectPage(targetPageId);
     }
+
+    if (preserveViewports && Number.isFinite(targetZoom) && targetZoom > 0) {
+      state.zoom = targetZoom;
+      state.panX = Number.isFinite(targetPanX) ? targetPanX : state.panX;
+      state.panY = Number.isFinite(targetPanY) ? targetPanY : state.panY;
+      state.splitView.zoom = prevPrimaryZoom;
+      state.splitView.panX = prevPrimaryPanX;
+      state.splitView.panY = prevPrimaryPanY;
+      rememberActiveNotebookViewport();
+      if (dom.btnZoomReset) dom.btnZoomReset.textContent = `${Math.round(state.zoom * 100)}%`;
+      syncWorldLayerTransform();
+    } else {
+      fitSplitPaneToWidth();
+    }
+
     syncSplitViewUi();
-    fitSplitPaneToWidth();
+    syncPrimaryCanvasesNow();
+    renderWorldTextCards();
     invalidateStaticInkCache();
-    requestRender();
-    showToast(
-      state.splitView.editSide === 'right'
-        ? 'Édition à droite · Lecture seule à gauche'
-        : 'Édition à gauche · Lecture seule à droite'
-    );
+    renderScene();
+    renderActiveCanvasOnly();
+    renderSplitPane();
+
+    if (!silent) {
+      showToast(
+        state.splitView.editSide === 'right'
+          ? 'Édition à droite · Lecture seule à gauche'
+          : 'Édition à gauche · Lecture seule à droite'
+      );
+    }
     return true;
   }
 
@@ -2203,8 +2422,24 @@
     if (vp) {
       let splitPanPointerId = null;
       vp.addEventListener('pointerdown', (e) => {
-        if (e.target && typeof e.target.closest === 'function' && e.target.closest('.split-floating-zoom-bar')) {
+        if (e.target && typeof e.target.closest === 'function' && (
+          e.target.closest('.split-floating-zoom-bar') ||
+          e.target.closest('.split-pane-toolbar')
+        )) {
           return;
+        }
+        // Écriture directe sur le panneau secondaire (droite ou gauche) dès qu'on y pose le stylet ou l'outil actif (hors mode Lecture seule / Main)
+        const wantsDirectWrite = !state.readOnlyMode && !state.isSpacePressed && state.tool !== 'pan' && (
+          e.pointerType === 'pen' ||
+          (e.pointerType === 'mouse' && e.button === 0)
+        );
+        if (wantsDirectWrite) {
+          const switched = swapSplitViewPanes({ silent: true, preserveViewports: true });
+          if (switched) {
+            e._fromSplitAutoSwitch = true;
+            handlePointerDown(e);
+            return;
+          }
         }
         if (e.pointerType === 'touch') {
           splitTouchPoints.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -2250,6 +2485,8 @@
         if (splitPanPointerId !== null && e.pointerId !== undefined && e.pointerId !== splitPanPointerId) return;
         state.splitView.panX = state.splitView.panStartOffset.x + (e.clientX - state.splitView.panStartScreen.x);
         state.splitView.panY = state.splitView.panStartOffset.y + (e.clientY - state.splitView.panStartScreen.y);
+        const vpRect = vp.getBoundingClientRect();
+        syncSplitActivePageFromScroll(vpRect ? vpRect.height : 600);
         scheduleSplitPaneRender();
       });
       const endPan = (e) => {
@@ -2299,6 +2536,8 @@
         } else {
           state.splitView.panX -= e.deltaX || 0;
           state.splitView.panY -= e.deltaY || 0;
+          const vpRect = vp.getBoundingClientRect();
+          syncSplitActivePageFromScroll(vpRect ? vpRect.height : 600);
           scheduleSplitPaneRender();
         }
       }, { passive: false });

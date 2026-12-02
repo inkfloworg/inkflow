@@ -11836,43 +11836,50 @@ html, body {
   flex-direction: column;
   position: relative;
   overflow: hidden;
-  background: #edece8;
+  background: #e6e5e4;
   border-left: 1px solid rgba(15, 23, 42, 0.08);
 }
 
 [data-theme="dark"] .split-secondary-pane {
-  background: #171920;
+  background: #1d1f25;
   border-left-color: rgba(255, 255, 255, 0.08);
 }
 
 .split-pane-toolbar {
-  position: relative;
-  z-index: 20;
-  margin-top: 108px;
-  padding: 6px 10px;
+  position: absolute;
+  top: 104px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 22;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  padding: 4px 8px;
+  border-radius: 999px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   gap: 8px;
-  flex-wrap: wrap;
-  background: rgba(248, 248, 250, 0.92);
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  border-bottom: 1px solid rgba(15, 23, 42, 0.10);
-  flex-shrink: 0;
+  flex-wrap: nowrap;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid rgba(15, 23, 42, 0.10);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
 }
 
+.is-fullscreen .split-pane-toolbar,
 .doc-tabs-hidden .split-pane-toolbar {
-  margin-top: 64px;
+  top: 70px;
 }
 
 .toolbar-pos-bottom .split-pane-toolbar {
-  margin-top: 0;
+  top: 12px;
 }
 
 [data-theme="dark"] .split-pane-toolbar {
-  background: rgba(30, 33, 42, 0.92);
-  border-bottom-color: rgba(255, 255, 255, 0.10);
+  background: rgba(34, 36, 44, 0.90);
+  border-color: rgba(255, 255, 255, 0.11);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.36);
 }
 
 .split-pane-left,
@@ -12612,17 +12619,27 @@ html, body {
 }
 
 .split-viewport {
-  flex: 1;
+  position: absolute;
+  inset: 0;
   width: 100%;
-  min-height: 0;
-  position: relative;
+  height: 100%;
   overflow: hidden;
-  cursor: grab;
+  cursor: crosshair;
   touch-action: none;
+}
+
+.read-only-mode .split-viewport {
+  cursor: grab;
 }
 
 .split-viewport:active {
   cursor: grabbing;
+}
+
+.split-zoom-group,
+.split-floating-zoom-bar,
+.split-readonly-badge {
+  display: none !important;
 }
 
 #splitCanvas {
