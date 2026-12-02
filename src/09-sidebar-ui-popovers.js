@@ -1555,6 +1555,7 @@
       const isPenSubToolActive = b.dataset.tool === 'pen' && (state.tool === 'pen' || state.tool === 'pencil' || state.tool === 'highlighter' || state.tool === 'tape');
       b.classList.toggle('active', isPenSubToolActive || b.dataset.tool === state.tool);
     });
+    requestToolbarGlassRender(false);
     dom.canvasViewport.classList.toggle('pan-cursor', state.tool === 'pan' || state.isSpacePressed);
     dom.canvasViewport.classList.toggle('text-cursor', state.tool === 'text');
     dom.canvasViewport.classList.toggle('eraser-cursor', state.tool === 'eraser');
@@ -6173,6 +6174,7 @@
 
   async function cleanupAppResources() {
     cleanupTransientInteractionState(false);
+    releaseToolbarGlassRenderer();
     if (zoomSettleTimer) {
       clearTimeout(zoomSettleTimer);
       zoomSettleTimer = null;

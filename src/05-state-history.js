@@ -1205,6 +1205,7 @@
     if (typeof document !== 'undefined' && document.documentElement && document.documentElement.classList) {
       document.documentElement.classList.toggle('is-canvas-interacting', on);
     }
+    if (!on) requestToolbarGlassRender();
   }
 
   // Restaure l'outil d'origine si un outil temporaire du stylet (gomme/lasso) est resté actif sans geste en cours

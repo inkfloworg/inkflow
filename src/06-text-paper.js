@@ -763,6 +763,7 @@
       staticRenderPending = false;
       if (renderPending) return;
       renderStaticInkLayerOnly();
+      requestToolbarGlassRender();
       const page = getActivePage();
       if (page) {
         const total = (page.strokes?.length || 0) + (page.shapes?.length || 0) + (page.texts?.length || 0);

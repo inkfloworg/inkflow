@@ -4502,6 +4502,7 @@
       root.style.setProperty(`--toolbar-${part}`, color);
       root.style.setProperty(`--toolbar-${part}-ink`, luminance > 0.179 ? '#000000' : '#ffffff');
     }
+    requestToolbarGlassRender();
   }
 
   function setToolbarAppearance({
@@ -4830,6 +4831,7 @@
   function initToolbarCustomization() {
     loadToolbarCustomizationConfig();
     applyToolbarCustomization();
+    bindToolbarGlassPointer(document.querySelector('.gn-header .unified-top-bar'));
     if (typeof syncAutoAdvanceSwitchesUi === 'function') syncAutoAdvanceSwitchesUi();
     if (typeof document === 'undefined') return;
 
@@ -5369,6 +5371,9 @@
         Number.isFinite(tpl.gridSize) ? tpl.gridSize : 28
       );
     }
+
+    bindToolbarGlassPointer(container.querySelector('.perso-toolbar-preview'));
+    requestToolbarGlassRender();
 
     // Rendu de la liste interactive d'outils de la barre
     const activeSec = persoState.toolbarSectionTab === 'right' ? 'right' : 'center';

@@ -17,6 +17,7 @@
     "10b-gdrive-incremental-sync.js",
     "11-detente.js",
     "11b-detente-jeux.js",
+    "11c-toolbar-glass.js",
     "12-templates-features-split.js",
     "13-fiches-revision.js"
   ]

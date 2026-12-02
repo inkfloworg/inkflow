@@ -3123,6 +3123,7 @@
 
     renderPerfStats.staticRenderCount++;
     renderPerfStats.lastStaticRenderMs = performance.now() - t0;
+    requestToolbarGlassRender();
 
     const total = (page.strokes?.length || 0) + (page.shapes?.length || 0) + (page.texts?.length || 0);
     if (total !== lastBadgeTotalCount && dom.strokeCountBadge) {
