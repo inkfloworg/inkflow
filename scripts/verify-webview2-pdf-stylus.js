@@ -1148,7 +1148,33 @@ async function runVerification() {
   if (api.getPersonalizationConfig().accentColor !== '#4f46e5' || sandbox.document.documentElement.getAttribute('data-custom-accent') !== 'true') {
     throw new Error('L\'application d\'une couleur d\'accentuation personnalisée a échoué');
   }
+  const personalization = sandbox.document.getElementById('gnFilesContent');
+  if (!personalization?.innerHTML.includes('data-perso-tb-layout="bubbles"') || !personalization.innerHTML.includes('id="persoToolbarActive"')) {
+    throw new Error('Les contrôles de style et de couleurs de la barre sont absents');
+  }
+  const root = sandbox.document.documentElement;
+  const toolbarStyles = new Map();
+  root.style.setProperty = (name, value) => toolbarStyles.set(name, value);
+  root.style.removeProperty = (name) => toolbarStyles.delete(name);
+  const localToolbarConfig = new Map();
+  sandbox.localStorage.setItem = (key, value) => localToolbarConfig.set(key, value);
+  api.setToolbarPosition('bottom');
+  api.setToolbarAppearance({ layout: 'bubbles', surfaceColor: '#182252', activeColor: '#FCD34D' });
+  const toolbarConfig = JSON.parse(localToolbarConfig.get('inkflow_toolbar_config_v1'));
+  if (toolbarConfig.layout !== 'bubbles' || toolbarConfig.position !== 'bottom' ||
+      toolbarConfig.surfaceColor !== '#182252' || toolbarConfig.activeColor !== '#fcd34d' ||
+      root.getAttribute('data-toolbar-layout') !== 'bubbles' || !root.classList.contains('toolbar-pos-bottom') ||
+      toolbarStyles.get('--toolbar-surface-ink') !== '#ffffff' || toolbarStyles.get('--toolbar-active-ink') !== '#000000') {
+    throw new Error('Les bulles, les couleurs lisibles ou leur sauvegarde n’ont pas été appliquées');
+  }
+  api.setToolbarAppearance({ surfaceColor: null, activeColor: null });
+  if (root.getAttribute('data-toolbar-layout') !== 'bubbles' || toolbarStyles.has('--toolbar-surface') || toolbarStyles.has('--toolbar-active')) {
+    throw new Error('Le retour aux couleurs du thème doit conserver le style de la barre');
+  }
   api.resetAllPersonalization();
+  if (root.getAttribute('data-toolbar-layout') !== 'bar' || root.classList.contains('toolbar-pos-bottom')) {
+    throw new Error('La réinitialisation ne rétablit pas le bandeau en haut');
+  }
   api.closeFilesPage();
 
   console.log(`✓ [4/4] Import PDF + Export annoté + Plein écran + Pile A4 + Couleurs + Lasso enrichi + Split View + Ruban + Pack #1/#3/#4/#6/#9 + Avance auto + Atelier Personnalisation vérifiés : ${savedTauriFiles[0].path} (${savedTauriFiles[0].byteLength} octets)`);

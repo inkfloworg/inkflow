@@ -16880,3 +16880,138 @@ html.is-canvas-interacting .detente-page {
   font-size: 12.5px;
   color: var(--text-secondary);
 }
+
+html[data-toolbar-surface]:where(:not([data-toolbar-surface="theme"])) :is(.gn-header .unified-top-bar, .perso-toolbar-preview) {
+  background: var(--toolbar-surface);
+}
+
+html[data-toolbar-surface]:not([data-toolbar-surface="theme"]) .unified-top-bar .tool-btn:not(.active) {
+  color: var(--toolbar-surface-ink);
+}
+
+html[data-toolbar-active]:not([data-toolbar-active="theme"]) :is(.unified-top-bar, .perso-toolbar-preview) .tool-btn.active,
+html[data-toolbar-active]:not([data-toolbar-active="theme"]) .unified-top-bar .tool-btn.active:hover:not(:disabled) {
+  background: var(--toolbar-active);
+  color: var(--toolbar-active-ink);
+  border-color: color-mix(in srgb, currentColor 32%, transparent);
+}
+
+html[data-toolbar-active]:not([data-toolbar-active="theme"]) :is(.unified-top-bar, .perso-toolbar-preview) .tool-btn.active::after {
+  background: currentColor;
+  box-shadow: none;
+}
+
+html[data-toolbar-layout="bubbles"] :is(.gn-header .unified-top-bar, .perso-toolbar-preview) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+html[data-toolbar-layout="bubbles"] .gn-header .unified-top-bar {
+  pointer-events: none;
+}
+
+html[data-toolbar-layout="bubbles"] .unified-top-bar .gn-bar-center {
+  background: transparent;
+  border-color: transparent;
+  padding-inline: 0;
+  gap: 6px;
+}
+
+html[data-toolbar-layout="bubbles"] .unified-top-bar .dock-divider {
+  display: none;
+}
+
+html[data-toolbar-layout="bubbles"] :is(.unified-top-bar, .perso-toolbar-preview) .tool-btn {
+  box-sizing: border-box;
+  width: 44px;
+  min-width: 44px;
+  padding: 0;
+  border-radius: 50%;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
+  pointer-events: auto;
+}
+
+html[data-toolbar-layout="bubbles"] :is(.unified-top-bar, .perso-toolbar-preview) .tool-btn:not(.active) {
+  background: var(--toolbar-surface, #f8fafc);
+  color: var(--toolbar-surface-ink, #334155);
+  border-color: color-mix(in srgb, currentColor 22%, transparent);
+}
+
+html[data-theme="dark"][data-toolbar-layout="bubbles"] :is(.unified-top-bar, .perso-toolbar-preview) .tool-btn:not(.active) {
+  background: var(--toolbar-surface, #282c36);
+  color: var(--toolbar-surface-ink, #dbe3ee);
+}
+
+html[data-toolbar-layout="bubbles"] #btnToggleSidebar > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.perso-toolbar-preview {
+  min-height: 58px;
+  padding: 5px 8px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: #f6f7fa;
+  pointer-events: none;
+}
+
+[data-theme="dark"] .perso-toolbar-preview {
+  background: #1e2028;
+}
+
+.perso-toolbar-preview .tool-btn {
+  padding: 0;
+  cursor: default;
+  transform: none;
+}
+
+.perso-toolbar-preview .tool-btn:not(.active) {
+  color: var(--toolbar-surface-ink, var(--text-secondary));
+}
+
+.perso-toolbar-preview .tool-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+html[data-toolbar-layout="bubbles"] .perso-toolbar-preview .tool-btn {
+  pointer-events: none;
+}
+
+.perso-toolbar-colors {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+
+.perso-toolbar-color {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.perso-toolbar-color input {
+  width: 30px;
+  height: 28px;
+  padding: 2px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}

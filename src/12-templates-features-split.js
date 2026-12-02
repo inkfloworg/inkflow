@@ -4388,6 +4388,9 @@
     return {
       position: 'top',
       showDocTabs: true,
+      layout: 'bar',
+      surfaceColor: null,
+      activeColor: null,
       centerOrder: TOOLBAR_CENTER_ITEMS_META.map((x) => x.id),
       rightOrder: TOOLBAR_RIGHT_ITEMS_META.map((x) => x.id),
       hiddenIds: []
@@ -4422,6 +4425,9 @@
             toolbarCustomConfig = {
               position: parsed.position === 'bottom' ? 'bottom' : 'top',
               showDocTabs: parsed.showDocTabs !== false,
+              layout: parsed.layout === 'bubbles' ? 'bubbles' : def.layout,
+              surfaceColor: normalizeToolbarColor(parsed.surfaceColor),
+              activeColor: normalizeToolbarColor(parsed.activeColor),
               centerOrder: normalizeOrderList(parsed.centerOrder, def.centerOrder),
               rightOrder: normalizeOrderList(parsed.rightOrder, def.rightOrder),
               hiddenIds: Array.isArray(parsed.hiddenIds)
@@ -4452,18 +4458,53 @@
 
   function getToolbarCustomizationConfig() {
     return {
-      position: toolbarCustomConfig.position,
-      showDocTabs: toolbarCustomConfig.showDocTabs,
+      ...toolbarCustomConfig,
       centerOrder: [...toolbarCustomConfig.centerOrder],
       rightOrder: [...toolbarCustomConfig.rightOrder],
       hiddenIds: [...toolbarCustomConfig.hiddenIds]
     };
   }
 
+  function normalizeToolbarColor(value) {
+    return typeof value === 'string' && /^#[\da-f]{6}$/i.test(value) ? value.toLowerCase() : null;
+  }
+
+  function applyToolbarAppearance() {
+    const root = document.documentElement;
+    const { layout, surfaceColor, activeColor } = toolbarCustomConfig;
+    root.setAttribute('data-toolbar-layout', layout);
+    for (const [part, color] of [['surface', surfaceColor], ['active', activeColor]]) {
+      root.setAttribute(`data-toolbar-${part}`, color || 'theme');
+      if (!root.style || typeof root.style.setProperty !== 'function') continue;
+      if (!color) {
+        root.style.removeProperty(`--toolbar-${part}`);
+        root.style.removeProperty(`--toolbar-${part}-ink`);
+        continue;
+      }
+      const { r, g, b } = parseHexRgb(color);
+      const [red, green, blue] = [r, g, b].map((channel) => {
+        const s = channel / 255;
+        return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      });
+      const luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+      root.style.setProperty(`--toolbar-${part}`, color);
+      root.style.setProperty(`--toolbar-${part}-ink`, luminance > 0.179 ? '#000000' : '#ffffff');
+    }
+  }
+
+  function setToolbarAppearance({ layout = toolbarCustomConfig.layout, surfaceColor = toolbarCustomConfig.surfaceColor, activeColor = toolbarCustomConfig.activeColor }) {
+    toolbarCustomConfig.layout = layout === 'bubbles' ? 'bubbles' : 'bar';
+    toolbarCustomConfig.surfaceColor = normalizeToolbarColor(surfaceColor);
+    toolbarCustomConfig.activeColor = normalizeToolbarColor(activeColor);
+    applyToolbarAppearance();
+    saveToolbarCustomizationConfig();
+  }
+
   function applyToolbarCustomization() {
     if (typeof document === 'undefined') return;
     const cfg = toolbarCustomConfig;
     const hiddenSet = new Set(cfg.hiddenIds || []);
+    applyToolbarAppearance();
 
     if (document.documentElement && document.documentElement.classList) {
       document.documentElement.classList.toggle('toolbar-pos-bottom', cfg.position === 'bottom');
@@ -5135,10 +5176,30 @@
               </span>
               <div>
                 <h3 class="perso-card-title">Barre d'outils</h3>
-                <p class="perso-card-sub">Position, onglets et ordre de vos outils</p>
+                <p class="perso-card-sub">Style, couleurs et disposition des outils</p>
               </div>
             </div>
             <button type="button" class="cloud-btn-secondary cloud-btn-compact" id="btnPersoResetToolbar">Par défaut</button>
+          </div>
+
+          <div class="perso-row">
+            <span class="perso-row-title">Style de la barre</span>
+            <div class="gdrive-format-pills" role="group" aria-label="Style de la barre d'outils">
+              <button type="button" class="drive-format-pill${tbCfg.layout === 'bar' ? ' active' : ''}" data-perso-tb-layout="bar" aria-pressed="${tbCfg.layout === 'bar'}">Bandeau</button>
+              <button type="button" class="drive-format-pill${tbCfg.layout === 'bubbles' ? ' active' : ''}" data-perso-tb-layout="bubbles" aria-pressed="${tbCfg.layout === 'bubbles'}">Bulles</button>
+            </div>
+          </div>
+
+          <div class="perso-toolbar-preview" aria-hidden="true">
+            ${['toolPen', 'toolEraser', 'toolShape', 'toolText'].map((id, i) => `
+              <span class="tool-btn${i === 0 ? ' active' : ''}">${document.getElementById(id)?.querySelector('svg')?.outerHTML || ''}</span>
+            `).join('')}
+          </div>
+
+          <div class="perso-toolbar-colors">
+            <label class="perso-toolbar-color"><span>Fond</span><input type="color" id="persoToolbarSurface" value="${tbCfg.surfaceColor || (resolveEffectiveThemeFromMode(curThemeMode) === 'dark' ? '#1e2028' : '#f6f7fa')}" /></label>
+            <label class="perso-toolbar-color"><span>Outil actif</span><input type="color" id="persoToolbarActive" value="${tbCfg.activeColor || curAccent}" /></label>
+            <button type="button" class="cloud-btn-secondary cloud-btn-compact" id="btnPersoResetToolbarColors">Couleurs du thème</button>
           </div>
 
           <div class="perso-row">
@@ -5298,6 +5359,25 @@
     }
 
     // Liaisons d'événements Carte 2 (Barre d'outils)
+    const layoutButtons = container.querySelectorAll('[data-perso-tb-layout]');
+    layoutButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        setToolbarAppearance({ layout: btn.dataset.persoTbLayout });
+        layoutButtons.forEach((option) => {
+          const active = option.dataset.persoTbLayout === toolbarCustomConfig.layout;
+          option.classList.toggle('active', active);
+          option.setAttribute('aria-pressed', String(active));
+        });
+      });
+    });
+    const toolbarSurface = container.querySelector('#persoToolbarSurface');
+    toolbarSurface?.addEventListener('change', () => setToolbarAppearance({ surfaceColor: toolbarSurface.value }));
+    const toolbarActive = container.querySelector('#persoToolbarActive');
+    toolbarActive?.addEventListener('change', () => setToolbarAppearance({ activeColor: toolbarActive.value }));
+    container.querySelector('#btnPersoResetToolbarColors')?.addEventListener('click', () => {
+      setToolbarAppearance({ surfaceColor: null, activeColor: null });
+      renderGnFilesPage();
+    });
     container.querySelectorAll('[data-perso-tb-pos]').forEach((btn) => {
       btn.addEventListener('click', () => {
         setToolbarPosition(btn.dataset.persoTbPos);
@@ -5628,6 +5708,7 @@
       navigatePdfSearchToIndex,
       getPdfSearchState: () => ({ ...pdfSearchState, matches: [...pdfSearchState.matches] }),
       getToolbarCustomizationConfig,
+      setToolbarAppearance,
       setToolbarItemVisibility,
       reorderToolbarItems,
       moveToolbarItemByDelta,
