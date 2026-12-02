@@ -3042,6 +3042,8 @@
     splitView: {
       open: false,
       editSide: 'left',
+      readOnlyScope: 'none',
+      roPopoverOpen: false,
       notebookId: null,
       pageId: null,
       ratio: 0.5,
@@ -21423,7 +21425,11 @@
     if (dom.btnReadOnlyToggle) {
       dom.btnReadOnlyToggle.addEventListener('click', (e) => {
         e.stopPropagation();
-        toggleReadOnlyMode();
+        if (state.splitView && state.splitView.open && typeof toggleSplitReadOnlyPopover === 'function') {
+          toggleSplitReadOnlyPopover();
+        } else {
+          toggleReadOnlyMode();
+        }
       });
     }
     if (dom.btnFullscreenToggle) {
@@ -21855,26 +21861,39 @@
   }
 
   function syncReadOnlyUi() {
-    const enabled = Boolean(state.readOnlyMode);
-    if (dom.appRoot) dom.appRoot.classList.toggle('read-only-mode', enabled);
+    const globalRo = Boolean(state.readOnlyMode);
+    const splitScope = (state.splitView && state.splitView.open)
+      ? (state.splitView.readOnlyScope || (globalRo ? 'both' : 'none'))
+      : 'none';
+    const btnActive = Boolean(globalRo || splitScope !== 'none');
+
+    if (dom.appRoot) dom.appRoot.classList.toggle('read-only-mode', globalRo);
     if (typeof document !== 'undefined') {
       if (document.documentElement && document.documentElement.classList) {
-        document.documentElement.classList.toggle('read-only-mode', enabled);
+        document.documentElement.classList.toggle('read-only-mode', globalRo);
       }
       if (document.body && document.body.classList) {
-        document.body.classList.toggle('read-only-mode', enabled);
+        document.body.classList.toggle('read-only-mode', globalRo);
       }
+    }
+    const pillText = typeof document !== 'undefined' ? document.getElementById('gnReadOnlyPillText') : null;
+    if (pillText) {
+      if (!globalRo && splitScope === 'left') pillText.textContent = 'Lecture seule · Gauche';
+      else if (!globalRo && splitScope === 'right') pillText.textContent = 'Lecture seule · Droite';
+      else pillText.textContent = 'Lecture seule';
     }
     const btn = dom.btnReadOnlyToggle || (typeof document !== 'undefined' ? document.getElementById('btnReadOnlyToggle') : null);
     if (btn) {
-      btn.classList.toggle('active', enabled);
-      const label = enabled
-        ? 'Mode lecture seule actif — Cliquer pour repasser en édition'
-        : 'Mode lecture seule (verrouiller l\'écriture)';
+      btn.classList.toggle('active', btnActive);
+      const label = state.splitView && state.splitView.open
+        ? 'Mode lecture seule (choisir : gauche, droite ou les deux)'
+        : (globalRo
+          ? 'Mode lecture seule actif — Cliquer pour repasser en édition'
+          : 'Mode lecture seule (verrouiller l\'écriture)');
       if (typeof btn.setAttribute === 'function') {
         btn.setAttribute('title', label);
         btn.setAttribute('aria-label', label);
-        btn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+        btn.setAttribute('aria-pressed', btnActive ? 'true' : 'false');
       } else {
         btn.title = label;
       }
@@ -21883,8 +21902,13 @@
 
   function setReadOnlyMode(enabled, silent = false) {
     const next = Boolean(enabled);
+    if (state.splitView && state.splitView.open) {
+      if (next) state.splitView.readOnlyScope = 'both';
+      else if (state.splitView.readOnlyScope === 'both') state.splitView.readOnlyScope = 'none';
+    }
     if (state.readOnlyMode === next) {
       syncReadOnlyUi();
+      if (typeof syncSplitViewUi === 'function') syncSplitViewUi();
       return state.readOnlyMode;
     }
     state.readOnlyMode = next;
@@ -32612,6 +32636,123 @@
     renderSplitPane();
   }
 
+  function getSecondarySplitSide() {
+    return (state.splitView && state.splitView.editSide === 'right') ? 'left' : 'right';
+  }
+
+  function isSecondarySplitPaneLocked() {
+    if (!state.splitView || !state.splitView.open) return Boolean(state.readOnlyMode);
+    const scope = state.splitView.readOnlyScope || 'none';
+    if (state.readOnlyMode || scope === 'both') return true;
+    return scope === getSecondarySplitSide();
+  }
+
+  function positionSplitReadOnlyPopover() {
+    if (typeof document === 'undefined' || !state.splitView || !state.splitView.roPopoverOpen) return;
+    const pop = document.getElementById('splitReadOnlyPopover');
+    const caret = document.getElementById('splitReadOnlyPopoverCaret');
+    const anchor = document.getElementById('btnReadOnlyToggle');
+    if (!pop || !anchor || typeof anchor.getBoundingClientRect !== 'function') return;
+    const ar = anchor.getBoundingClientRect();
+    const vw = window.innerWidth || 1280;
+    const popW = pop.offsetWidth || 268;
+    const anchorCenterX = ar.left + ar.width * 0.5;
+    const left = Math.max(12, Math.min(vw - popW - 12, Math.round(anchorCenterX - popW + 44)));
+    const top = Math.max(8, Math.round(ar.bottom + 10));
+    pop.style.left = `${left}px`;
+    pop.style.right = 'auto';
+    pop.style.top = `${top}px`;
+    if (caret) {
+      const caretRight = Math.max(16, Math.min(popW - 24, Math.round((left + popW) - anchorCenterX - 6)));
+      caret.style.right = `${caretRight}px`;
+    }
+  }
+
+  function closeSplitReadOnlyPopover() {
+    if (!state.splitView) return;
+    state.splitView.roPopoverOpen = false;
+    if (typeof document !== 'undefined') {
+      const pop = document.getElementById('splitReadOnlyPopover');
+      if (pop) pop.classList.add('hidden');
+    }
+  }
+
+  function openSplitReadOnlyPopover() {
+    if (!state.splitView || !state.splitView.open) return;
+    closeSplitNotebookPopover();
+    state.splitView.roPopoverOpen = true;
+    syncSplitViewUi();
+    if (typeof document !== 'undefined') {
+      const pop = document.getElementById('splitReadOnlyPopover');
+      if (pop) pop.classList.remove('hidden');
+    }
+    positionSplitReadOnlyPopover();
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => positionSplitReadOnlyPopover());
+    }
+  }
+
+  function toggleSplitReadOnlyPopover() {
+    if (state.splitView && state.splitView.roPopoverOpen) closeSplitReadOnlyPopover();
+    else openSplitReadOnlyPopover();
+  }
+
+  function setSplitReadOnlyScope(scope, silent = false) {
+    if (!state.splitView) return 'none';
+    const valid = (scope === 'left' || scope === 'right' || scope === 'both') ? scope : 'none';
+    closeSplitReadOnlyPopover();
+
+    if (!state.splitView.open) {
+      state.splitView.readOnlyScope = 'none';
+      setReadOnlyMode(valid === 'both', silent);
+      return state.readOnlyMode ? 'both' : 'none';
+    }
+
+    if (valid === 'both') {
+      state.splitView.readOnlyScope = 'both';
+      setReadOnlyMode(true, silent);
+      syncSplitViewUi();
+      return 'both';
+    }
+
+    if (valid === 'none') {
+      state.splitView.readOnlyScope = 'none';
+      setReadOnlyMode(false, true);
+      syncReadOnlyUi();
+      syncSplitViewUi();
+      if (!silent) showToast('Édition libre sur les deux côtés');
+      return 'none';
+    }
+
+    // valid === 'left' ou 'right' : 1 seule page sur 2 en lecture seule, l'autre en édition active !
+    const targetEditSide = valid === 'left' ? 'right' : 'left';
+    setReadOnlyMode(false, true);
+    state.splitView.readOnlyScope = valid;
+    if (state.splitView.editSide !== targetEditSide) {
+      swapSplitViewPanes({ silent: true, preserveViewports: true, keepReadOnlyScope: true });
+    }
+    syncReadOnlyUi();
+    syncSplitViewUi();
+    if (!silent) {
+      showToast(
+        valid === 'left'
+          ? 'Lecture seule à gauche · Édition à droite'
+          : 'Lecture seule à droite · Édition à gauche'
+      );
+    }
+    return valid;
+  }
+
+  function toggleSecondarySplitPaneLock() {
+    if (!state.splitView || !state.splitView.open) return 'none';
+    const secSide = getSecondarySplitSide();
+    const curScope = state.readOnlyMode ? 'both' : (state.splitView.readOnlyScope || 'none');
+    if (curScope === secSide || curScope === 'both') {
+      return setSplitReadOnlyScope('none', false);
+    }
+    return setSplitReadOnlyScope(secSide, false);
+  }
+
   function syncSplitViewUi() {
     if (typeof document === 'undefined' || !state.splitView) return;
     const sv = state.splitView;
@@ -32632,16 +32773,45 @@
       }
     }
     invalidateViewportRectCache();
+    const secLocked = isSecondarySplitPaneLocked();
+    if (pane) {
+      pane.classList.toggle('hidden', !sv.open);
+      pane.classList.toggle('pane-locked-readonly', Boolean(sv.open && secLocked));
+    }
+    const lockBtn = document.getElementById('btnSplitLockPane');
+    if (lockBtn) {
+      lockBtn.classList.toggle('locked', secLocked);
+      if (typeof lockBtn.setAttribute === 'function') {
+        lockBtn.setAttribute('aria-pressed', String(secLocked));
+        lockBtn.setAttribute(
+          'title',
+          secLocked
+            ? 'Ce côté est verrouillé en lecture seule — Cliquer pour réactiver l\'écriture libre'
+            : 'Verrouiller uniquement ce côté en lecture seule (défilement au stylet sans écrire)'
+        );
+      }
+    }
     const swapBtn = document.getElementById('btnSplitSwapPanes');
+    const swapBtnLabel = document.getElementById('splitSwapBtnLabel');
+    const curScope = state.readOnlyMode ? 'both' : (sv.readOnlyScope || 'none');
+    const isOneOfTwoRo = curScope === 'left' || curScope === 'right';
+    if (swapBtnLabel) {
+      swapBtnLabel.textContent = isOneOfTwoRo ? 'Inverser' : 'Éditer ici';
+    }
     if (swapBtn && typeof swapBtn.setAttribute === 'function') {
-      const sideLabel = sv.editSide === 'right'
-        ? 'Éditer le panneau de gauche (celui de droite passera en lecture seule)'
-        : 'Éditer le panneau de droite (celui de gauche passera en lecture seule)';
+      const sideLabel = isOneOfTwoRo
+        ? 'Inverser le côté en lecture seule et éditer ce panneau'
+        : (sv.editSide === 'right'
+          ? 'Basculer l\'édition sur le panneau de gauche'
+          : 'Basculer l\'édition sur le panneau de droite');
       swapBtn.setAttribute('title', sideLabel);
     }
+    document.querySelectorAll('#splitReadOnlyPopover .split-ro-option').forEach((opt) => {
+      opt.classList.toggle('active', opt.dataset.roScope === curScope);
+    });
     if (resizer) resizer.classList.toggle('hidden', !sv.open);
-    if (pane) pane.classList.toggle('hidden', !sv.open);
     if (!sv.open) {
+      closeSplitReadOnlyPopover();
       if (sv.pickerMode !== 'tab') closeSplitNotebookPopover();
       return;
     }
@@ -32899,11 +33069,18 @@
 
   function closeSplitView() {
     if (!state.splitView || !state.splitView.open) return false;
+    closeSplitReadOnlyPopover();
+    const prevScope = state.splitView.readOnlyScope || 'none';
     state.splitView.open = false;
     state.splitView.editSide = 'left';
+    state.splitView.readOnlyScope = 'none';
     state.splitView.isPanning = false;
     splitTouchPoints.clear();
     splitIsPinching = false;
+    if (prevScope === 'left' || prevScope === 'right') {
+      setReadOnlyMode(false, true);
+    }
+    syncReadOnlyUi();
     if (typeof releaseSplitOffscreenCache === 'function') releaseSplitOffscreenCache();
     syncSplitViewUi();
     syncPrimaryCanvasesNow();
@@ -32927,6 +33104,7 @@
     if (!state.splitView || !state.splitView.open) return false;
     const silent = Boolean(opts && opts.silent);
     const preserveViewports = !opts || opts.preserveViewports !== false;
+    const keepReadOnlyScope = Boolean(opts && opts.keepReadOnlyScope);
 
     finalizeActiveDrawingOnCurrentPage();
     flushPendingPageSaves();
@@ -32950,9 +33128,16 @@
     state.splitView.notebookId = prevPrimaryNbId;
     state.splitView.pageId = prevPrimaryPageId;
 
+    if (!keepReadOnlyScope) {
+      if (state.splitView.readOnlyScope === 'left') state.splitView.readOnlyScope = 'right';
+      else if (state.splitView.readOnlyScope === 'right') state.splitView.readOnlyScope = 'left';
+      else if (state.splitView.readOnlyScope === 'both') state.splitView.readOnlyScope = 'none';
+    }
+
     if (state.readOnlyMode) {
       setReadOnlyMode(false, true);
     }
+    syncReadOnlyUi();
 
     // Met à jour la disposition CSS AVANT le changement de cahier/page pour que getCachedViewportRect lise le vrai côté (gauche ou droite)
     syncSplitViewUi();
@@ -33465,6 +33650,34 @@
     const btnSwap = document.getElementById('btnSplitSwapPanes');
     if (btnSwap) btnSwap.addEventListener('click', () => swapSplitViewPanes());
 
+    const btnLock = document.getElementById('btnSplitLockPane');
+    if (btnLock) {
+      btnLock.addEventListener('pointerdown', (e) => e.stopPropagation());
+      btnLock.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleSecondarySplitPaneLock();
+      });
+    }
+
+    document.querySelectorAll('#splitReadOnlyPopover .split-ro-option').forEach((opt) => {
+      opt.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const sc = opt.dataset.roScope || 'none';
+        setSplitReadOnlyScope(sc, false);
+      });
+    });
+
+    document.addEventListener('pointerdown', (e) => {
+      if (!state.splitView || !state.splitView.roPopoverOpen) return;
+      if (e.target && typeof e.target.closest === 'function' && (
+        e.target.closest('#splitReadOnlyPopover') ||
+        e.target.closest('#btnReadOnlyToggle')
+      )) {
+        return;
+      }
+      closeSplitReadOnlyPopover();
+    });
+
     const btnPicker = document.getElementById('btnSplitNotebookPicker');
     if (btnPicker) {
       btnPicker.addEventListener('click', (e) => {
@@ -33595,8 +33808,8 @@
         )) {
           return;
         }
-        // Écriture directe sur le panneau secondaire (droite ou gauche) dès qu'on y pose le stylet ou l'outil actif (hors mode Lecture seule / Main)
-        const wantsDirectWrite = !state.readOnlyMode && !state.isSpacePressed && state.tool !== 'pan' && (
+        // Écriture directe sur le panneau secondaire dès qu'on y pose le stylet ou l'outil actif (sauf si CE panneau est verrouillé en lecture seule !)
+        const wantsDirectWrite = !isSecondarySplitPaneLocked() && !state.isSpacePressed && state.tool !== 'pan' && (
           e.pointerType === 'pen' ||
           (e.pointerType === 'mouse' && e.button === 0)
         );
@@ -33775,6 +33988,11 @@
 
     // Raccourci clavier Ctrl+\ pour basculer Split View + resize fenêtre
     document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && state.splitView && state.splitView.roPopoverOpen) {
+        e.preventDefault();
+        closeSplitReadOnlyPopover();
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key === '\\') {
         if (state.detentePageOpen) return;
         e.preventDefault();
@@ -35970,6 +36188,8 @@
       swapSplitViewPanes,
       setReadOnlyMode,
       toggleReadOnlyMode,
+      setSplitReadOnlyScope,
+      toggleSecondarySplitPaneLock,
       applySplitZoom,
       fitSplitPaneToWidth,
       renderSplitPane,

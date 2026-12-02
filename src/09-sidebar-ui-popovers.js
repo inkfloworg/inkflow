@@ -5536,7 +5536,11 @@
     if (dom.btnReadOnlyToggle) {
       dom.btnReadOnlyToggle.addEventListener('click', (e) => {
         e.stopPropagation();
-        toggleReadOnlyMode();
+        if (state.splitView && state.splitView.open && typeof toggleSplitReadOnlyPopover === 'function') {
+          toggleSplitReadOnlyPopover();
+        } else {
+          toggleReadOnlyMode();
+        }
       });
     }
     if (dom.btnFullscreenToggle) {
@@ -5968,26 +5972,39 @@
   }
 
   function syncReadOnlyUi() {
-    const enabled = Boolean(state.readOnlyMode);
-    if (dom.appRoot) dom.appRoot.classList.toggle('read-only-mode', enabled);
+    const globalRo = Boolean(state.readOnlyMode);
+    const splitScope = (state.splitView && state.splitView.open)
+      ? (state.splitView.readOnlyScope || (globalRo ? 'both' : 'none'))
+      : 'none';
+    const btnActive = Boolean(globalRo || splitScope !== 'none');
+
+    if (dom.appRoot) dom.appRoot.classList.toggle('read-only-mode', globalRo);
     if (typeof document !== 'undefined') {
       if (document.documentElement && document.documentElement.classList) {
-        document.documentElement.classList.toggle('read-only-mode', enabled);
+        document.documentElement.classList.toggle('read-only-mode', globalRo);
       }
       if (document.body && document.body.classList) {
-        document.body.classList.toggle('read-only-mode', enabled);
+        document.body.classList.toggle('read-only-mode', globalRo);
       }
+    }
+    const pillText = typeof document !== 'undefined' ? document.getElementById('gnReadOnlyPillText') : null;
+    if (pillText) {
+      if (!globalRo && splitScope === 'left') pillText.textContent = 'Lecture seule · Gauche';
+      else if (!globalRo && splitScope === 'right') pillText.textContent = 'Lecture seule · Droite';
+      else pillText.textContent = 'Lecture seule';
     }
     const btn = dom.btnReadOnlyToggle || (typeof document !== 'undefined' ? document.getElementById('btnReadOnlyToggle') : null);
     if (btn) {
-      btn.classList.toggle('active', enabled);
-      const label = enabled
-        ? 'Mode lecture seule actif — Cliquer pour repasser en édition'
-        : 'Mode lecture seule (verrouiller l\'écriture)';
+      btn.classList.toggle('active', btnActive);
+      const label = state.splitView && state.splitView.open
+        ? 'Mode lecture seule (choisir : gauche, droite ou les deux)'
+        : (globalRo
+          ? 'Mode lecture seule actif — Cliquer pour repasser en édition'
+          : 'Mode lecture seule (verrouiller l\'écriture)');
       if (typeof btn.setAttribute === 'function') {
         btn.setAttribute('title', label);
         btn.setAttribute('aria-label', label);
-        btn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+        btn.setAttribute('aria-pressed', btnActive ? 'true' : 'false');
       } else {
         btn.title = label;
       }
@@ -5996,8 +6013,13 @@
 
   function setReadOnlyMode(enabled, silent = false) {
     const next = Boolean(enabled);
+    if (state.splitView && state.splitView.open) {
+      if (next) state.splitView.readOnlyScope = 'both';
+      else if (state.splitView.readOnlyScope === 'both') state.splitView.readOnlyScope = 'none';
+    }
     if (state.readOnlyMode === next) {
       syncReadOnlyUi();
+      if (typeof syncSplitViewUi === 'function') syncSplitViewUi();
       return state.readOnlyMode;
     }
     state.readOnlyMode = next;

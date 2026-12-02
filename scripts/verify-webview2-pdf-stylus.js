@@ -954,6 +954,68 @@ async function runVerification() {
   if (state.splitView.editSide !== 'right' || (rightTargetPage.strokes || []).length !== rightStrokesBefore + 1) {
     throw new Error('L\'écriture directe au stylet sur le panneau droit en Split View a échoué');
   }
+
+  // Vérification Lecture seule sur 1 page sur 2 (gauche verrouillée -> stylet à gauche défile sans écrire ni basculer, droite reste éditable)
+  api.setSplitReadOnlyScope('left', true);
+  if (state.splitView.readOnlyScope !== 'left' || state.splitView.editSide !== 'right' || state.readOnlyMode) {
+    throw new Error('L\'activation de la lecture seule uniquement à gauche (1 page sur 2) a échoué');
+  }
+  const leftLockedPages = state.pagesByNotebook.get(state.splitView.notebookId) || [];
+  const leftLockedPage = leftLockedPages.find((p) => p.id === state.splitView.pageId) || leftLockedPages[0];
+  const leftStrokesBefore = (leftLockedPage.strokes || []).length;
+  const splitPanYBefore = state.splitView.panY;
+  splitVp.dispatchEvent({
+    type: 'pointerdown',
+    pointerId: 96,
+    pointerType: 'pen',
+    button: 0,
+    buttons: 1,
+    clientX: 220,
+    clientY: 300,
+    pressure: 0.6,
+    timeStamp: 6400,
+    target: splitVp,
+    cancelable: true,
+    preventDefault: () => {}
+  });
+  splitVp.dispatchEvent({
+    type: 'pointermove',
+    pointerId: 96,
+    pointerType: 'pen',
+    button: 0,
+    buttons: 1,
+    clientX: 220,
+    clientY: 250,
+    pressure: 0.6,
+    timeStamp: 6420,
+    cancelable: true,
+    preventDefault: () => {}
+  });
+  splitVp.dispatchEvent({
+    type: 'pointerup',
+    pointerId: 96,
+    pointerType: 'pen',
+    button: 0,
+    buttons: 0,
+    clientX: 220,
+    clientY: 250,
+    pressure: 0,
+    timeStamp: 6440
+  });
+  if (state.splitView.editSide !== 'right' || (leftLockedPage.strokes || []).length !== leftStrokesBefore || state.splitView.panY === splitPanYBefore) {
+    throw new Error('Le panneau gauche verrouillé en lecture seule n\'a pas bloqué l\'écriture / permis le défilement au stylet');
+  }
+
+  // Bascule inverse : lecture seule uniquement à droite (gauche devient éditable)
+  api.setSplitReadOnlyScope('right', true);
+  if (state.splitView.readOnlyScope !== 'right' || state.splitView.editSide !== 'left' || state.readOnlyMode) {
+    throw new Error('L\'activation de la lecture seule uniquement à droite (1 page sur 2) a échoué');
+  }
+  // Retour à droite pour laisser le cahier attendu actif pour la suite du script
+  api.swapSplitViewPanes({ silent: true });
+  if (state.splitView.editSide !== 'right' || state.splitView.readOnlyScope !== 'left') {
+    throw new Error('L\'inversion du côté en lecture seule via swapSplitViewPanes a échoué');
+  }
   const splitClosed = api.closeSplitView();
   if (!splitClosed || state.splitView.open) {
     throw new Error('La fermeture de la Vue divisée (Split View) a échoué');

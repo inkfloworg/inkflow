@@ -321,7 +321,7 @@
                 <path d="M12 20h9"></path>
                 <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
               </svg>
-              <span class="gn-readonly-pill-text">Lecture seule</span>
+              <span class="gn-readonly-pill-text" id="gnReadOnlyPillText">Lecture seule</span>
             </button>
 
             <button class="tool-btn gn-icon-only" id="btnPdfSearch" title="Rechercher du texte dans le PDF / cahier (Ctrl+F)" aria-label="Rechercher du texte">
@@ -2029,18 +2029,29 @@
             </div>
           </div>
           <div class="split-pane-right">
-            <span class="split-readonly-badge" id="splitReadOnlyBadge" title="Ce panneau est en visualisation — cliquez sur Éditer ici pour écrire dedans">Lecture seule</span>
+            <span class="split-readonly-badge" id="splitReadOnlyBadge" title="Ce panneau est en visualisation">Lecture seule</span>
             <div class="split-zoom-group">
               <button class="split-icon-btn" id="btnSplitZoomOut" type="button" title="Zoom arrière" aria-label="Zoom arrière">−</button>
               <button class="split-zoom-readout" id="btnSplitZoomFit" type="button" title="Ajuster à la largeur">100%</button>
               <button class="split-icon-btn" id="btnSplitZoomIn" type="button" title="Zoom avant" aria-label="Zoom avant">+</button>
             </div>
-            <button class="split-swap-btn" id="btnSplitSwapPanes" type="button" title="Basculer l'édition sur ce panneau (l'autre passe en lecture seule)">
+            <button class="split-lock-btn" id="btnSplitLockPane" type="button" aria-pressed="false" title="Verrouiller uniquement ce côté en lecture seule (défilement libre au stylet sans écrire)">
+              <svg class="split-lock-ico-unlocked" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                <path d="M7 11V7a5 5 0 0 1 9.9-1"></path>
+              </svg>
+              <svg class="split-lock-ico-locked" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+              </svg>
+              <span id="splitLockBtnLabel">Lecture seule</span>
+            </button>
+            <button class="split-swap-btn" id="btnSplitSwapPanes" type="button" title="Basculer l'édition sur ce panneau">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M12 20h9"></path>
                 <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
               </svg>
-              <span>Éditer ici</span>
+              <span id="splitSwapBtnLabel">Éditer ici</span>
             </button>
             <button class="split-icon-btn danger" id="btnSplitClose" type="button" title="Fermer la vue divisée (Ctrl+\)" aria-label="Fermer la vue divisée">✕</button>
           </div>
@@ -2057,6 +2068,52 @@
       </div>
 
     </main>
+  </div>
+
+  <!-- POPOVER MODE LECTURE SEULE EN SPLIT VIEW (1 page sur 2 ou les deux) -->
+  <div class="split-ro-popover hidden" id="splitReadOnlyPopover" role="dialog" aria-label="Choisir le mode lecture seule">
+    <div class="split-ro-popover-caret" id="splitReadOnlyPopoverCaret"></div>
+    <div class="split-ro-pop-title">Mode lecture seule</div>
+    <button class="split-ro-option active" type="button" data-ro-scope="none">
+      <span class="split-ro-vis">
+        <span class="split-ro-half editable">✎</span>
+        <span class="split-ro-half editable">✎</span>
+      </span>
+      <span class="split-ro-text">
+        <strong>Éditer les deux côtés</strong>
+        <small>Écriture libre à gauche et à droite</small>
+      </span>
+    </button>
+    <button class="split-ro-option" type="button" data-ro-scope="left">
+      <span class="split-ro-vis">
+        <span class="split-ro-half locked">🔒</span>
+        <span class="split-ro-half editable">✎</span>
+      </span>
+      <span class="split-ro-text">
+        <strong>Lecture seule à gauche</strong>
+        <small>Lire à gauche · Écrire à droite</small>
+      </span>
+    </button>
+    <button class="split-ro-option" type="button" data-ro-scope="right">
+      <span class="split-ro-vis">
+        <span class="split-ro-half editable">✎</span>
+        <span class="split-ro-half locked">🔒</span>
+      </span>
+      <span class="split-ro-text">
+        <strong>Lecture seule à droite</strong>
+        <small>Écrire à gauche · Lire à droite</small>
+      </span>
+    </button>
+    <button class="split-ro-option" type="button" data-ro-scope="both">
+      <span class="split-ro-vis">
+        <span class="split-ro-half locked">🔒</span>
+        <span class="split-ro-half locked">🔒</span>
+      </span>
+      <span class="split-ro-text">
+        <strong>Lecture seule partout</strong>
+        <small>Verrouiller les deux côtés</small>
+      </span>
+    </button>
   </div>
 
   <!-- POPOVER SÉLECTEUR DE FICHIER SPLIT VIEW (Épuré, trié par Dossiers / A-Z / Récents + recherche) -->

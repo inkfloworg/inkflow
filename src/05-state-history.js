@@ -82,6 +82,8 @@
     splitView: {
       open: false,
       editSide: 'left',
+      readOnlyScope: 'none',
+      roPopoverOpen: false,
       notebookId: null,
       pageId: null,
       ratio: 0.5,
