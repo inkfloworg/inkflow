@@ -35825,9 +35825,13 @@
   }
 
   function setToolbarAppearance({ layout = toolbarCustomConfig.layout, surfaceColor = toolbarCustomConfig.surfaceColor, activeColor = toolbarCustomConfig.activeColor }) {
-    toolbarCustomConfig.layout = layout === 'bubbles' ? 'bubbles' : 'bar';
-    toolbarCustomConfig.surfaceColor = normalizeToolbarColor(surfaceColor);
-    toolbarCustomConfig.activeColor = normalizeToolbarColor(activeColor);
+    const appearance = {
+      layout: layout === 'bubbles' ? 'bubbles' : 'bar',
+      surfaceColor: normalizeToolbarColor(surfaceColor),
+      activeColor: normalizeToolbarColor(activeColor)
+    };
+    if (Object.entries(appearance).every(([key, value]) => toolbarCustomConfig[key] === value)) return;
+    Object.assign(toolbarCustomConfig, appearance);
     applyToolbarAppearance();
     saveToolbarCustomizationConfig();
   }
@@ -36530,7 +36534,7 @@
 
           <div class="perso-toolbar-colors">
             <label class="perso-toolbar-color"><span>Fond</span><input type="color" id="persoToolbarSurface" value="${tbCfg.surfaceColor || (resolveEffectiveThemeFromMode(curThemeMode) === 'dark' ? '#1e2028' : '#f6f7fa')}" /></label>
-            <label class="perso-toolbar-color"><span>Outil actif</span><input type="color" id="persoToolbarActive" value="${tbCfg.activeColor || curAccent}" /></label>
+            <label class="perso-toolbar-color"><span>Fond de l’outil actif</span><input type="color" id="persoToolbarActive" value="${tbCfg.activeColor || curAccent}" /></label>
             <button type="button" class="cloud-btn-secondary cloud-btn-compact" id="btnPersoResetToolbarColors">Couleurs du thème</button>
           </div>
 
@@ -36702,10 +36706,13 @@
         });
       });
     });
-    const toolbarSurface = container.querySelector('#persoToolbarSurface');
-    toolbarSurface?.addEventListener('change', () => setToolbarAppearance({ surfaceColor: toolbarSurface.value }));
-    const toolbarActive = container.querySelector('#persoToolbarActive');
-    toolbarActive?.addEventListener('change', () => setToolbarAppearance({ activeColor: toolbarActive.value }));
+    for (const [selector, key] of [['#persoToolbarSurface', 'surfaceColor'], ['#persoToolbarActive', 'activeColor']]) {
+      const input = container.querySelector(selector);
+      if (!input) continue;
+      const updateColor = () => setToolbarAppearance({ [key]: input.value });
+      input.addEventListener('input', updateColor);
+      input.addEventListener('change', updateColor);
+    }
     container.querySelector('#btnPersoResetToolbarColors')?.addEventListener('click', () => {
       setToolbarAppearance({ surfaceColor: null, activeColor: null });
       renderGnFilesPage();

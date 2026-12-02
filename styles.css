@@ -1093,36 +1093,6 @@ html, body {
               inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
-.tool-btn.active::after {
-  content: "";
-  position: absolute;
-  bottom: 3px;
-  left: 50%;
-  width: 18px;
-  height: 3px;
-  border-radius: 999px;
-  background: #0072ce;
-  box-shadow: 0 0 6px rgba(69, 191, 219, 0.65);
-  transform: translateX(-50%) scaleX(1);
-  animation: gnActiveIndicatorPop 0.24s cubic-bezier(0.34, 1.56, 0.64, 1);
-  pointer-events: none;
-}
-
-[data-theme="dark"] .tool-btn.active::after {
-  background: #45bfdb;
-}
-
-@keyframes gnActiveIndicatorPop {
-  from {
-    opacity: 0;
-    transform: translateX(-50%) scaleX(0.2);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(-50%) scaleX(1);
-  }
-}
-
 .tool-btn.active:hover:not(:disabled) {
   background: #d2e6fc;
   color: #005aa8;
@@ -16894,11 +16864,6 @@ html[data-toolbar-active]:not([data-toolbar-active="theme"]) .unified-top-bar .t
   background: var(--toolbar-active);
   color: var(--toolbar-active-ink);
   border-color: color-mix(in srgb, currentColor 32%, transparent);
-}
-
-html[data-toolbar-active]:not([data-toolbar-active="theme"]) :is(.unified-top-bar, .perso-toolbar-preview) .tool-btn.active::after {
-  background: currentColor;
-  box-shadow: none;
 }
 
 html[data-toolbar-layout="bubbles"] :is(.gn-header .unified-top-bar, .perso-toolbar-preview) {
