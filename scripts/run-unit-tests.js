@@ -3263,12 +3263,29 @@ async function runTests() {
           { x: metrics.leftMarginWorldX + 470, y: 161, pressure: 0.5 }
         ]
       };
+      const penEvent = (type, relatedTarget = null) => {
+        sandbox.dispatchEvent({ type, pointerType: 'pen', pointerId: 7, relatedTarget });
+      };
       page.strokes.push(word2);
+      penEvent('pointerdown');
+      penEvent('pointerup');
       api.scheduleAutoAdvanceAfterStroke(word2, page);
       const panXBeforeRight = st.panX;
       const panYBeforeRight = st.panY;
-      const stepRight = api.flushAutoAdvanceNow(0);
-      assert.equal(stepRight.action, 'advance-right', 'L’écriture vers le centre/droite doit déclencher advance-right');
+      assert.equal(api.getAutoAdvanceState().hasPendingTimer, false, 'Le lever de pointe ne déclenche pas le délai');
+      penEvent('pointerout', sandbox.document.getElementById('btnReadOnlyToggle'));
+      assert.equal(api.getAutoAdvanceState().hasPendingTimer, false, 'Survoler un autre élément laisse le stylet détecté');
+      await new Promise((resolve) => setTimeout(resolve, 360));
+      assert.equal(st.panX, panXBeforeRight, 'La vue ne bouge pas tant que le stylet est en survol');
+
+      penEvent('pointerout');
+      assert.equal(api.getAutoAdvanceState().hasPendingTimer, true, 'La sortie de portée démarre le délai');
+      penEvent('pointerover');
+      assert.equal(api.getAutoAdvanceState().hasPendingTimer, false, 'Revenir en survol suspend à nouveau l’avance');
+      sandbox.dispatchEvent({ type: 'pointerout', pointerType: 'mouse', relatedTarget: null });
+      assert.equal(api.getAutoAdvanceState().hasPendingTimer, false, 'La souris ne modifie pas la détection du stylet');
+      penEvent('pointerout');
+      await new Promise((resolve) => setTimeout(resolve, 560));
       assert.ok(st.panX < panXBeforeRight - 50, `La vue doit glisser vers la droite (panX ${panXBeforeRight} -> ${st.panX})`);
       assert.equal(st.panY, panYBeforeRight, 'Le glissement horizontal sur la même ligne ne doit pas modifier panY');
 
@@ -3292,7 +3309,7 @@ async function runTests() {
       assert.ok(st.panX > panXAtRightEdge + 200, `Le retour à la ligne doit ramener la vue à la marge gauche (panX ${panXAtRightEdge} -> ${st.panX})`);
       assert.equal(st.panY, panYBeforeWrap - metrics.lineStepWorldY, 'La vue doit descendre exactement d’une ligne Seyès (40 px)');
 
-      return 'Glissement horizontal progressif, retour à la ligne exact (Seyès 40 px + marge gauche) et annulation sur reprise stylet vérifiés.';
+      return 'Survol sans déplacement, reprise du délai à la sortie de portée et retour à la ligne exact (Seyès 40 px + marge gauche) vérifiés.';
     } finally {
       api.setAutoAdvanceSpeed('normal');
       api.setAutoAdvanceWriting(false);

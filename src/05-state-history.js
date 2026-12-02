@@ -2131,6 +2131,8 @@
 
   const autoAdvanceRuntime = {
     timer: null,
+    pending: false,
+    penInRange: false,
     pageId: null,
     anchorScreenX: null,
     lineOriginWorldX: null,
@@ -2185,14 +2187,38 @@
     autoAdvanceRuntime.strokeCountOnLine = 0;
   }
 
-  function cancelAutoAdvanceTimer(resetLine = false) {
+  function clearAutoAdvanceDelay() {
     if (autoAdvanceRuntime.timer) {
       clearTimeout(autoAdvanceRuntime.timer);
       autoAdvanceRuntime.timer = null;
     }
+  }
+
+  function cancelAutoAdvanceTimer(resetLine = false) {
+    autoAdvanceRuntime.pending = false;
+    clearAutoAdvanceDelay();
     if (resetLine) {
       resetAutoAdvanceLineState();
     }
+  }
+
+  function startAutoAdvanceDelay() {
+    clearAutoAdvanceDelay();
+    if (!autoAdvanceRuntime.pending || autoAdvanceRuntime.penInRange) return;
+    autoAdvanceRuntime.timer = setTimeout(() => {
+      autoAdvanceRuntime.timer = null;
+      autoAdvanceRuntime.pending = false;
+      executeAutoAdvanceStep(getActivePage());
+    }, getAutoAdvanceDelayMs());
+  }
+
+  function updateAutoAdvancePenPresence(e) {
+    if (e.pointerType !== 'pen') return;
+    // Un pointerout entre deux éléments correspond encore à un stylet détecté.
+    const inRange = e.type !== 'pointerout' || e.relatedTarget != null;
+    if (autoAdvanceRuntime.penInRange === inRange) return;
+    autoAdvanceRuntime.penInRange = inRange;
+    startAutoAdvanceDelay();
   }
 
   function syncAutoAdvanceSwitchesUi() {
@@ -2319,7 +2345,7 @@
   }
 
   function executeAutoAdvanceStep(page, animateDurationMs) {
-    if (!state.autoAdvanceWriting || state.isDrawing || state.isPanning || state.isPinching || state.readOnlyMode) {
+    if (!state.autoAdvanceWriting || autoAdvanceRuntime.penInRange || state.isDrawing || state.isPanning || state.isPinching || state.readOnlyMode) {
       return { action: 'none' };
     }
     const targetPage = page || getActivePage();
@@ -2462,16 +2488,13 @@
       autoAdvanceRuntime.strokeCountOnLine += 1;
     }
 
-    cancelAutoAdvanceTimer(false);
-    const delayMs = getAutoAdvanceDelayMs();
-    autoAdvanceRuntime.timer = setTimeout(() => {
-      autoAdvanceRuntime.timer = null;
-      executeAutoAdvanceStep(getActivePage());
-    }, delayMs);
+    autoAdvanceRuntime.pending = true;
+    startAutoAdvanceDelay();
     return true;
   }
 
   function flushAutoAdvanceNow(animateDurationMs = 0) {
+    if (autoAdvanceRuntime.penInRange) return { action: 'none' };
     cancelAutoAdvanceTimer(false);
     return executeAutoAdvanceStep(getActivePage(), animateDurationMs);
   }

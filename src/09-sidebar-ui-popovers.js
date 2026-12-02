@@ -4709,6 +4709,9 @@
     bindGoodNotesTextSubBarEvents();
     bindGoodNotesLassoSubBarEvents();
     bindSplitViewEvents();
+    for (const type of ['pointerover', 'pointermove', 'pointerdown', 'pointerout']) {
+      window.addEventListener(type, updateAutoAdvancePenPresence, { capture: true, passive: true });
+    }
     dom.inkCanvas.addEventListener('pointerdown', handlePointerDown, { passive: false });
     dom.inkCanvas.addEventListener('pointermove', handlePointerMove, { passive: false });
     dom.inkCanvas.addEventListener('pointerup', handlePointerUpOrCancel);
@@ -5920,6 +5923,8 @@
       if (e.code === 'Space') { state.isSpacePressed = false; if (state.tool !== 'pan') dom.canvasViewport.classList.remove('pan-cursor'); }
     });
     window.addEventListener('blur', () => {
+      autoAdvanceRuntime.penInRange = false;
+      cancelAutoAdvanceTimer(true);
       // La touche Espace relâchée hors de la fenêtre ne doit pas laisser le mode Main (pan) bloqué
       if (state.isSpacePressed) {
         state.isSpacePressed = false;
