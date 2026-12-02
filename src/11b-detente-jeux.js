@@ -358,14 +358,14 @@
         if (crossed && t < 1) djPlayTick(w, 55, 520 + (segCount % 3) * 40, 0.035, 0.05);
         wfSetPointer(Math.max(-WF_MAX_DEFLECT, Math.min(3, w.def)));
       }
-      if (t < 1) { requestAnimationFrame(frame); return; }
+      if (t < 1) { scheduleDetenteGameStep(frame); return; }
       w.angle = a1 % 360;
       w.def = 0;
       w.vel = 0;
       wfSetPointer(0);
       wfFinish(idx, bet);
     };
-    requestAnimationFrame(frame);
+    scheduleDetenteGameStep(frame);
     return true;
   }
 
@@ -513,7 +513,7 @@
     p.balls.push({ bet, k, mult, pts, durs, el, t0: performance.now(), seg: 0, reduced, rows: p.rows });
     setDetenteMessage('plResult', p.balls.length > 1 ? `${p.balls.length} billes en jeu…` : 'La bille descend…', '');
     plRender();
-    if (!p.raf) p.raf = requestAnimationFrame(plFrame);
+    if (!p.raf) p.raf = scheduleDetenteGameStep(plFrame);
     return true;
   }
 
@@ -553,7 +553,7 @@
       b.el.setAttribute('cx', (a.x + (c.x - a.x) * u).toFixed(2));
       b.el.setAttribute('cy', y.toFixed(2));
     });
-    if (p.balls.length) p.raf = requestAnimationFrame(plFrame);
+    if (p.balls.length) p.raf = scheduleDetenteGameStep(plFrame);
   }
 
   function plLand(b) {
@@ -749,7 +749,7 @@
     if (canvas && !isDetenteReducedMotion() && state.detentePageOpen) {
       sc.fading = true;
       canvas.classList.add('fading');
-      setTimeout(() => { canvas.classList.remove('fading'); finish(); }, 320);
+      scheduleDetenteGameStep(() => { canvas.classList.remove('fading'); finish(); }, 320);
     } else {
       finish();
     }
@@ -922,9 +922,9 @@
       if (now - lastShuffle > 80) lastShuffle = now;
       dcRenderDice();
       if (done.every(Boolean)) { dcFinish(final, bet); return; }
-      requestAnimationFrame(frame);
+      scheduleDetenteGameStep(frame);
     };
-    requestAnimationFrame(frame);
+    scheduleDetenteGameStep(frame);
     return true;
   }
 

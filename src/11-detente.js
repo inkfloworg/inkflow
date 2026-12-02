@@ -3,6 +3,9 @@
   // Les jetons servent à créer (cahier, page, import PDF) et à débloquer des personnalisations.
   // Ouvrir, lire, modifier, exporter et supprimer restent toujours gratuits.
   const DETENTE_STORAGE_KEY = 'inkflow.detente.v1';
+  const DETENTE_ENABLED_KEY = 'inkflow.detente.enabled';
+  let detenteEnabled = true;
+  try { detenteEnabled = localStorage.getItem(DETENTE_ENABLED_KEY) !== 'false'; } catch (_) {}
   const DETENTE_CODES_USED_KEY = 'inkflow.detente.codesUsed.v1';
   const DETENTE_START_BALANCE = 1000;
   const DETENTE_BETS = [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000];
@@ -309,6 +312,28 @@
     } catch (_) { /* quota ou mode privé : sans conséquence */ }
   }
 
+  function syncDetenteAvailabilityUi() {
+    const setting = document.getElementById('chkSettingsDetente');
+    if (setting) setting.checked = detenteEnabled;
+    document.getElementById('btnOpenDetente')?.classList.toggle('hidden', !detenteEnabled);
+    document.getElementById('newNotebookCostHint')?.classList.toggle('hidden', !detenteEnabled);
+  }
+
+  function setDetenteEnabled(enabled) {
+    if (enabled === detenteEnabled) return;
+    if (!enabled) {
+      if (state.detentePageOpen) closeDetentePage({ immediate: true });
+      closeDetenteFundsModal();
+      finishDetenteGameSteps();
+      clearTimeout(detenteBons.pollTimer);
+      detenteBons.pollTimer = null;
+    }
+    detenteEnabled = enabled;
+    try { localStorage.setItem(DETENTE_ENABLED_KEY, String(enabled)); } catch (_) {}
+    syncDetenteAvailabilityUi();
+    if (enabled) startDetenteBonsPolling();
+  }
+
   function formatJetons(n) {
     return String(Math.max(0, Math.floor(Number(n) || 0))).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
   }
@@ -400,6 +425,7 @@
   // Une unité du stock (Fournitures de la boutique) sert en priorité, sinon les jetons.
   // Le paiement est réservé avant l'action puis rendu si elle échoue ou ne crée rien.
   async function runDetentePaidCreation(cost, label, action, stockKind = null) {
+    if (!detenteEnabled) return action();
     loadDetenteState();
     const fromStock = Boolean(stockKind && detenteState.stock[stockKind] > 0);
     if (!fromStock && detenteState.balance < cost) {
@@ -519,6 +545,7 @@
 
   // Retourne { ok, message, kind, amount }
   async function redeemDetenteCode(raw) {
+    if (!detenteEnabled) return { ok: false, message: 'Détente est désactivée.' };
     loadDetenteState();
     const code = normalizeDetenteCode(raw);
     if (code.length !== 12) return { ok: false, message: 'Un code compte 12 caractères (lettres et chiffres).' };
@@ -527,7 +554,9 @@
     for (const entry of DETENTE_CODE_BOOK) {
       const [kind, amount, salt, hash] = entry;
       // eslint-disable-next-line no-await-in-loop
-      if ((await sha256Hex(`${salt}:${code}`)) === hash) { match = { kind, amount, hash }; break; }
+      const digest = await sha256Hex(`${salt}:${code}`);
+      if (!detenteEnabled) return { ok: false, message: 'Détente est désactivée.' };
+      if (digest === hash) { match = { kind, amount, hash }; break; }
     }
     if (!match) return { ok: false, message: 'Code inconnu.' };
     const used = loadDetenteUsedCodes();
@@ -590,7 +619,7 @@
   const DETENTE_BONS_MAX_AMOUNT = 10000000;
   const DETENTE_BONS_MAX_MESSAGE = 140;
   const DETENTE_BON_TYPES = ['cadeau', 'pret', 'retrait', 'annulation'];
-  const detenteBons = { list: [], fetching: null, lastFetch: 0, lastOk: 0, started: false, claiming: new Set(), notified: new Set() };
+  const detenteBons = { list: [], fetching: null, lastFetch: 0, lastOk: 0, started: false, pollTimer: null, claiming: new Set(), notified: new Set() };
   let detenteBonsKeyPromise = null;
   let detenteAccount = null;
 
@@ -778,6 +807,7 @@
   async function fetchDetenteBonsDocument() {
     if (typeof fetch !== 'function') return null;
     for (const src of DETENTE_BONS_SOURCES) {
+      if (!detenteEnabled) return null;
       try {
         // eslint-disable-next-line no-await-in-loop
         const res = await fetch(src.api ? src.url : `${src.url}?t=${Date.now()}`, {
@@ -795,13 +825,16 @@
 
   // options.document : document déjà lu (tests) ; options.publicKey / options.now / options.account : injectés par les tests
   function refreshDetenteBons(options = {}) {
+    if (!detenteEnabled) return Promise.resolve([]);
     if (detenteBons.fetching) return detenteBons.fetching;
     detenteBons.lastFetch = Date.now();
     detenteBons.fetching = (async () => {
       try {
         const doc = options.document !== undefined ? options.document : await fetchDetenteBonsDocument();
         if (doc) {
-          detenteBons.list = await verifyDetenteBons(doc, options);
+          const verified = await verifyDetenteBons(doc, options);
+          if (!detenteEnabled) return [];
+          detenteBons.list = verified;
           detenteBons.lastOk = Date.now();
           applyDetenteAutoBons();
           renderDetenteBons();
@@ -814,20 +847,22 @@
   }
 
   function startDetenteBonsPolling() {
-    if (detenteBons.started) return;
+    if (!detenteEnabled || detenteBons.pollTimer !== null) return;
     if (typeof fetch !== 'function' || typeof crypto === 'undefined' || !crypto.subtle) return;
     if (!DETENTE_BONS_PUBLIC_KEY.x) return;
-    detenteBons.started = true;
     getDetenteAccount();
     const tick = () => {
-      setTimeout(tick, DETENTE_BONS_POLL_MS);
+      detenteBons.pollTimer = setTimeout(tick, DETENTE_BONS_POLL_MS);
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       refreshDetenteBons();
     };
-    setTimeout(tick, 4000);
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && Date.now() - detenteBons.lastFetch > DETENTE_BONS_POLL_MS) refreshDetenteBons();
-    });
+    detenteBons.pollTimer = setTimeout(tick, 4000);
+    if (!detenteBons.started) {
+      detenteBons.started = true;
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && Date.now() - detenteBons.lastFetch > DETENTE_BONS_POLL_MS) refreshDetenteBons();
+      });
+    }
   }
 
   function describeDetenteBon(bon) {
@@ -903,7 +938,7 @@
 
   // Crédite le bon une seule fois : l'identifiant est mémorisé avant le crédit
   function claimDetenteBon(id) {
-    if (detenteBons.claiming.has(id)) return false;
+    if (!detenteEnabled || detenteBons.claiming.has(id)) return false;
     const bon = getDetentePendingBons().find((b) => b.id === id);
     if (!bon || (bon.type !== 'cadeau' && bon.type !== 'pret')) return false;
     loadDetenteState();
@@ -1115,7 +1150,7 @@
   }
 
   function repayDetenteDebt(all) {
-    if (detenteState.debt <= 0) return;
+    if (!detenteEnabled || detenteState.debt <= 0) return;
     let amount = detenteState.debt;
     if (!all) {
       const input = document.getElementById('detenteRepayAmount');
@@ -1140,6 +1175,7 @@
   }
 
   function buyDetenteItem(id) {
+    if (!detenteEnabled) return false;
     loadDetenteState();
     const item = DETENTE_SHOP.find((it) => it.id === id);
     if (!item || (item.kind !== 'pack' && isDetenteUnlocked(id))) return false;
@@ -1745,6 +1781,26 @@
     return typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
 
+  const detenteGameSteps = new Set();
+
+  function scheduleDetenteGameStep(callback, delay) {
+    const step = (now = performance.now()) => {
+      if (detenteGameSteps.delete(step)) callback(now);
+    };
+    detenteGameSteps.add(step);
+    return delay === undefined ? requestAnimationFrame(step) : setTimeout(step, delay);
+  }
+
+  function finishDetenteGameSteps() {
+    // Terminer les animations déjà lancées avant de mettre le solde en pause.
+    // Les parties qui attendent une action du joueur restent en attente.
+    for (const step of detenteGameSteps) step();
+    for (const [timer, step] of bj.timers) {
+      clearTimeout(timer);
+      step();
+    }
+  }
+
   function spinDetente() {
     if (detenteState.spinning || !state.detentePageOpen) return false;
     const bet = getDetenteBet();
@@ -1796,12 +1852,12 @@
         }
       });
       if (!allDone) {
-        requestAnimationFrame(frame);
+        scheduleDetenteGameStep(frame);
         return;
       }
       finishDetenteSpin(bet);
     };
-    requestAnimationFrame(frame);
+    scheduleDetenteGameStep(frame);
     return true;
   }
 
@@ -1935,7 +1991,7 @@
     dealer: [],
     holeHidden: true,
     busy: false,
-    timers: [],
+    timers: new Map(),
     message: ''
   };
 
@@ -1991,17 +2047,18 @@
   }
 
   function bjClearTimers() {
-    bj.timers.forEach((t) => clearTimeout(t));
-    bj.timers = [];
+    for (const timer of bj.timers.keys()) clearTimeout(timer);
+    bj.timers.clear();
   }
 
   function bjLater(fn, ms) {
     const delay = isDetenteReducedMotion() ? Math.min(ms, 60) : ms;
-    const t = setTimeout(() => {
-      bj.timers = bj.timers.filter((x) => x !== t);
+    const step = () => {
+      bj.timers.delete(t);
       fn();
-    }, delay);
-    bj.timers.push(t);
+    };
+    const t = setTimeout(step, delay);
+    bj.timers.set(t, step);
   }
 
   function bjTotalLabel(cards) {
@@ -2077,7 +2134,7 @@
   }
 
   function dealBlackjack() {
-    if (bj.busy || !(bj.phase === 'bet' || bj.phase === 'done')) return;
+    if (!detenteEnabled || bj.busy || !(bj.phase === 'bet' || bj.phase === 'done')) return;
     const bet = bjBet();
     if (detenteState.balance < bet) { setBjMessage(DETENTE_BROKE_HINT, 'muted'); return; }
     if (bj.shoe.length < BJ_RESHUFFLE_AT) buildBlackjackShoe();
@@ -2604,7 +2661,7 @@
   }
 
   function spinRoulette() {
-    if (rl.spinning) return;
+    if (!detenteEnabled || rl.spinning) return;
     const stake = rlTotalStake();
     if (stake <= 0) { setDetenteMessage('rlResult', 'Pose au moins une mise sur le tapis.', 'muted'); return; }
     if (stake > detenteState.balance) { setDetenteMessage('rlResult', DETENTE_BROKE_HINT, 'muted'); return; }
@@ -2638,13 +2695,13 @@
       const bounce = t > 0.72 && t < 0.95 ? Math.sin((t - 0.72) / 0.23 * Math.PI * 3) * 3 * (1 - drop) : 0;
       const br = 96 - drop * 16 + bounce;
       setRouletteWheel(wa, ba, br);
-      if (t < 1) { requestAnimationFrame(frame); return; }
+      if (t < 1) { scheduleDetenteGameStep(frame); return; }
       rl.wheelAngle = w1 % 360;
       rl.ballAngle = 0;
       rl.ballRadius = 80;
       finishRouletteSpin(RL_WHEEL[winIdx]);
     };
-    requestAnimationFrame(frame);
+    scheduleDetenteGameStep(frame);
   }
 
   function finishRouletteSpin(number) {
@@ -2776,6 +2833,7 @@
   function initDetentePage() {
     if (detenteState.eventsBound) return;
     const pageEl = document.getElementById('detentePage');
+    syncDetenteAvailabilityUi();
     loadDetenteState();
     applyDetenteUnlocks();
     initDetenteMotion();
@@ -2932,6 +2990,7 @@
   let detentePageCloseTimer = null;
 
   function openDetentePage() {
+    if (!detenteEnabled) return false;
     const pageEl = document.getElementById('detentePage');
     if (!pageEl) return false;
     initDetentePage();
@@ -2953,14 +3012,15 @@
     return true;
   }
 
-  function closeDetentePage() {
+  function closeDetentePage({ immediate = false } = {}) {
     const pageEl = document.getElementById('detentePage');
     state.detentePageOpen = false;
     detenteState.leverDrag = null;
     if (pageEl) {
       clearTimeout(detentePageCloseTimer);
-      if (isDetenteReducedMotion() || pageEl.classList.contains('hidden')) {
+      if (immediate || isDetenteReducedMotion() || pageEl.classList.contains('hidden')) {
         pageEl.classList.add('hidden');
+        pageEl.classList.remove('closing');
       } else {
         pageEl.classList.add('closing');
         detentePageCloseTimer = setTimeout(() => {
@@ -3028,6 +3088,7 @@
 
   function syncAppSettingsModalUi() {
     if (typeof document === 'undefined') return;
+    syncDetenteAvailabilityUi();
     const curTheme = document.documentElement && document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
     if (typeof document.querySelectorAll === 'function') {
       document.querySelectorAll('#settingsThemePills [data-settings-theme]').forEach((btn) => {
@@ -3098,6 +3159,7 @@
     // Modale Paramètres généraux (#modalAppSettings)
     const settingsModal = document.getElementById('modalAppSettings');
     document.getElementById('btnCloseAppSettings')?.addEventListener('click', closeAppSettingsModal);
+    document.getElementById('chkSettingsDetente')?.addEventListener('change', (e) => setDetenteEnabled(e.target.checked));
     if (settingsModal) {
       settingsModal.addEventListener('click', (ev) => {
         if (ev.target === settingsModal) closeAppSettingsModal();

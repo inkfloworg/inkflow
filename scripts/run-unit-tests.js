@@ -189,7 +189,7 @@ function resolveAppTargetPath(rootDir) {
   return path.resolve(rootDir, rel);
 }
 
-function createAppSandbox() {
+function createAppSandbox(localStorage = { getItem: () => null, setItem: () => {} }) {
   const rootDir = path.resolve(__dirname, '..');
   const appTargetPath = resolveAppTargetPath(rootDir);
   const html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
@@ -368,10 +368,7 @@ function createAppSandbox() {
       userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0',
       clipboard: { writeText: async () => {} }
     },
-    localStorage: {
-      getItem: () => null,
-      setItem: () => {}
-    },
+    localStorage,
     location: {
       href: 'http://tauri.localhost/index.html',
       origin: 'http://tauri.localhost',
@@ -1871,12 +1868,51 @@ async function runTests() {
       assert.ok(api.getDetenteWallet().ledger.some((e) => e.label === 'Boutique : Bloc de 12 pages' && e.delta === -10), 'L’achat apparaît dans le relevé');
       assert.ok(api.DETENTE_SHOP.filter((it) => it.kind === 'pack').every((it) => it.price < it.qty * ({ page: 1, notebook: 10, pdf: 10 })[it.stock]),
         'Chaque lot coûte moins cher qu’à l’unité');
+
+      const setting = sandbox.document.getElementById('chkSettingsDetente');
+      const setEnabled = (enabled) => {
+        setting.checked = enabled;
+        setting.dispatchEvent({ type: 'change', target: setting });
+      };
+      const deferredWithdrawal = sign2({ type: 'retrait', montant: 7, id: '20261124-pause001', pour: myHash });
+      const refreshInProgress = api.refreshDetenteBons(opts({ version: 2, bons: [deferredWithdrawal] }, fresh));
+      assert.equal(api.openDetentePage(), true);
+      sandbox.document.getElementById('btnDcRoll').dispatchEvent({ type: 'click' });
+      assert.ok(api.getDetenteWallet().balance < w.balance, 'Une mise est engagée avant la désactivation');
+      setEnabled(false);
+      const frozenWallet = api.getDetenteWallet();
+      assert.equal(api.getState().detentePageOpen, false, 'Désactiver ferme Détente');
+      assert.equal(api.openDetentePage(), false, 'Désactiver bloque aussi l’ouverture par raccourci');
+      assert.ok(sandbox.document.getElementById('btnOpenDetente').classList.contains('hidden'));
+      assert.ok(sandbox.document.getElementById('newNotebookCostHint').classList.contains('hidden'));
+      assert.equal(store.get('inkflow.detente.enabled'), 'false');
+      assert.equal(api.buyDetenteItem('pack-pages'), false);
+      assert.equal(api.claimDetenteBon('20261124-shop0001'), false);
+      await refreshInProgress;
+      assert.equal((await api.refreshDetenteBons(opts({ version: 2, bons: [deferredWithdrawal] }, fresh))).length, 0);
+      const created = { id: 'free-page' };
+      assert.equal(await api.runDetentePaidCreation(1, 'Ajouter une page', async () => created, 'page'), created);
+      assert.equal(await api.runDetentePaidCreation(frozenWallet.balance + 1, 'Importer un PDF', async () => true, 'pdf'), true);
+      assert.deepEqual(api.getDetenteWallet(), frozenWallet, 'En pause, le solde, le stock et le relevé restent identiques');
+
+      const restarted = createAppSandbox({ ...sandbox.localStorage });
+      assert.equal(restarted.document.getElementById('chkSettingsDetente').checked, false);
+      assert.equal(restarted.__plumeStudioApi.openDetentePage(), false);
+      assert.equal(restarted.__plumeStudioApi.getDetenteWallet().balance, frozenWallet.balance);
+
+      setEnabled(true);
+      assert.equal(store.get('inkflow.detente.enabled'), 'true');
+      assert.equal(sandbox.document.getElementById('btnOpenDetente').classList.contains('hidden'), false);
+      assert.equal(sandbox.document.getElementById('newNotebookCostHint').classList.contains('hidden'), false);
+      assert.deepEqual(api.getDetenteWallet(), frozenWallet, 'Réactiver restaure le même portefeuille');
+      await api.refreshDetenteBons(opts({ version: 2, bons: [deferredWithdrawal] }, fresh));
+      assert.equal(api.getDetenteWallet().balance, frozenWallet.balance - 7, 'La banque reprend à la réactivation');
     } finally {
       sandbox.crypto = savedCrypto;
       sandbox.localStorage.getItem = savedStorage.getItem;
       sandbox.localStorage.setItem = savedStorage.setItem;
     }
-    return 'Bons v1 gardés sur un appareil ancien ; installation neuve : anciens bons, autre compte et destinataire falsifié refusés ; annulation avant/après récupération ; retrait unique, manque en dette ; fournitures en stock consommées avant le solde.';
+    return 'Signatures et ciblage vérifiés. Stocks prioritaires en mode actif. Pause du menu, des coûts et des bons, conservation du solde au redémarrage et reprise vérifiées.';
   });
 
   // ------------------------------------------------------------------------

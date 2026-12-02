@@ -13855,6 +13855,11 @@ html, body {
   color: var(--text-muted);
 }
 
+#btnOpenDetente.hidden,
+.detente-cost-hint.hidden {
+  display: none;
+}
+
 .detente-cost-hint.short {
   color: var(--accent-warm);
 }

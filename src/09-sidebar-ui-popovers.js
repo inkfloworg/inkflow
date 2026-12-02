@@ -5898,7 +5898,7 @@
       if (state.readOnlyMode) {
         if (e.ctrlKey || e.metaKey || e.altKey) return;
         const kRo = e.key.toLowerCase();
-        if (kRo === 'j' && e.shiftKey) { e.preventDefault(); openDetentePage(); }
+        if (kRo === 'j' && e.shiftKey && detenteEnabled) { e.preventDefault(); openDetentePage(); }
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) performRedo(); else performUndo(); return; }
@@ -5909,7 +5909,7 @@
       if ((e.key === 'Delete' || e.key === 'Backspace') && hasAnyLassoSelection()) { e.preventDefault(); deleteLassoSelection(); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const k = e.key.toLowerCase();
-      if (k === 'j' && e.shiftKey) { e.preventDefault(); openDetentePage(); return; }
+      if (k === 'j' && e.shiftKey && detenteEnabled) { e.preventDefault(); openDetentePage(); return; }
       if (k === 'p') setActiveTool('pen');
       else if (k === 'h') setActiveTool('highlighter');
       else if (k === 'e') setActiveTool('eraser');
