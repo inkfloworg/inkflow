@@ -2030,6 +2030,17 @@
     document.querySelectorAll('#gnFilesSidebarNav [data-files-tab]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.filesTab === tab);
     });
+    const navTabById = [
+      ['gnFilesTabDocuments', 'all'],
+      ['gnFilesTabRecents', 'recents'],
+      ['gnFilesTabFavorites', 'favorites'],
+      ['gnFilesTabPersonalization', 'personalization'],
+      ['gnFilesTabTrash', 'trash']
+    ];
+    for (let i = 0; i < navTabById.length; i++) {
+      const el = document.getElementById(navTabById[i][0]);
+      if (el && el.classList) el.classList.toggle('active', navTabById[i][1] === tab);
+    }
     const activeDocsCount = (state.notebooks || []).filter((n) => !n.trashedAt).length;
     const favCount = (state.notebooks || []).filter((n) => !n.trashedAt && n.starred).length +
       (state.folders || []).filter((f) => !f.trashedAt && f.starred).length;
@@ -2086,29 +2097,39 @@
           });
         });
       } else {
-        const titles = { recents: 'Récents', favorites: 'Favoris', trash: 'Corbeille' };
+        const titles = { recents: 'Récents', favorites: 'Favoris', trash: 'Corbeille', personalization: 'Personnalisation' };
         crumbsEl.innerHTML = `<span class="gn-files-crumb current">${titles[tab] || 'Documents'}</span>`;
       }
     }
 
+    const isPersonalization = tab === 'personalization';
+
     // 3. Header controls sync
     const searchInput = document.getElementById('gnFilesSearchInput');
+    const searchWrap = searchInput ? searchInput.closest('.gn-files-search-wrap') : null;
     const searchClear = document.getElementById('btnGnFilesSearchClear');
+    if (searchWrap) searchWrap.classList.toggle('hidden', isPersonalization);
     if (searchInput && searchInput.value !== (state.sidebarSearch || '')) {
       searchInput.value = state.sidebarSearch || '';
     }
-    if (searchClear) searchClear.classList.toggle('hidden', !search);
+    if (searchClear) searchClear.classList.toggle('hidden', isPersonalization || !search);
 
     const sortSel = document.getElementById('gnFilesSortSelect');
-    if (sortSel) sortSel.value = state.notebookSortBy || 'date_desc';
+    if (sortSel) {
+      sortSel.classList.toggle('hidden', isPersonalization);
+      sortSel.value = state.notebookSortBy || 'date_desc';
+    }
 
     const gridBtn = document.getElementById('btnGnFilesViewGrid');
     const listBtn = document.getElementById('btnGnFilesViewList');
+    const viewToggleWrap = gridBtn ? gridBtn.closest('.gn-files-view-toggle') : null;
+    if (viewToggleWrap) viewToggleWrap.classList.toggle('hidden', isPersonalization);
     if (gridBtn) gridBtn.classList.toggle('active', isGrid);
     if (listBtn) listBtn.classList.toggle('active', !isGrid);
 
     const selModeBtn = document.getElementById('btnGnFilesSelectMode');
     if (selModeBtn) {
+      selModeBtn.classList.toggle('hidden', isPersonalization);
       selModeBtn.classList.toggle('active', Boolean(state.filesPageSelectMode));
       if (typeof selModeBtn.setAttribute === 'function') {
         selModeBtn.setAttribute('aria-pressed', state.filesPageSelectMode ? 'true' : 'false');
@@ -2116,12 +2137,12 @@
     }
 
     const topNewBtn = document.getElementById('btnGnFilesTopNew');
-    if (topNewBtn) topNewBtn.classList.toggle('hidden', isTrash);
+    if (topNewBtn) topNewBtn.classList.toggle('hidden', isTrash || isPersonalization);
 
     // 4. Contextual subbars
     const favBar = document.getElementById('gnFilesFavFilterBar');
     if (favBar) {
-      favBar.classList.toggle('hidden', !isFavorites);
+      favBar.classList.toggle('hidden', !isFavorites || isPersonalization);
       favBar.querySelectorAll('[data-fav-filter]').forEach((p) => {
         p.classList.toggle('active', p.dataset.favFilter === (state.filesPageFavFilter || 'any'));
       });
@@ -2129,7 +2150,7 @@
 
     const selBar = document.getElementById('gnFilesSelectionBar');
     if (selBar) {
-      selBar.classList.toggle('hidden', !state.filesPageSelectMode);
+      selBar.classList.toggle('hidden', isPersonalization || !state.filesPageSelectMode);
       const count = state.filesPageSelectedIds.size;
       const selCountEl = document.getElementById('gnFilesSelCount');
       if (selCountEl) selCountEl.textContent = `${count} sélectionné${count > 1 ? 's' : ''}`;
@@ -2145,11 +2166,18 @@
 
     const trashBar = document.getElementById('gnFilesTrashBar');
     if (trashBar) {
-      trashBar.classList.toggle('hidden', !isTrash || trashCount === 0);
+      trashBar.classList.toggle('hidden', isPersonalization || !isTrash || trashCount === 0);
       const sumEl = document.getElementById('gnFilesTrashSummary');
       if (sumEl) {
         sumEl.textContent = `${trashCount} élément${trashCount > 1 ? 's' : ''} dans la corbeille — cliquez sur un élément pour le restaurer.`;
       }
+    }
+
+    if (isPersonalization && typeof renderPersonalizationStudio === 'function') {
+      contentEl.className = 'gn-files-content mode-personalization';
+      contentEl.innerHTML = '';
+      renderPersonalizationStudio(contentEl);
+      return;
     }
 
     // 5. Render Grid or List content

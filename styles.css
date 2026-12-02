@@ -16314,3 +16314,569 @@ html.is-canvas-interacting .detente-page {
 [data-theme="dark"] .tb-cust-settings-btn:hover {
   background: rgba(56, 152, 255, 0.22);
 }
+
+/* ============================================================================
+   ATELIER DE PERSONNALISATION INKFLOW (BIBLIOTHÈQUE > PERSONNALISATION)
+   ============================================================================ */
+[data-custom-accent="true"] .gn-files-nav-item.active {
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+}
+
+[data-custom-accent="true"] .gn-files-nav-item.active .gn-files-nav-badge {
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+}
+
+[data-custom-accent="true"] .gn-files-new-pill,
+[data-custom-accent="true"] .cloud-btn-primary,
+[data-custom-accent="true"] .btn-primary {
+  background: var(--accent-primary);
+}
+
+[data-custom-accent="true"] .gn-files-new-pill:hover,
+[data-custom-accent="true"] .cloud-btn-primary:hover:not(:disabled),
+[data-custom-accent="true"] .btn-primary:hover:not(:disabled) {
+  background: var(--accent-primary-dark);
+}
+
+[data-custom-accent="true"] .gn-files-return-card {
+  background: var(--accent-primary-soft);
+  border-color: var(--accent-primary-border, var(--accent-primary-soft));
+  color: var(--accent-primary);
+}
+
+[data-custom-accent="true"] .gn-files-return-card .gn-files-return-name {
+  color: var(--accent-primary);
+}
+
+[data-custom-accent="true"] .gn-ios-switch input:checked + .gn-ios-slider {
+  background: var(--accent-primary);
+}
+
+[data-custom-accent="true"] .unified-top-bar {
+  border-top-color: var(--accent-primary);
+}
+
+[data-custom-accent="true"].toolbar-pos-bottom .unified-top-bar {
+  border-top-color: rgba(30, 27, 27, 0.11);
+  border-bottom-color: var(--accent-primary);
+}
+
+.gn-files-content.mode-personalization {
+  display: block;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 6px 6px 40px;
+}
+
+.perso-studio-intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.perso-studio-intro-text h2 {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+  margin: 0 0 3px;
+}
+
+.perso-studio-intro-text p {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+.perso-studio-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .perso-studio-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.perso-card {
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 18px;
+  padding: 20px;
+  box-shadow: 0 4px 18px rgba(15, 23, 42, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+[data-theme="dark"] .perso-card {
+  background: #1d212b;
+  border-color: rgba(255, 255, 255, 0.09);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+
+.perso-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.perso-card-head-left {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.perso-card-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.perso-card-title {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.perso-card-sub {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin: 2px 0 0;
+}
+
+.perso-field-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+  display: block;
+}
+
+/* Cartes visuelles de thème (Clair / Sombre / Système) */
+.perso-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.perso-theme-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 8px;
+  border-radius: 13px;
+  border: 1.5px solid rgba(15, 23, 42, 0.1);
+  background: rgba(15, 23, 42, 0.02);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+}
+
+[data-theme="dark"] .perso-theme-card {
+  border-color: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.perso-theme-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--accent-primary);
+}
+
+.perso-theme-card.active {
+  border-color: var(--accent-primary);
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+}
+
+.perso-theme-mock {
+  width: 100%;
+  height: 46px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  position: relative;
+}
+
+.perso-theme-mock.mock-light {
+  background: #f8fafc;
+}
+.perso-theme-mock.mock-light::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 28%;
+  background: #e2e8f0;
+}
+.perso-theme-mock.mock-light::after {
+  content: '';
+  position: absolute;
+  top: 9px;
+  left: 36%;
+  right: 12%;
+  bottom: 8px;
+  border-radius: 4px;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+.perso-theme-mock.mock-dark {
+  background: #0f172a;
+  border-color: rgba(255, 255, 255, 0.15);
+}
+.perso-theme-mock.mock-dark::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 28%;
+  background: #1e293b;
+}
+.perso-theme-mock.mock-dark::after {
+  content: '';
+  position: absolute;
+  top: 9px;
+  left: 36%;
+  right: 12%;
+  bottom: 8px;
+  border-radius: 4px;
+  background: #1e293b;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.perso-theme-mock.mock-system {
+  background: linear-gradient(115deg, #f8fafc 0% 50%, #0f172a 50.5% 100%);
+}
+
+/* Pastilles de couleur d'accentuation */
+.perso-accent-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.perso-accent-swatch {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.18);
+  cursor: pointer;
+  position: relative;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+[data-theme="dark"] .perso-accent-swatch {
+  border-color: #1d212b;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22);
+}
+
+.perso-accent-swatch:hover {
+  transform: scale(1.08);
+}
+
+.perso-accent-swatch.active {
+  box-shadow: 0 0 0 2.5px var(--accent-primary);
+  transform: scale(1.1);
+}
+
+.perso-accent-custom-label {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: conic-gradient(#ef4444, #f59e0b, #10b981, #06b6d4, #3b82f6, #8b5cf6, #ec4899, #ef4444);
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.18);
+  cursor: pointer;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+[data-theme="dark"] .perso-accent-custom-label {
+  border-color: #1d212b;
+}
+
+.perso-accent-custom-label input[type="color"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+
+.perso-accent-hex-badge {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.05);
+  color: var(--text-secondary);
+}
+
+[data-theme="dark"] .perso-accent-hex-badge {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* Lignes d'options génériques */
+.perso-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.perso-row-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* Liste d'outils de la barre dans l'atelier */
+.perso-tb-tabs {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.06);
+  gap: 3px;
+  align-self: flex-start;
+}
+
+[data-theme="dark"] .perso-tb-tabs {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.perso-tb-tab-btn {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.perso-tb-tab-btn.active {
+  background: #ffffff;
+  color: var(--accent-primary);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
+}
+
+[data-theme="dark"] .perso-tb-tab-btn.active {
+  background: #2b303d;
+  color: #f8fafc;
+}
+
+.perso-tb-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 256px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+/* Modèle de cahier par défaut */
+.perso-tpl-showcase {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.035);
+  border: 1px solid rgba(15, 23, 42, 0.07);
+}
+
+[data-theme="dark"] .perso-tpl-showcase {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+.perso-tpl-canvas-wrap {
+  width: 78px;
+  height: 104px;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
+  background: #ffffff;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.perso-tpl-canvas-wrap.landscape {
+  width: 104px;
+  height: 78px;
+}
+
+.perso-tpl-canvas-wrap canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.perso-tpl-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.perso-tpl-name {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.perso-tpl-meta {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.perso-select-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.perso-select-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.perso-select-field label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.perso-select {
+  height: 35px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(15, 23, 42, 0.13);
+  background: var(--surface-panel-solid, #ffffff);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-family: inherit;
+}
+
+[data-theme="dark"] .perso-select {
+  background: #262b36;
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+/* Roue radiale dans l'atelier */
+.perso-radial-box {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.perso-radial-svg-wrap {
+  width: 128px;
+  height: 128px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.perso-radial-svg-wrap svg {
+  width: 128px;
+  height: 128px;
+  overflow: visible;
+}
+
+.perso-radial-right {
+  flex: 1;
+  min-width: 180px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.perso-radial-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.perso-radial-dot {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.2);
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+[data-theme="dark"] .perso-radial-dot {
+  border-color: #1d212b;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25);
+}
+
+.perso-radial-dot:hover {
+  transform: scale(1.12);
+}
+
+.perso-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.perso-footer-bar {
+  margin-top: 18px;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.035);
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+[data-theme="dark"] .perso-footer-bar {
+  background: rgba(255, 255, 255, 0.035);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+.perso-footer-bar span {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}

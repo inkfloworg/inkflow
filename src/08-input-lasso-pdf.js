@@ -152,6 +152,9 @@
     const modal = document.getElementById('modalRadialWheelColors');
     if (gnColorPopoverState.open && String(gnColorPopoverState.mode).startsWith('radial-')) closeGnColorPopover();
     if (modal) modal.classList.add('hidden');
+    if (state.filesPageOpen && state.filesPageTab === 'personalization' && typeof renderGnFilesPage === 'function') {
+      renderGnFilesPage();
+    }
   }
 
   function openRadialSlotPicker(idx, adding = false) {
@@ -187,6 +190,9 @@
     }
     saveRadialWheelColors();
     renderRadialWheelEditor();
+    if (state.filesPageOpen && state.filesPageTab === 'personalization' && typeof renderGnFilesPage === 'function') {
+      renderGnFilesPage();
+    }
     if (closeAfter) closeGnColorPopover();
     else {
       const list = document.getElementById('radialEditorSwatches');
@@ -209,6 +215,9 @@
     radialEditorState.selected = j;
     saveRadialWheelColors();
     renderRadialWheelEditor();
+    if (state.filesPageOpen && state.filesPageTab === 'personalization' && typeof renderGnFilesPage === 'function') {
+      renderGnFilesPage();
+    }
   }
 
   function removeRadialWheelColor() {
@@ -216,6 +225,9 @@
     RADIAL_WHEEL_COLORS.splice(radialEditorState.selected, 1);
     saveRadialWheelColors();
     renderRadialWheelEditor();
+    if (state.filesPageOpen && state.filesPageTab === 'personalization' && typeof renderGnFilesPage === 'function') {
+      renderGnFilesPage();
+    }
   }
 
   function resetRadialWheelColors() {
@@ -223,6 +235,9 @@
     radialEditorState.selected = 0;
     saveRadialWheelColors();
     renderRadialWheelEditor();
+    if (state.filesPageOpen && state.filesPageTab === 'personalization' && typeof renderGnFilesPage === 'function') {
+      renderGnFilesPage();
+    }
   }
 
   function initRadialWheelEditor() {

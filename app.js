@@ -11543,6 +11543,9 @@
     const modal = document.getElementById('modalRadialWheelColors');
     if (gnColorPopoverState.open && String(gnColorPopoverState.mode).startsWith('radial-')) closeGnColorPopover();
     if (modal) modal.classList.add('hidden');
+    if (state.filesPageOpen && state.filesPageTab === 'personalization' && typeof renderGnFilesPage === 'function') {
+      renderGnFilesPage();
+    }
   }
 
   function openRadialSlotPicker(idx, adding = false) {
@@ -11578,6 +11581,9 @@
     }
     saveRadialWheelColors();
     renderRadialWheelEditor();
+    if (state.filesPageOpen && state.filesPageTab === 'personalization' && typeof renderGnFilesPage === 'function') {
+      renderGnFilesPage();
+    }
     if (closeAfter) closeGnColorPopover();
     else {
       const list = document.getElementById('radialEditorSwatches');
@@ -11600,6 +11606,9 @@
     radialEditorState.selected = j;
     saveRadialWheelColors();
     renderRadialWheelEditor();
+    if (state.filesPageOpen && state.filesPageTab === 'personalization' && typeof renderGnFilesPage === 'function') {
+      renderGnFilesPage();
+    }
   }
 
   function removeRadialWheelColor() {
@@ -11607,6 +11616,9 @@
     RADIAL_WHEEL_COLORS.splice(radialEditorState.selected, 1);
     saveRadialWheelColors();
     renderRadialWheelEditor();
+    if (state.filesPageOpen && state.filesPageTab === 'personalization' && typeof renderGnFilesPage === 'function') {
+      renderGnFilesPage();
+    }
   }
 
   function resetRadialWheelColors() {
@@ -11614,6 +11626,9 @@
     radialEditorState.selected = 0;
     saveRadialWheelColors();
     renderRadialWheelEditor();
+    if (state.filesPageOpen && state.filesPageTab === 'personalization' && typeof renderGnFilesPage === 'function') {
+      renderGnFilesPage();
+    }
   }
 
   function initRadialWheelEditor() {
@@ -21441,6 +21456,10 @@
     dom.btnThemeToggle.addEventListener('click', () => {
       const h = document.documentElement;
       const nextTheme = h.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      if (typeof setAppThemeMode === 'function') {
+        setAppThemeMode(nextTheme);
+        return;
+      }
       h.setAttribute('data-theme', nextTheme);
       try { localStorage.setItem('inkflow.theme', nextTheme); } catch (_) {}
       if (virtualRulerState.visible) renderVirtualRuler();
@@ -24458,6 +24477,17 @@
     document.querySelectorAll('#gnFilesSidebarNav [data-files-tab]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.filesTab === tab);
     });
+    const navTabById = [
+      ['gnFilesTabDocuments', 'all'],
+      ['gnFilesTabRecents', 'recents'],
+      ['gnFilesTabFavorites', 'favorites'],
+      ['gnFilesTabPersonalization', 'personalization'],
+      ['gnFilesTabTrash', 'trash']
+    ];
+    for (let i = 0; i < navTabById.length; i++) {
+      const el = document.getElementById(navTabById[i][0]);
+      if (el && el.classList) el.classList.toggle('active', navTabById[i][1] === tab);
+    }
     const activeDocsCount = (state.notebooks || []).filter((n) => !n.trashedAt).length;
     const favCount = (state.notebooks || []).filter((n) => !n.trashedAt && n.starred).length +
       (state.folders || []).filter((f) => !f.trashedAt && f.starred).length;
@@ -24514,29 +24544,39 @@
           });
         });
       } else {
-        const titles = { recents: 'Récents', favorites: 'Favoris', trash: 'Corbeille' };
+        const titles = { recents: 'Récents', favorites: 'Favoris', trash: 'Corbeille', personalization: 'Personnalisation' };
         crumbsEl.innerHTML = `<span class="gn-files-crumb current">${titles[tab] || 'Documents'}</span>`;
       }
     }
 
+    const isPersonalization = tab === 'personalization';
+
     // 3. Header controls sync
     const searchInput = document.getElementById('gnFilesSearchInput');
+    const searchWrap = searchInput ? searchInput.closest('.gn-files-search-wrap') : null;
     const searchClear = document.getElementById('btnGnFilesSearchClear');
+    if (searchWrap) searchWrap.classList.toggle('hidden', isPersonalization);
     if (searchInput && searchInput.value !== (state.sidebarSearch || '')) {
       searchInput.value = state.sidebarSearch || '';
     }
-    if (searchClear) searchClear.classList.toggle('hidden', !search);
+    if (searchClear) searchClear.classList.toggle('hidden', isPersonalization || !search);
 
     const sortSel = document.getElementById('gnFilesSortSelect');
-    if (sortSel) sortSel.value = state.notebookSortBy || 'date_desc';
+    if (sortSel) {
+      sortSel.classList.toggle('hidden', isPersonalization);
+      sortSel.value = state.notebookSortBy || 'date_desc';
+    }
 
     const gridBtn = document.getElementById('btnGnFilesViewGrid');
     const listBtn = document.getElementById('btnGnFilesViewList');
+    const viewToggleWrap = gridBtn ? gridBtn.closest('.gn-files-view-toggle') : null;
+    if (viewToggleWrap) viewToggleWrap.classList.toggle('hidden', isPersonalization);
     if (gridBtn) gridBtn.classList.toggle('active', isGrid);
     if (listBtn) listBtn.classList.toggle('active', !isGrid);
 
     const selModeBtn = document.getElementById('btnGnFilesSelectMode');
     if (selModeBtn) {
+      selModeBtn.classList.toggle('hidden', isPersonalization);
       selModeBtn.classList.toggle('active', Boolean(state.filesPageSelectMode));
       if (typeof selModeBtn.setAttribute === 'function') {
         selModeBtn.setAttribute('aria-pressed', state.filesPageSelectMode ? 'true' : 'false');
@@ -24544,12 +24584,12 @@
     }
 
     const topNewBtn = document.getElementById('btnGnFilesTopNew');
-    if (topNewBtn) topNewBtn.classList.toggle('hidden', isTrash);
+    if (topNewBtn) topNewBtn.classList.toggle('hidden', isTrash || isPersonalization);
 
     // 4. Contextual subbars
     const favBar = document.getElementById('gnFilesFavFilterBar');
     if (favBar) {
-      favBar.classList.toggle('hidden', !isFavorites);
+      favBar.classList.toggle('hidden', !isFavorites || isPersonalization);
       favBar.querySelectorAll('[data-fav-filter]').forEach((p) => {
         p.classList.toggle('active', p.dataset.favFilter === (state.filesPageFavFilter || 'any'));
       });
@@ -24557,7 +24597,7 @@
 
     const selBar = document.getElementById('gnFilesSelectionBar');
     if (selBar) {
-      selBar.classList.toggle('hidden', !state.filesPageSelectMode);
+      selBar.classList.toggle('hidden', isPersonalization || !state.filesPageSelectMode);
       const count = state.filesPageSelectedIds.size;
       const selCountEl = document.getElementById('gnFilesSelCount');
       if (selCountEl) selCountEl.textContent = `${count} sélectionné${count > 1 ? 's' : ''}`;
@@ -24573,11 +24613,18 @@
 
     const trashBar = document.getElementById('gnFilesTrashBar');
     if (trashBar) {
-      trashBar.classList.toggle('hidden', !isTrash || trashCount === 0);
+      trashBar.classList.toggle('hidden', isPersonalization || !isTrash || trashCount === 0);
       const sumEl = document.getElementById('gnFilesTrashSummary');
       if (sumEl) {
         sumEl.textContent = `${trashCount} élément${trashCount > 1 ? 's' : ''} dans la corbeille — cliquez sur un élément pour le restaurer.`;
       }
+    }
+
+    if (isPersonalization && typeof renderPersonalizationStudio === 'function') {
+      contentEl.className = 'gn-files-content mode-personalization';
+      contentEl.innerHTML = '';
+      renderPersonalizationStudio(contentEl);
+      return;
     }
 
     // 5. Render Grid or List content
@@ -29154,6 +29201,10 @@
       document.querySelectorAll('#settingsThemePills [data-settings-theme]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const nextTheme = btn.dataset.settingsTheme === 'dark' ? 'dark' : 'light';
+          if (typeof setAppThemeMode === 'function') {
+            setAppThemeMode(nextTheme);
+            return;
+          }
           if (document.documentElement) document.documentElement.setAttribute('data-theme', nextTheme);
           try { localStorage.setItem('inkflow.theme', nextTheme); } catch (_) {}
           if (typeof virtualRulerState !== 'undefined' && virtualRulerState.visible && typeof renderVirtualRuler === 'function') renderVirtualRuler();
@@ -36042,6 +36093,7 @@
     if (chkTabs) chkTabs.checked = toolbarCustomConfig.showDocTabs !== false;
     const chkAutoAdv = document.getElementById('chkToolbarAutoAdvance');
     if (chkAutoAdv) chkAutoAdv.checked = Boolean(state.autoAdvanceWriting);
+    refreshPersonalizationToolbarListIfOpen();
   }
 
   function initToolbarCustomization() {
@@ -36092,6 +36144,611 @@
       });
     }
     if (btnReset) btnReset.addEventListener('click', resetToolbarCustomization);
+  }
+
+  // ============================================================================
+  // ATELIER DE PERSONNALISATION INKFLOW (THÈME, COULEUR D'ACCENTUATION,
+  // BARRE D'OUTILS, MODÈLES PAR DÉFAUT & ROUE DE COULEURS RADIALE)
+  // ============================================================================
+  const PERSO_APPEARANCE_STORAGE_KEY = 'inkflow.personalization.v1';
+  const PERSO_DEFAULT_TPL_STORAGE_KEY = 'inkflow.defaultNbTemplate.v1';
+  const PERSO_DEFAULT_ACCENT = '#0072ce';
+
+  const PERSO_ACCENT_PRESETS = [
+    { hex: '#0072ce', label: 'Bleu InkFlow' },
+    { hex: '#4f46e5', label: 'Indigo' },
+    { hex: '#7c3aed', label: 'Violet' },
+    { hex: '#e11d48', label: 'Framboise' },
+    { hex: '#ea580c', label: 'Ambre' },
+    { hex: '#059669', label: 'Émeraude' },
+    { hex: '#0891b2', label: 'Océan' },
+    { hex: '#334155', label: 'Ardoise' }
+  ];
+
+  const persoState = {
+    themeMode: 'light', // 'light' | 'dark' | 'system'
+    accentColor: PERSO_DEFAULT_ACCENT,
+    toolbarSectionTab: 'center' // 'center' | 'right'
+  };
+
+  function parseHexRgb(hexStr) {
+    const clean = String(hexStr || '').trim().replace(/^#/, '');
+    if (!/^[0-9a-fA-F]{6}$/.test(clean)) return { r: 0, g: 114, b: 206, hex: PERSO_DEFAULT_ACCENT };
+    return {
+      r: parseInt(clean.slice(0, 2), 16),
+      g: parseInt(clean.slice(2, 4), 16),
+      b: parseInt(clean.slice(4, 6), 16),
+      hex: `#${clean.toLowerCase()}`
+    };
+  }
+
+  function shadeHexColor(hexStr, factor) {
+    const { r, g, b } = parseHexRgb(hexStr);
+    const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
+    const nr = factor >= 0 ? clamp(r + (255 - r) * factor) : clamp(r * (1 + factor));
+    const ng = factor >= 0 ? clamp(g + (255 - g) * factor) : clamp(g * (1 + factor));
+    const nb = factor >= 0 ? clamp(b + (255 - b) * factor) : clamp(b * (1 + factor));
+    return `#${[nr, ng, nb].map((x) => x.toString(16).padStart(2, '0')).join('')}`;
+  }
+
+  function resolveEffectiveThemeFromMode(mode) {
+    if (mode === 'dark') return 'dark';
+    if (mode === 'system') {
+      try {
+        if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+          return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+      } catch (_) {}
+    }
+    return 'light';
+  }
+
+  function savePersonalizationAppearance() {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(PERSO_APPEARANCE_STORAGE_KEY, JSON.stringify({
+          themeMode: persoState.themeMode,
+          accentColor: persoState.accentColor
+        }));
+      }
+    } catch (_) {}
+  }
+
+  function loadPersonalizationAppearance() {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const raw = localStorage.getItem(PERSO_APPEARANCE_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            if (parsed.themeMode === 'light' || parsed.themeMode === 'dark' || parsed.themeMode === 'system') {
+              persoState.themeMode = parsed.themeMode;
+            }
+            if (parsed.accentColor) {
+              persoState.accentColor = parseHexRgb(parsed.accentColor).hex;
+            }
+          }
+        } else {
+          const legacyTheme = localStorage.getItem('inkflow.theme');
+          if (legacyTheme === 'dark' || legacyTheme === 'light') {
+            persoState.themeMode = legacyTheme;
+          }
+        }
+
+        const rawTpl = localStorage.getItem(PERSO_DEFAULT_TPL_STORAGE_KEY);
+        if (rawTpl) {
+          const parsedTpl = JSON.parse(rawTpl);
+          if (parsedTpl && typeof parsedTpl === 'object' && parsedTpl.paperType) {
+            state.newNotebookTemplate = {
+              ...(state.newNotebookTemplate || {}),
+              ...parsedTpl
+            };
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  function saveDefaultNotebookTemplatePrefs() {
+    try {
+      if (typeof localStorage !== 'undefined' && state.newNotebookTemplate) {
+        const tpl = state.newNotebookTemplate;
+        localStorage.setItem(PERSO_DEFAULT_TPL_STORAGE_KEY, JSON.stringify({
+          paperType: tpl.paperType || 'grid',
+          paperTone: tpl.paperTone || 'white',
+          gridSize: Number.isFinite(tpl.gridSize) ? tpl.gridSize : 28,
+          language: tpl.language || 'fr',
+          sizeId: tpl.sizeId || 'goodnotes_standard',
+          orientation: tpl.orientation || 'portrait',
+          coverTemplateId: tpl.coverTemplateId || null
+        }));
+      }
+    } catch (_) {}
+  }
+
+  function applyPersonalizationAppearance() {
+    if (typeof document === 'undefined' || !document.documentElement) return;
+    const root = document.documentElement;
+    const effTheme = resolveEffectiveThemeFromMode(persoState.themeMode);
+    if (typeof root.setAttribute === 'function') {
+      root.setAttribute('data-theme', effTheme);
+    }
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('inkflow.theme', effTheme);
+      }
+    } catch (_) {}
+
+    const parsed = parseHexRgb(persoState.accentColor);
+    const isCustom = parsed.hex !== PERSO_DEFAULT_ACCENT;
+    if (typeof root.setAttribute === 'function') {
+      root.setAttribute('data-custom-accent', isCustom ? 'true' : 'false');
+    }
+    if (root.style && typeof root.style.setProperty === 'function') {
+      if (isCustom) {
+        const displayPrimary = effTheme === 'dark' ? shadeHexColor(parsed.hex, 0.22) : parsed.hex;
+        const dispRgb = parseHexRgb(displayPrimary);
+        root.style.setProperty('--accent-primary', displayPrimary);
+        root.style.setProperty('--accent-primary-dark', shadeHexColor(displayPrimary, -0.16));
+        root.style.setProperty('--accent-primary-soft', `rgba(${dispRgb.r}, ${dispRgb.g}, ${dispRgb.b}, ${effTheme === 'dark' ? 0.20 : 0.13})`);
+        root.style.setProperty('--accent-primary-border', `rgba(${dispRgb.r}, ${dispRgb.g}, ${dispRgb.b}, ${effTheme === 'dark' ? 0.34 : 0.26})`);
+      } else {
+        root.style.removeProperty('--accent-primary');
+        root.style.removeProperty('--accent-primary-dark');
+        root.style.removeProperty('--accent-primary-soft');
+        root.style.removeProperty('--accent-primary-border');
+      }
+    }
+
+    if (typeof virtualRulerState !== 'undefined' && virtualRulerState.visible && typeof renderVirtualRuler === 'function') {
+      renderVirtualRuler();
+    }
+    if (typeof scheduleSplitPaneRender === 'function') scheduleSplitPaneRender();
+    if (typeof syncAppSettingsModalUi === 'function') syncAppSettingsModalUi();
+    if (typeof requestRender === 'function') requestRender();
+  }
+
+  function setAppThemeMode(mode) {
+    persoState.themeMode = (mode === 'dark' || mode === 'system') ? mode : 'light';
+    savePersonalizationAppearance();
+    applyPersonalizationAppearance();
+    if (state.filesPageOpen && state.filesPageTab === 'personalization' && typeof renderGnFilesPage === 'function') {
+      renderGnFilesPage();
+    }
+    return persoState.themeMode;
+  }
+
+  function setAppAccentColor(hexColor) {
+    persoState.accentColor = parseHexRgb(hexColor).hex;
+    savePersonalizationAppearance();
+    applyPersonalizationAppearance();
+    if (state.filesPageOpen && state.filesPageTab === 'personalization' && typeof renderGnFilesPage === 'function') {
+      renderGnFilesPage();
+    }
+    return persoState.accentColor;
+  }
+
+  function getPersonalizationConfig() {
+    return {
+      themeMode: persoState.themeMode,
+      accentColor: persoState.accentColor,
+      toolbar: getToolbarCustomizationConfig(),
+      defaultNotebookTemplate: { ...(state.newNotebookTemplate || {}) },
+      radialColors: RADIAL_WHEEL_COLORS.map((c) => c.hex)
+    };
+  }
+
+  function openPersonalizationPage() {
+    openFilesPage('personalization');
+    return true;
+  }
+
+  function resetAllPersonalization() {
+    persoState.themeMode = 'light';
+    persoState.accentColor = PERSO_DEFAULT_ACCENT;
+    savePersonalizationAppearance();
+    applyPersonalizationAppearance();
+
+    toolbarCustomConfig = createDefaultToolbarConfig();
+    saveToolbarCustomizationConfig();
+    applyToolbarCustomization();
+
+    state.newNotebookTemplate = {
+      paperType: 'grid',
+      paperTone: 'white',
+      gridSize: 28,
+      language: 'fr',
+      sizeId: 'goodnotes_standard',
+      orientation: 'portrait',
+      customTemplateDataUrl: null,
+      coverTemplateId: null,
+      coverCustomDataUrl: null
+    };
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.removeItem(PERSO_DEFAULT_TPL_STORAGE_KEY);
+    } catch (_) {}
+    updateNewNotebookPaperPreview();
+
+    if (typeof resetRadialWheelColors === 'function') {
+      resetRadialWheelColors();
+    }
+    if (state.filesPageOpen && state.filesPageTab === 'personalization' && typeof renderGnFilesPage === 'function') {
+      renderGnFilesPage();
+    }
+    if (typeof showToast === 'function') {
+      showToast('Toute la personnalisation a été rétablie par défaut');
+    }
+    return getPersonalizationConfig();
+  }
+
+  function renderPersonalizationStudio(container) {
+    if (!container || typeof document === 'undefined') return;
+    loadGnCustomTemplatesStore();
+
+    const curThemeMode = persoState.themeMode || 'light';
+    const curAccent = persoState.accentColor || PERSO_DEFAULT_ACCENT;
+    const tbCfg = getToolbarCustomizationConfig();
+    const tpl = state.newNotebookTemplate || {
+      paperType: 'grid',
+      paperTone: 'white',
+      gridSize: 28,
+      language: 'fr',
+      sizeId: 'goodnotes_standard',
+      orientation: 'portrait'
+    };
+
+    const flatPapers = GN_PAPER_TEMPLATE_GROUPS.flatMap((g) => g.items);
+    const activePaperItem = flatPapers.find((p) => p.id === (tpl.paperType || 'grid')) || flatPapers[0] || { id: 'grid', label: 'Quadrillé' };
+    const activeSize = GN_PAGE_SIZE_PRESETS.find((s) => s.id === (tpl.sizeId || 'goodnotes_standard')) || GN_PAGE_SIZE_PRESETS[0];
+    const activeTone = GN_PAPER_TONE_OPTIONS.find((t) => t.id === (tpl.paperTone || 'white')) || GN_PAPER_TONE_OPTIONS[0];
+    const isLand = !activeSize.isInfinite && tpl.orientation === 'landscape';
+
+    container.innerHTML = `
+      <div class="perso-studio-intro">
+        <div class="perso-studio-intro-text">
+          <h2>Atelier de personnalisation</h2>
+          <p>Adaptez l'apparence d'InkFlow, votre barre d'outils, vos modèles par défaut et votre roue au stylet.</p>
+        </div>
+      </div>
+
+      <div class="perso-studio-grid">
+        <!-- CARTE 1 : THÈME & COULEUR D'ACCENTUATION -->
+        <section class="perso-card" aria-label="Apparence et couleurs">
+          <div class="perso-card-head">
+            <div class="perso-card-head-left">
+              <span class="perso-card-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path></svg>
+              </span>
+              <div>
+                <h3 class="perso-card-title">Thème &amp; Couleurs d'interface</h3>
+                <p class="perso-card-sub">Ambiance claire, sombre et teinte d'accentuation</p>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <span class="perso-field-label">Mode d'apparence</span>
+            <div class="perso-theme-grid" role="radiogroup" aria-label="Mode d'apparence">
+              <button type="button" class="perso-theme-card${curThemeMode === 'light' ? ' active' : ''}" data-perso-theme="light">
+                <span class="perso-theme-mock mock-light" aria-hidden="true"></span>
+                <span>Clair</span>
+              </button>
+              <button type="button" class="perso-theme-card${curThemeMode === 'dark' ? ' active' : ''}" data-perso-theme="dark">
+                <span class="perso-theme-mock mock-dark" aria-hidden="true"></span>
+                <span>Sombre</span>
+              </button>
+              <button type="button" class="perso-theme-card${curThemeMode === 'system' ? ' active' : ''}" data-perso-theme="system">
+                <span class="perso-theme-mock mock-system" aria-hidden="true"></span>
+                <span>Système</span>
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <span class="perso-field-label">Couleur d'accentuation</span>
+            <div class="perso-accent-row" id="persoAccentRow">
+              ${PERSO_ACCENT_PRESETS.map((p) => `
+                <button type="button" class="perso-accent-swatch${curAccent === p.hex ? ' active' : ''}" style="background:${p.hex}" data-perso-accent="${p.hex}" title="${escapeHtml(p.label)}" aria-label="${escapeHtml(p.label)}"></button>
+              `).join('')}
+              <label class="perso-accent-custom-label" title="Couleur personnalisée">
+                <input type="color" id="persoCustomAccentInput" value="${escapeHtml(curAccent)}" aria-label="Choisir une couleur d'accentuation personnalisée" />
+              </label>
+              <span class="perso-accent-hex-badge">${escapeHtml(curAccent.toUpperCase())}</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- CARTE 2 : BARRE D'OUTILS & ESPACE DE TRAVAIL -->
+        <section class="perso-card" aria-label="Barre d'outils">
+          <div class="perso-card-head">
+            <div class="perso-card-head-left">
+              <span class="perso-card-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><line x1="3" y1="9" x2="21" y2="9"></line></svg>
+              </span>
+              <div>
+                <h3 class="perso-card-title">Barre d'outils</h3>
+                <p class="perso-card-sub">Position, onglets et ordre de vos outils</p>
+              </div>
+            </div>
+            <button type="button" class="cloud-btn-secondary cloud-btn-compact" id="btnPersoResetToolbar">Par défaut</button>
+          </div>
+
+          <div class="perso-row">
+            <span class="perso-row-title">Position de la barre</span>
+            <div class="gdrive-format-pills" role="radiogroup" aria-label="Position de la barre d'outils">
+              <button type="button" class="drive-format-pill${tbCfg.position !== 'bottom' ? ' active' : ''}" data-perso-tb-pos="top">En haut</button>
+              <button type="button" class="drive-format-pill${tbCfg.position === 'bottom' ? ' active' : ''}" data-perso-tb-pos="bottom">En bas</button>
+            </div>
+          </div>
+
+          <label class="perso-row" style="cursor:pointer;">
+            <span class="perso-row-title">Afficher la barre d'onglets des cahiers</span>
+            <span class="gn-ios-switch">
+              <input type="checkbox" id="persoChkShowDocTabs" ${tbCfg.showDocTabs !== false ? 'checked' : ''} />
+              <span class="gn-ios-slider"></span>
+            </span>
+          </label>
+
+          <div class="perso-tb-tabs" role="tablist">
+            <button type="button" class="perso-tb-tab-btn${persoState.toolbarSectionTab !== 'right' ? ' active' : ''}" data-perso-tb-tab="center">Outils principaux</button>
+            <button type="button" class="perso-tb-tab-btn${persoState.toolbarSectionTab === 'right' ? ' active' : ''}" data-perso-tb-tab="right">Actions rapides</button>
+          </div>
+
+          <div class="perso-tb-list" id="persoToolbarItemsList"></div>
+        </section>
+
+        <!-- CARTE 3 : MODÈLE DE CAHIER PAR DÉFAUT -->
+        <section class="perso-card" aria-label="Modèles par défaut">
+          <div class="perso-card-head">
+            <div class="perso-card-head-left">
+              <span class="perso-card-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
+              </span>
+              <div>
+                <h3 class="perso-card-title">Modèles &amp; Papier par défaut</h3>
+                <p class="perso-card-sub">Appliqué automatiquement aux nouveaux cahiers</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="perso-tpl-showcase">
+            <div class="perso-tpl-canvas-wrap${isLand ? ' landscape' : ''}">
+              <canvas id="persoDefaultPaperCanvas" width="${isLand ? 160 : 120}" height="${isLand ? 120 : 160}"></canvas>
+            </div>
+            <div class="perso-tpl-info">
+              <div class="perso-tpl-name">${escapeHtml(activePaperItem.label || 'Quadrillé')}</div>
+              <div class="perso-tpl-meta">${escapeHtml([activeSize.label, activeTone.label, activeSize.isInfinite ? null : (isLand ? 'Paysage' : 'Portrait')].filter(Boolean).join(' · '))}</div>
+              <div class="perso-btn-row">
+                <button type="button" class="cloud-btn-primary cloud-btn-compact" id="btnPersoOpenTemplateGallery">Galerie de papiers &amp; couvertures…</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="perso-select-grid">
+            <div class="perso-select-field">
+              <label for="persoSelectPaperType">Réglure</label>
+              <select id="persoSelectPaperType" class="perso-select">
+                ${flatPapers.map((p) => `<option value="${escapeHtml(p.id)}"${p.id === (tpl.paperType || 'grid') ? ' selected' : ''}>${escapeHtml(p.label)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="perso-select-field">
+              <label for="persoSelectPaperTone">Teinte du papier</label>
+              <select id="persoSelectPaperTone" class="perso-select">
+                ${GN_PAPER_TONE_OPTIONS.filter((t) => t.id !== 'all').map((t) => `<option value="${escapeHtml(t.id)}"${t.id === (tpl.paperTone || 'white') ? ' selected' : ''}>${escapeHtml(t.label)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="perso-select-field">
+              <label for="persoSelectPageSize">Format de page</label>
+              <select id="persoSelectPageSize" class="perso-select">
+                ${GN_PAGE_SIZE_PRESETS.map((s) => `<option value="${escapeHtml(s.id)}"${s.id === (tpl.sizeId || 'goodnotes_standard') ? ' selected' : ''}>${escapeHtml(s.label)} (${escapeHtml(s.meta)})</option>`).join('')}
+              </select>
+            </div>
+            <div class="perso-select-field">
+              <label for="persoSelectOrientation">Orientation</label>
+              <select id="persoSelectOrientation" class="perso-select"${activeSize.isInfinite ? ' disabled' : ''}>
+                <option value="portrait"${tpl.orientation !== 'landscape' ? ' selected' : ''}>Portrait</option>
+                <option value="landscape"${tpl.orientation === 'landscape' ? ' selected' : ''}>Paysage</option>
+              </select>
+            </div>
+          </div>
+        </section>
+
+        <!-- CARTE 4 : ROUE DE COULEURS RADIALE (STYLET) -->
+        <section class="perso-card" aria-label="Roue de couleurs radiale">
+          <div class="perso-card-head">
+            <div class="perso-card-head-left">
+              <span class="perso-card-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="3"></circle></svg>
+              </span>
+              <div>
+                <h3 class="perso-card-title">Roue de couleurs radiale</h3>
+                <p class="perso-card-sub">Maintenez ou double-cliquez le bouton du stylet</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="perso-radial-box">
+            <div class="perso-radial-svg-wrap">
+              <svg viewBox="0 0 236 236" aria-hidden="true">
+                ${typeof buildRadialWheelSlicesMarkup === 'function' ? buildRadialWheelSlicesMarkup(state.penColor) : ''}
+              </svg>
+            </div>
+            <div class="perso-radial-right">
+              <span class="perso-field-label" style="margin-bottom:2px;">Couleurs actives (${RADIAL_WHEEL_COLORS.length})</span>
+              <div class="perso-radial-swatches" id="persoRadialSwatches">
+                ${RADIAL_WHEEL_COLORS.map((c, idx) => `
+                  <button type="button" class="perso-radial-dot" style="background:${escapeHtml(c.hex)}" data-perso-radial-idx="${idx}" title="Modifier ${escapeHtml(c.label || c.hex)}"></button>
+                `).join('')}
+              </div>
+              <div class="perso-btn-row">
+                <button type="button" class="cloud-btn-primary cloud-btn-compact" id="btnPersoEditRadialWheel">Personnaliser la roue…</button>
+                <button type="button" class="cloud-btn-secondary cloud-btn-compact" id="btnPersoResetRadialWheel">Réinitialiser</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="perso-footer-bar">
+        <span>Toutes vos préférences sont enregistrées automatiquement hors-ligne sur cet appareil.</span>
+        <button type="button" class="tb-cust-reset-btn" id="btnPersoResetAll" style="width:auto;padding:0 16px;">Tout rétablir par défaut</button>
+      </div>
+    `;
+
+    // Rendu de la vignette papier par défaut
+    const paperCanvas = container.querySelector('#persoDefaultPaperCanvas');
+    if (paperCanvas && typeof renderGnPaperThumbnail === 'function') {
+      renderGnPaperThumbnail(
+        paperCanvas,
+        { ...activePaperItem, dataUrl: tpl.customTemplateDataUrl || null },
+        tpl.paperTone || 'white',
+        activeSize.isInfinite ? 'portrait' : (tpl.orientation || 'portrait'),
+        tpl.language || 'fr',
+        Number.isFinite(tpl.gridSize) ? tpl.gridSize : 28
+      );
+    }
+
+    // Rendu de la liste interactive d'outils de la barre
+    const activeSec = persoState.toolbarSectionTab === 'right' ? 'right' : 'center';
+    renderToolbarCustomizeSection(
+      'persoToolbarItemsList',
+      activeSec,
+      activeSec === 'center' ? toolbarCustomConfig.centerOrder : toolbarCustomConfig.rightOrder,
+      activeSec === 'center' ? TOOLBAR_CENTER_ITEMS_META : TOOLBAR_RIGHT_ITEMS_META
+    );
+
+    // Liaisons d'événements Carte 1 (Thème & Accentuation)
+    container.querySelectorAll('[data-perso-theme]').forEach((btn) => {
+      btn.addEventListener('click', () => setAppThemeMode(btn.dataset.persoTheme));
+    });
+    container.querySelectorAll('[data-perso-accent]').forEach((btn) => {
+      btn.addEventListener('click', () => setAppAccentColor(btn.dataset.persoAccent));
+    });
+    const customAccentInput = container.querySelector('#persoCustomAccentInput');
+    if (customAccentInput) {
+      customAccentInput.addEventListener('change', (ev) => setAppAccentColor(ev.target.value));
+    }
+
+    // Liaisons d'événements Carte 2 (Barre d'outils)
+    container.querySelectorAll('[data-perso-tb-pos]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        setToolbarPosition(btn.dataset.persoTbPos);
+        renderGnFilesPage();
+      });
+    });
+    const chkTabs = container.querySelector('#persoChkShowDocTabs');
+    if (chkTabs) {
+      chkTabs.addEventListener('change', () => setDocTabsVisibility(chkTabs.checked));
+    }
+    container.querySelectorAll('[data-perso-tb-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        persoState.toolbarSectionTab = btn.dataset.persoTbTab === 'right' ? 'right' : 'center';
+        renderGnFilesPage();
+      });
+    });
+    container.querySelector('#btnPersoResetToolbar')?.addEventListener('click', () => {
+      resetToolbarCustomization();
+      renderGnFilesPage();
+    });
+
+    // Liaisons d'événements Carte 3 (Modèles par défaut)
+    const applyTplChange = (patch) => {
+      state.newNotebookTemplate = {
+        ...(state.newNotebookTemplate || {}),
+        ...patch
+      };
+      saveDefaultNotebookTemplatePrefs();
+      updateNewNotebookPaperPreview();
+      renderGnFilesPage();
+    };
+    container.querySelector('#persoSelectPaperType')?.addEventListener('change', (ev) => {
+      applyTplChange({ paperType: ev.target.value, customTemplateDataUrl: null });
+    });
+    container.querySelector('#persoSelectPaperTone')?.addEventListener('change', (ev) => {
+      applyTplChange({ paperTone: ev.target.value });
+    });
+    container.querySelector('#persoSelectPageSize')?.addEventListener('change', (ev) => {
+      applyTplChange({ sizeId: ev.target.value });
+    });
+    container.querySelector('#persoSelectOrientation')?.addEventListener('change', (ev) => {
+      applyTplChange({ orientation: ev.target.value });
+    });
+    container.querySelector('#btnPersoOpenTemplateGallery')?.addEventListener('click', () => {
+      openGnTemplateLibraryModal('paper', {
+        mode: 'new-notebook',
+        initial: state.newNotebookTemplate,
+        onApply: (picked) => {
+          if (!picked) return;
+          const prev = state.newNotebookTemplate || {};
+          state.newNotebookTemplate = {
+            paperType: picked.paperType || 'grid',
+            paperTone: picked.paperTone || 'white',
+            gridSize: Number.isFinite(picked.gridSize) ? picked.gridSize : 28,
+            language: picked.language || 'fr',
+            sizeId: picked.sizeId || 'goodnotes_standard',
+            orientation: picked.orientation || 'portrait',
+            customTemplateDataUrl: picked.customTemplateDataUrl || null,
+            coverTemplateId: picked.coverSelected ? picked.coverTemplateId : (prev.coverTemplateId || null),
+            coverCustomDataUrl: picked.coverSelected ? picked.coverCustomDataUrl : (prev.coverCustomDataUrl || null)
+          };
+          if (picked.coverSelected && picked.coverColor) {
+            state.newNotebookCover = picked.coverColor;
+          }
+          saveDefaultNotebookTemplatePrefs();
+          updateNewNotebookPaperPreview();
+          if (state.filesPageOpen && state.filesPageTab === 'personalization') {
+            renderGnFilesPage();
+          }
+        }
+      });
+    });
+
+    // Liaisons d'événements Carte 4 (Roue radiale)
+    container.querySelectorAll('[data-perso-radial-idx]').forEach((dot) => {
+      dot.addEventListener('click', () => {
+        const idx = Number(dot.dataset.persoRadialIdx) || 0;
+        openRadialWheelEditor(idx, true);
+      });
+    });
+    container.querySelector('#btnPersoEditRadialWheel')?.addEventListener('click', () => {
+      openRadialWheelEditor(0, false);
+    });
+    container.querySelector('#btnPersoResetRadialWheel')?.addEventListener('click', () => {
+      if (typeof resetRadialWheelColors === 'function') resetRadialWheelColors();
+    });
+
+    // Réinitialisation globale
+    container.querySelector('#btnPersoResetAll')?.addEventListener('click', () => {
+      resetAllPersonalization();
+    });
+  }
+
+  // Rafraîchit aussi la liste d'outils dans l'Atelier de personnalisation si elle est ouverte lors d'un clic ▲ / ▼ / switch
+  function refreshPersonalizationToolbarListIfOpen() {
+    if (typeof document === 'undefined' || !state.filesPageOpen || state.filesPageTab !== 'personalization') return;
+    const el = document.getElementById('persoToolbarItemsList');
+    if (!el) return;
+    const activeSec = persoState.toolbarSectionTab === 'right' ? 'right' : 'center';
+    renderToolbarCustomizeSection(
+      'persoToolbarItemsList',
+      activeSec,
+      activeSec === 'center' ? toolbarCustomConfig.centerOrder : toolbarCustomConfig.rightOrder,
+      activeSec === 'center' ? TOOLBAR_CENTER_ITEMS_META : TOOLBAR_RIGHT_ITEMS_META
+    );
+  }
+
+  function initPersonalizationStudio() {
+    loadPersonalizationAppearance();
+    applyPersonalizationAppearance();
+    try {
+      if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+        const mq = window.matchMedia('(prefers-color-scheme: dark)');
+        const onSysChange = () => {
+          if (persoState.themeMode === 'system') applyPersonalizationAppearance();
+        };
+        if (typeof mq.addEventListener === 'function') mq.addEventListener('change', onSysChange);
+      }
+    } catch (_) {}
   }
 
   // ============================================================================
@@ -36311,6 +36968,12 @@
       resetToolbarCustomization,
       openToolbarCustomizePopover,
       closeToolbarCustomizePopover,
+      openPersonalizationPage,
+      setAppThemeMode,
+      setAppAccentColor,
+      getPersonalizationConfig,
+      resetAllPersonalization,
+      PERSO_ACCENT_PRESETS,
       getActiveNotebook,
       getActivePage,
       getActiveNotebookPages,
@@ -36381,6 +37044,7 @@
   bindEvents();
   initGoodnotesExtensions();
   initGnTemplateLibraryModal();
+  initPersonalizationStudio();
   updateNewNotebookPaperPreview();
   initNewFeaturesPack();
   updateToolbarActiveState();

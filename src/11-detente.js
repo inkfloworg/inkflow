@@ -3169,6 +3169,10 @@
       document.querySelectorAll('#settingsThemePills [data-settings-theme]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const nextTheme = btn.dataset.settingsTheme === 'dark' ? 'dark' : 'light';
+          if (typeof setAppThemeMode === 'function') {
+            setAppThemeMode(nextTheme);
+            return;
+          }
           if (document.documentElement) document.documentElement.setAttribute('data-theme', nextTheme);
           try { localStorage.setItem('inkflow.theme', nextTheme); } catch (_) {}
           if (typeof virtualRulerState !== 'undefined' && virtualRulerState.visible && typeof renderVirtualRuler === 'function') renderVirtualRuler();

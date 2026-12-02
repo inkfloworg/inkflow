@@ -5529,6 +5529,10 @@
     dom.btnThemeToggle.addEventListener('click', () => {
       const h = document.documentElement;
       const nextTheme = h.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      if (typeof setAppThemeMode === 'function') {
+        setAppThemeMode(nextTheme);
+        return;
+      }
       h.setAttribute('data-theme', nextTheme);
       try { localStorage.setItem('inkflow.theme', nextTheme); } catch (_) {}
       if (virtualRulerState.visible) renderVirtualRuler();

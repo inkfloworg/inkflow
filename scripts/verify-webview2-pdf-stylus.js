@@ -88,6 +88,7 @@ async function runVerification() {
     const isCanvas = tag === 'CANVAS' || id.toLowerCase().includes('canvas');
     const listeners = {};
     const classSet = new Set(id === 'modalImportPdf' || id === 'toolOptionsDock' || id === 'radialColorWheel' ? ['hidden'] : []);
+    const attrs = { 'data-theme': 'light' };
     const el = {
       id,
       tagName: isCanvas ? 'CANVAS' : tag,
@@ -122,8 +123,8 @@ async function runVerification() {
         const list = listeners[evt.type] || [];
         for (const fn of list) fn(evt);
       },
-      setAttribute: () => {},
-      getAttribute: () => 'light',
+      setAttribute: (k, v) => { attrs[String(k)] = String(v); },
+      getAttribute: (k) => (Object.prototype.hasOwnProperty.call(attrs, String(k)) ? attrs[String(k)] : null),
       getBoundingClientRect: () => ({ left: 0, top: 0, width: 1200, height: 800 }),
       setPointerCapture: () => {},
       releasePointerCapture: () => {},
@@ -1138,7 +1139,19 @@ async function runVerification() {
   }
   api.setAutoAdvanceWriting(false);
 
-  console.log(`✓ [4/4] Import PDF + Export annoté + Plein écran + Pile A4 + Couleurs + Lasso enrichi + Split View + Ruban + Pack #1/#3/#4/#6/#9 + Avance auto écriture vérifiés : ${savedTauriFiles[0].path} (${savedTauriFiles[0].byteLength} octets)`);
+  // Vérification Bouton Personnalisation (sous Révision, avant Corbeille) & Atelier de personnalisation
+  api.openPersonalizationPage();
+  if (!state.filesPageOpen || state.filesPageTab !== 'personalization' || !sandbox.document.getElementById('gnFilesTabPersonalization')?.classList.contains('active')) {
+    throw new Error('L\'ouverture de l\'onglet Personnalisation dans la Bibliothèque a échoué');
+  }
+  api.setAppAccentColor('#4f46e5');
+  if (api.getPersonalizationConfig().accentColor !== '#4f46e5' || sandbox.document.documentElement.getAttribute('data-custom-accent') !== 'true') {
+    throw new Error('L\'application d\'une couleur d\'accentuation personnalisée a échoué');
+  }
+  api.resetAllPersonalization();
+  api.closeFilesPage();
+
+  console.log(`✓ [4/4] Import PDF + Export annoté + Plein écran + Pile A4 + Couleurs + Lasso enrichi + Split View + Ruban + Pack #1/#3/#4/#6/#9 + Avance auto + Atelier Personnalisation vérifiés : ${savedTauriFiles[0].path} (${savedTauriFiles[0].byteLength} octets)`);
 }
 
 runVerification().catch((err) => {

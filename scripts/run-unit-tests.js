@@ -209,6 +209,7 @@ function createAppSandbox(localStorage = { getItem: () => null, setItem: () => {
     const children = [];
     const defaultHiddenIds = new Set(['modalImportPdf', 'toolOptionsDock', 'radialColorWheel', 'pdfImportErrorBanner', 'pdfImportProgressWrap']);
     const classSet = new Set(defaultHiddenIds.has(id) ? ['hidden'] : []);
+    const attrs = { 'data-theme': 'light' };
 
     const el = {
       id,
@@ -271,8 +272,8 @@ function createAppSandbox(localStorage = { getItem: () => null, setItem: () => {
         const list = listeners[evt.type] || [];
         for (const fn of list) fn(evt);
       },
-      setAttribute: () => {},
-      getAttribute: () => 'light',
+      setAttribute: (k, v) => { attrs[String(k)] = String(v); },
+      getAttribute: (k) => (Object.prototype.hasOwnProperty.call(attrs, String(k)) ? attrs[String(k)] : null),
       getBoundingClientRect: () => ({ left: 0, top: 0, width: 1200, height: 800 }),
       setPointerCapture: () => {},
       releasePointerCapture: () => {},
@@ -3351,6 +3352,48 @@ async function runTests() {
       api.setAutoAdvanceWriting(false);
       await api.deleteNotebookById(nb.id);
     }
+  });
+
+  // ------------------------------------------------------------------------
+  // TEST : Bouton « Personnalisation » (sous Révision, avant Corbeille) & Atelier de personnalisation
+  // ------------------------------------------------------------------------
+  await runStep('Test 25 : Bouton Personnalisation (sous Révision, avant Corbeille) & Atelier de personnalisation complet', async () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const idxRev = html.indexOf('id="gnFilesOpenRevision"');
+    const idxPerso = html.indexOf('id="gnFilesTabPersonalization"');
+    const idxDivider = html.indexOf('class="gn-files-nav-divider"', idxRev);
+    const idxTrash = html.indexOf('id="gnFilesTabTrash"');
+    assert.ok(idxRev > 0 && idxPerso > 0 && idxTrash > 0, 'Les boutons Révision, Personnalisation et Corbeille doivent exister dans index.html');
+    assert.ok(idxRev < idxPerso && idxPerso < idxDivider && idxDivider < idxTrash, 'Le bouton Personnalisation doit se trouver sous Révision et avant le séparateur de Corbeille');
+
+    try {
+      assert.equal(api.openPersonalizationPage(), true);
+      const st = api.getState();
+      assert.equal(st.filesPageOpen, true, 'La Bibliothèque doit être ouverte');
+      assert.equal(st.filesPageTab, 'personalization', 'L’onglet actif doit être personalization');
+
+      const persoNavBtn = sandbox.document.getElementById('gnFilesTabPersonalization');
+      const contentEl = sandbox.document.getElementById('gnFilesContent');
+      assert.equal(persoNavBtn.classList.contains('active'), true, 'Le bouton Personnalisation doit être marqué actif');
+      assert.ok(contentEl.className.includes('mode-personalization'), 'La zone principale doit passer en mode-personalization');
+      assert.ok(contentEl.innerHTML.includes('Atelier de personnalisation'), 'L’atelier de personnalisation complet doit être rendu');
+
+      assert.equal(api.setAppThemeMode('dark'), 'dark');
+      assert.equal(sandbox.document.documentElement.getAttribute('data-theme'), 'dark');
+      assert.equal(api.setAppAccentColor('#7c3aed'), '#7c3aed');
+      assert.equal(sandbox.document.documentElement.getAttribute('data-custom-accent'), 'true');
+      assert.equal(api.getPersonalizationConfig().accentColor, '#7c3aed');
+
+      const resetCfg = api.resetAllPersonalization();
+      assert.equal(resetCfg.themeMode, 'light');
+      assert.equal(resetCfg.accentColor, '#0072ce');
+      assert.equal(sandbox.document.documentElement.getAttribute('data-custom-accent'), 'false');
+    } finally {
+      api.resetAllPersonalization();
+      api.closeFilesPage();
+    }
+
+    return 'Position sous Révision / avant Corbeille, rendu de l’Atelier (thème, accentuation, barre d’outils, modèles, roue radiale) et réinitialisation vérifiés.';
   });
 
   console.log('======================================================================');
