@@ -1112,7 +1112,7 @@
     if (dom.gridSpacingVal) dom.gridSpacingVal.textContent = `${gSize}px`;
   }
 
-  function selectNotebook(nbId) {
+  function selectNotebook(nbId, pageId = null) {
     const prevNbId = state.activeNotebookId;
     const prevPages = state.pagesByNotebook.get(prevNbId) || [];
 
@@ -1127,7 +1127,7 @@
     }
     state.activeNotebookId = nbId;
     const pages = getActiveNotebookPages();
-    if (pages.length > 0) state.activePageId = pages[0].id;
+    if (pages.length > 0) state.activePageId = (pages.find((page) => page.id === pageId) || pages[0]).id;
     clearLassoSelection();
 
     // Si on ferme/quitte un cahier PDF, libère ses instances PDF.js et ses rendus canvas de la RAM
@@ -4773,8 +4773,6 @@
         const page = getActivePage();
         if (isBoundedPage(page)) {
           const limits = getBoundedVerticalScrollLimits(state.zoom, page);
-          const pages = getActiveNotebookPages();
-          const curIdx = pages.findIndex((p) => p.id === state.activePageId);
           const pta = state.pullToAdd;
           let handledPull = false;
 
@@ -4783,10 +4781,13 @@
               const deltaTowardPull = pta.direction === 'bottom' ? dy : -dy;
               const nextExcess = pta.rawExcess + (deltaTowardPull >= 0 ? deltaTowardPull * 0.65 : deltaTowardPull * 0.9);
               if (nextExcess <= 0) {
+                const edgeY = pta.direction === 'bottom' ? limits.minPanY : limits.maxPanY;
                 resetPullToAddState();
-                const clampedWheel = clampViewportPan(state.panX - dx, (pta.direction === 'bottom' ? limits.minPanY : limits.maxPanY) - dy, state.zoom, page);
+                const clampedWheel = clampViewportPan(state.panX - dx, edgeY - dy, state.zoom, page);
                 state.panX = clampedWheel.panX;
                 state.panY = clampedWheel.panY;
+                syncActivePageFromStackViewport();
+                handledPull = true;
               } else {
                 const rawY = pta.direction === 'bottom' ? (limits.minPanY - nextExcess) : (limits.maxPanY + nextExcess);
                 applyBoundedPanWithPullToAdd(state.panX - dx, rawY, 'wheel');
@@ -4796,20 +4797,24 @@
               const overshoot = state.panY <= limits.minPanY + 1 ? dy * 0.65 : (limits.minPanY - (state.panY - dy));
               applyBoundedPanWithPullToAdd(state.panX - dx, limits.minPanY - overshoot, 'wheel');
               handledPull = true;
+            } else if (state.splitView.open && dy < 0 && state.panY - dy > limits.maxPanY + 0.5) {
+              const overshoot = state.panY >= limits.maxPanY - 1 ? -dy * 0.65 : state.panY - dy - limits.maxPanY;
+              applyBoundedPanWithPullToAdd(state.panX - dx, limits.maxPanY + overshoot, 'wheel');
+              handledPull = true;
             }
           }
 
-          if (handledPull) {
+          if (handledPull && pta.active) {
             if (pta.wheelTimer) clearTimeout(pta.wheelTimer);
-            if (pta.percentage >= 1.35) {
+            if (pta.action && pta.percentage >= 1.35) {
               commitOrResetPullToAdd();
             } else {
               pta.wheelTimer = setTimeout(() => {
                 pta.wheelTimer = null;
                 commitOrResetPullToAdd();
-              }, pta.percentage > 1.0 ? 180 : 320);
+              }, !pta.action || pta.percentage > 1.0 ? 180 : 320);
             }
-          } else if (!pta.active) {
+          } else if (!handledPull && !pta.active) {
             const clampedWheel = clampViewportPan(state.panX - dx, state.panY - dy, state.zoom, page);
             state.panX = clampedWheel.panX;
             state.panY = clampedWheel.panY;

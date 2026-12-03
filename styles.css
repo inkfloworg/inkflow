@@ -11831,6 +11831,15 @@ html, body {
   min-width: 0;
 }
 
+html.is-fullscreen .split-nb-trigger-label {
+  display: none;
+}
+
+.split-nb-trigger:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
 .split-nb-trigger-badge {
   font-size: 10px;
   font-weight: 700;
@@ -12003,6 +12012,10 @@ html, body {
   -webkit-tap-highlight-color: transparent;
 }
 
+.split-nb-sort-pills.hidden {
+  display: none;
+}
+
 .split-nb-sort-pill:hover {
   color: var(--text-primary);
 }
@@ -12063,11 +12076,16 @@ html, body {
   -webkit-tap-highlight-color: transparent;
 }
 
-.split-nb-item:hover {
+.split-nb-item:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.split-nb-item:hover:not(:disabled) {
   background: rgba(15, 23, 42, 0.05);
 }
 
-[data-theme="dark"] .split-nb-item:hover {
+[data-theme="dark"] .split-nb-item:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.07);
 }
 

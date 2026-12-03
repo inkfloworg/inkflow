@@ -3055,6 +3055,7 @@
       panStartOffset: { x: 0, y: 0 },
       pickerOpen: false,
       pickerMode: 'split',
+      pickerNotebookId: null,
       sortMode: 'folders',
       searchQuery: '',
       browseFolderId: null
@@ -4406,8 +4407,7 @@
 
   function getBoundedStackInfo(refPage = getActivePage()) {
     if (!isBoundedPage(refPage)) return null;
-    const allPages = getActiveNotebookPages();
-    const boundedPages = allPages.filter((p) => isBoundedPage(p));
+    const boundedPages = state.splitView.open ? [refPage] : getActiveNotebookPages().filter((p) => isBoundedPage(p));
     const list = boundedPages.length > 0 ? boundedPages : [refPage];
     let maxW = 0;
     for (let i = 0; i < list.length; i++) {
@@ -4589,10 +4589,9 @@
     const b = getPageBounds(page);
     const topSafe = state.splitView.open ? 16 : 58;
     const bottomPad = 14;
-    const scaledH = b.height * state.zoom;
     const availH = rect.height - topSafe - bottomPad;
-    // Si la feuille est dézoomée plus petite que la hauteur haut-bas de l'écran, on rezoome automatiquement pour la recaler haut & bas
-    if (state.zoom < fitZoom - 0.004 || scaledH < availH - 2) {
+    const needsHeightAlignment = !state.splitView.open && b.height * state.zoom < availH - 2;
+    if (state.zoom < fitZoom - 0.004 || needsHeightAlignment) {
       const targetZoom = Math.max(fitZoom, state.zoom);
       const targetPanX = Math.round((rect.width - b.width * targetZoom) / 2);
       const targetPanY = Math.round(topSafe + Math.max(0, (availH - b.height * targetZoom) / 2));
@@ -4606,7 +4605,7 @@
     if (isBoundedPage(page)) {
       const fitZoom = getBoundedFitHeightZoom(page);
       // Légère élasticité pendant le pincement/molette (70% du fitZoom), puis rebond automatique vers fitZoom au relâchement
-      const minZoom = Math.max(0.25, fitZoom * 0.70);
+      const minZoom = state.splitView.open ? fitZoom * 0.70 : Math.max(0.25, fitZoom * 0.70);
       return { minZoom, maxZoom: 4.5 };
     }
     return { minZoom: 0.35, maxZoom: 4.5 };
@@ -4692,7 +4691,7 @@
     if (!banner || !inner || !ringActive || !label) return;
     const pta = state.pullToAdd;
     const page = getActivePage();
-    if (!pta || !pta.active || !isBoundedPage(page)) {
+    if (!pta || !pta.active || !pta.action || !isBoundedPage(page)) {
       banner.classList.add('hidden');
       return;
     }
@@ -4748,15 +4747,18 @@
     const clampedX = clampViewportPan(rawPanX, limits.minPanY, state.zoom, page).panX;
 
     // En défilement vertical continu multi-pages : le "Tirer pour ajouter une page" se déclenche en bas de la DERNIÈRE page
-    if (rawPanY < limits.minPanY) {
-      const rawExcess = limits.minPanY - rawPanY;
+    const pullingTop = state.splitView.open && rawPanY > limits.maxPanY;
+    if (pullingTop || rawPanY < limits.minPanY) {
+      const edgeY = pullingTop ? limits.maxPanY : limits.minPanY;
+      const rawExcess = Math.abs(rawPanY - edgeY);
       const visualOffset = Math.min(GN_PULL_TO_ADD_MAX_VISUAL_PX, rawExcess * GN_PULL_TO_ADD_RUBBER_FACTOR);
       const percentage = rawExcess / GN_PULL_TO_ADD_THRESHOLD_PX;
+      const canAdd = !pullingTop && (!state.splitView.open || getActiveNotebookPages().at(-1)?.id === page.id);
       state.panX = clampedX;
-      state.panY = limits.minPanY - visualOffset;
-      state.pullToAdd.active = rawExcess > 2;
-      state.pullToAdd.direction = 'bottom';
-      state.pullToAdd.action = 'add';
+      state.panY = edgeY + (pullingTop ? visualOffset : -visualOffset);
+      state.pullToAdd.active = rawExcess > 0;
+      state.pullToAdd.direction = pullingTop ? 'top' : 'bottom';
+      state.pullToAdd.action = canAdd ? 'add' : null;
       state.pullToAdd.rawExcess = rawExcess;
       state.pullToAdd.visualOffset = visualOffset;
       state.pullToAdd.percentage = percentage;
@@ -17046,7 +17048,7 @@
     if (dom.gridSpacingVal) dom.gridSpacingVal.textContent = `${gSize}px`;
   }
 
-  function selectNotebook(nbId) {
+  function selectNotebook(nbId, pageId = null) {
     const prevNbId = state.activeNotebookId;
     const prevPages = state.pagesByNotebook.get(prevNbId) || [];
 
@@ -17061,7 +17063,7 @@
     }
     state.activeNotebookId = nbId;
     const pages = getActiveNotebookPages();
-    if (pages.length > 0) state.activePageId = pages[0].id;
+    if (pages.length > 0) state.activePageId = (pages.find((page) => page.id === pageId) || pages[0]).id;
     clearLassoSelection();
 
     // Si on ferme/quitte un cahier PDF, libère ses instances PDF.js et ses rendus canvas de la RAM
@@ -20707,8 +20709,6 @@
         const page = getActivePage();
         if (isBoundedPage(page)) {
           const limits = getBoundedVerticalScrollLimits(state.zoom, page);
-          const pages = getActiveNotebookPages();
-          const curIdx = pages.findIndex((p) => p.id === state.activePageId);
           const pta = state.pullToAdd;
           let handledPull = false;
 
@@ -20717,10 +20717,13 @@
               const deltaTowardPull = pta.direction === 'bottom' ? dy : -dy;
               const nextExcess = pta.rawExcess + (deltaTowardPull >= 0 ? deltaTowardPull * 0.65 : deltaTowardPull * 0.9);
               if (nextExcess <= 0) {
+                const edgeY = pta.direction === 'bottom' ? limits.minPanY : limits.maxPanY;
                 resetPullToAddState();
-                const clampedWheel = clampViewportPan(state.panX - dx, (pta.direction === 'bottom' ? limits.minPanY : limits.maxPanY) - dy, state.zoom, page);
+                const clampedWheel = clampViewportPan(state.panX - dx, edgeY - dy, state.zoom, page);
                 state.panX = clampedWheel.panX;
                 state.panY = clampedWheel.panY;
+                syncActivePageFromStackViewport();
+                handledPull = true;
               } else {
                 const rawY = pta.direction === 'bottom' ? (limits.minPanY - nextExcess) : (limits.maxPanY + nextExcess);
                 applyBoundedPanWithPullToAdd(state.panX - dx, rawY, 'wheel');
@@ -20730,20 +20733,24 @@
               const overshoot = state.panY <= limits.minPanY + 1 ? dy * 0.65 : (limits.minPanY - (state.panY - dy));
               applyBoundedPanWithPullToAdd(state.panX - dx, limits.minPanY - overshoot, 'wheel');
               handledPull = true;
+            } else if (state.splitView.open && dy < 0 && state.panY - dy > limits.maxPanY + 0.5) {
+              const overshoot = state.panY >= limits.maxPanY - 1 ? -dy * 0.65 : state.panY - dy - limits.maxPanY;
+              applyBoundedPanWithPullToAdd(state.panX - dx, limits.maxPanY + overshoot, 'wheel');
+              handledPull = true;
             }
           }
 
-          if (handledPull) {
+          if (handledPull && pta.active) {
             if (pta.wheelTimer) clearTimeout(pta.wheelTimer);
-            if (pta.percentage >= 1.35) {
+            if (pta.action && pta.percentage >= 1.35) {
               commitOrResetPullToAdd();
             } else {
               pta.wheelTimer = setTimeout(() => {
                 pta.wheelTimer = null;
                 commitOrResetPullToAdd();
-              }, pta.percentage > 1.0 ? 180 : 320);
+              }, !pta.action || pta.percentage > 1.0 ? 180 : 320);
             }
-          } else if (!pta.active) {
+          } else if (!handledPull && !pta.active) {
             const clampedWheel = clampViewportPan(state.panX - dx, state.panY - dy, state.zoom, page);
             state.panX = clampedWheel.panX;
             state.panY = clampedWheel.panY;
@@ -32870,7 +32877,7 @@
     renderDocTabsBar();
   }
 
-  function openNotebookInTab(nbId, activate = true) {
+  function openNotebookInTab(nbId, activate = true, pageId = null) {
     const nb = (state.notebooks || []).find((n) => n.id === nbId && !n.trashedAt);
     if (!nb) return false;
     if (!Array.isArray(state.openNotebookTabIds)) state.openNotebookTabIds = [];
@@ -32882,7 +32889,7 @@
       saveOpenNotebookTabs();
     }
     if (activate && state.activeNotebookId !== nbId) {
-      selectNotebook(nbId);
+      selectNotebook(nbId, pageId);
     } else {
       renderDocTabsBar();
     }
@@ -33296,12 +33303,18 @@
     if (!state.splitView.open) return;
     const pages = getActiveNotebookPages();
     const index = pages.findIndex((page) => page.id === state.activePageId);
+    const otherPageId = state.splitView.pageId;
+    const notebook = getActiveNotebook();
+    const dot = document.getElementById('splitPrimaryNbTriggerDot');
+    const label = document.getElementById('splitPrimaryNbTriggerLabel');
     const readout = document.getElementById('splitPrimaryPageReadout');
     const previous = document.getElementById('btnSplitPrimaryPrev');
     const next = document.getElementById('btnSplitPrimaryNext');
     if (readout) readout.textContent = `${index + 1} / ${pages.length}`;
-    if (previous) previous.disabled = index <= 0;
-    if (next) next.disabled = index < 0 || index >= pages.length - 1;
+    if (dot) dot.style.background = notebook?.coverColor || notebook?.color || '#0072ce';
+    if (label) label.textContent = notebook?.title || 'Choisir une page';
+    if (previous) previous.disabled = index <= 0 || !pages.slice(0, index).some((page) => page.id !== otherPageId);
+    if (next) next.disabled = index < 0 || !pages.slice(index + 1).some((page) => page.id !== otherPageId);
   }
 
   function syncSplitViewUi() {
@@ -33358,33 +33371,26 @@
       if (sv.pickerMode !== 'tab') closeSplitNotebookPopover();
       return;
     }
-    syncSplitPrimaryNavigation();
-
     const activeNbs = (state.notebooks || []).filter((n) => !n.trashedAt);
     if (!activeNbs.some((n) => n.id === sv.notebookId)) {
       const other = activeNbs.find((n) => n.id !== state.activeNotebookId) || activeNbs[0];
       sv.notebookId = other ? other.id : null;
       sv.pageId = null;
     }
+    const pages = getSplitPanePages();
+    const curPage = getSplitPaneActivePage();
+    syncSplitPrimaryNavigation();
     const curNb = activeNbs.find((n) => n.id === sv.notebookId) || null;
-    const triggerBtn = document.getElementById('btnSplitNotebookPicker');
     const triggerDot = document.getElementById('splitNbTriggerDot');
     const triggerLabel = document.getElementById('splitNbTriggerLabel');
     const triggerBadge = document.getElementById('splitNbTriggerBadge');
     if (triggerDot) triggerDot.style.background = (curNb && (curNb.coverColor || curNb.color)) || '#0072ce';
     if (triggerLabel) triggerLabel.textContent = (curNb && curNb.title) || 'Choisir un fichier';
     if (triggerBadge) triggerBadge.classList.toggle('hidden', !curNb || curNb.id !== state.activeNotebookId);
-    if (triggerBtn) {
-      const isSplitPickerOpen = Boolean(sv.pickerOpen && sv.pickerMode !== 'tab');
-      triggerBtn.classList.toggle('open', isSplitPickerOpen);
-      triggerBtn.setAttribute('aria-expanded', String(isSplitPickerOpen));
-    }
     if (sv.pickerOpen) {
       renderSplitNotebookPickerList();
     }
 
-    const pages = getSplitPanePages();
-    const curPage = getSplitPaneActivePage();
     const pageIdx = curPage ? pages.findIndex((p) => p.id === curPage.id) : -1;
     const readout = document.getElementById('splitPageReadout');
     if (readout) readout.textContent = pages.length > 0 ? `${pageIdx + 1} / ${pages.length}` : '0 / 0';
@@ -33749,11 +33755,26 @@
     return latest;
   }
 
+  const splitPickerTriggerIds = {
+    tab: 'btnDocTabAdd',
+    primary: 'btnSplitPrimaryNotebookPicker',
+    split: 'btnSplitNotebookPicker'
+  };
+
+  function syncSplitPickerTriggers() {
+    for (const [mode, id] of Object.entries(splitPickerTriggerIds)) {
+      const button = document.getElementById(id);
+      const expanded = state.splitView.pickerOpen && state.splitView.pickerMode === mode;
+      button?.classList.toggle('open', expanded);
+      button?.setAttribute('aria-expanded', String(expanded));
+    }
+  }
+
   function positionSplitNotebookPopover() {
     const pop = document.getElementById('splitNotebookPopover');
     const caret = document.getElementById('splitNotebookPopoverCaret');
     const isTabMode = state.splitView && state.splitView.pickerMode === 'tab';
-    const anchor = document.getElementById(isTabMode ? 'btnDocTabAdd' : 'btnSplitNotebookPicker');
+    const anchor = document.getElementById(splitPickerTriggerIds[state.splitView.pickerMode]);
     if (!pop || !anchor || typeof anchor.getBoundingClientRect !== 'function') return;
     const aR = anchor.getBoundingClientRect();
     const pR = pop.getBoundingClientRect();
@@ -33785,21 +33806,13 @@
   function closeSplitNotebookPopover() {
     if (!state.splitView) return;
     state.splitView.pickerOpen = false;
+    state.splitView.pickerNotebookId = null;
     const pop = document.getElementById('splitNotebookPopover');
     if (pop) {
       pop.classList.add('hidden');
       pop.classList.remove('flipped-above');
     }
-    const triggerBtn = document.getElementById('btnSplitNotebookPicker');
-    if (triggerBtn) {
-      triggerBtn.classList.remove('open');
-      triggerBtn.setAttribute('aria-expanded', 'false');
-    }
-    const tabAddBtn = document.getElementById('btnDocTabAdd');
-    if (tabAddBtn) {
-      tabAddBtn.classList.remove('open');
-      tabAddBtn.setAttribute('aria-expanded', 'false');
-    }
+    syncSplitPickerTriggers();
   }
 
   function releaseSplitNotebookPdfs(notebookId) {
@@ -33818,19 +33831,85 @@
       openNotebookInTab(nbId, true);
       return;
     }
-    const previousId = state.splitView.notebookId;
-    state.splitView.notebookId = nbId;
-    if (previousId !== nbId) releaseSplitNotebookPdfs(previousId);
-    const pages = getSplitPanePages();
-    if (nbId === state.activeNotebookId && pages.length > 1) {
-      const curIdx = pages.findIndex((p) => p.id === state.activePageId);
-      state.splitView.pageId = pages[(curIdx + 1) % pages.length].id;
-    } else {
-      state.splitView.pageId = pages[0] ? pages[0].id : null;
-    }
+    state.splitView.pickerNotebookId = nbId;
+    renderSplitNotebookPickerList();
+    positionSplitNotebookPopover();
+    document.querySelector('#splitNbList .split-nb-item:not(:disabled)')?.focus();
+  }
+
+  function selectSplitPickerPage(notebookId, pageId) {
+    const sv = state.splitView;
+    const editing = sv.pickerMode === 'primary';
+    const otherPageId = editing ? sv.pageId : state.activePageId;
+    if (pageId === otherPageId) return;
     closeSplitNotebookPopover();
+    if (editing) {
+      if (notebookId !== state.activeNotebookId) openNotebookInTab(notebookId, true, pageId);
+      else if (pageId !== state.activePageId) selectPage(pageId);
+      syncSplitViewUi();
+      return;
+    }
+    const previousId = sv.notebookId;
+    if (previousId === notebookId && sv.pageId === pageId) return;
+    sv.notebookId = notebookId;
+    sv.pageId = pageId;
+    if (previousId !== notebookId) releaseSplitNotebookPdfs(previousId);
     syncSplitViewUi();
     fitSplitPaneToWidth();
+  }
+
+  function renderSplitPickerPages(listEl, breadcrumb, notebook) {
+    const sv = state.splitView;
+    const editing = sv.pickerMode === 'primary';
+    const currentPageId = editing ? state.activePageId : sv.pageId;
+    const otherPageId = editing ? sv.pageId : state.activePageId;
+    const pages = (state.pagesByNotebook.get(notebook.id) || []).filter((page) => !page.trashedAt);
+
+    breadcrumb.classList.remove('hidden');
+    breadcrumb.replaceChildren();
+    const back = document.createElement('button');
+    back.type = 'button';
+    back.className = 'split-nb-crumb';
+    back.textContent = 'Tous les cahiers';
+    back.addEventListener('click', () => {
+      sv.pickerNotebookId = null;
+      renderSplitNotebookPickerList();
+      positionSplitNotebookPopover();
+      document.getElementById('splitNbSearchInput')?.focus();
+    });
+    const title = document.createElement('span');
+    title.className = 'split-nb-crumb current';
+    title.textContent = notebook.title || 'Sans titre';
+    breadcrumb.append(back, title);
+
+    listEl.replaceChildren();
+    pages.forEach((page, index) => {
+      const selected = page.id === currentPageId;
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = `split-nb-item${selected ? ' selected' : ''}`;
+      row.setAttribute('role', 'option');
+      row.setAttribute('aria-selected', String(selected));
+      row.disabled = page.id === otherPageId;
+      const label = document.createElement('span');
+      label.className = 'split-nb-item-title';
+      label.textContent = page.title || `Page ${index + 1}`;
+      row.appendChild(label);
+      if (row.disabled) {
+        const status = document.createElement('span');
+        status.className = 'split-nb-item-pages';
+        status.textContent = 'Dans l’autre volet';
+        row.appendChild(status);
+      }
+      row.addEventListener('click', () => selectSplitPickerPage(notebook.id, page.id));
+      listEl.appendChild(row);
+    });
+    if (!pages.length) {
+      const empty = document.createElement('div');
+      empty.className = 'split-nb-empty';
+      empty.textContent = 'Aucune page disponible.';
+      listEl.appendChild(empty);
+    }
   }
 
   function doesFolderContainNotebook(folderId, targetNbId) {
@@ -33847,6 +33926,13 @@
     const bcEl = document.getElementById('splitNbBreadcrumb');
     if (!listEl) return;
     const sv = state.splitView;
+    const pickerNotebook = (state.notebooks || []).find((nb) => nb.id === sv.pickerNotebookId && !nb.trashedAt);
+    const sortPills = document.getElementById('splitNbSortPills');
+    sortPills?.classList.toggle('hidden', Boolean(pickerNotebook));
+    if (pickerNotebook && bcEl) {
+      renderSplitPickerPages(listEl, bcEl, pickerNotebook);
+      return;
+    }
     const sortMode = sv.sortMode || 'folders';
     const q = String(sv.searchQuery || '').trim().toLowerCase();
 
@@ -33918,6 +34004,7 @@
     }
 
     const isTabMode = sv.pickerMode === 'tab';
+    const selectedNotebookId = sv.pickerMode === 'split' ? sv.notebookId : state.activeNotebookId;
     const openTabSet = new Set(state.openNotebookTabIds || []);
     const activeNbs = (state.notebooks || []).filter((n) => !n.trashedAt);
     const enrichNb = (nb) => {
@@ -33932,7 +34019,7 @@
         isPdf,
         isActivePrimary: nb.id === state.activeNotebookId,
         isOpenInTab: isTabMode && openTabSet.has(nb.id) && nb.id !== state.activeNotebookId,
-        isSelected: isTabMode ? (nb.id === state.activeNotebookId) : (nb.id === sv.notebookId),
+        isSelected: nb.id === selectedNotebookId,
         lastTs: getNotebookLastActivityTs(nb)
       };
     };
@@ -33970,8 +34057,7 @@
 
       const right = document.createElement('span');
       right.className = 'split-nb-item-right';
-      const highlightTargetId = isTabMode ? state.activeNotebookId : sv.notebookId;
-      if (doesFolderContainNotebook(fld.id, highlightTargetId)) {
+      if (doesFolderContainNotebook(fld.id, selectedNotebookId)) {
         const dot = document.createElement('span');
         dot.className = 'split-nb-folder-active-dot';
         dot.title = 'Contient le fichier actuellement affiché';
@@ -34143,28 +34229,20 @@
   function openSplitNotebookPopover(mode = 'split') {
     const pop = document.getElementById('splitNotebookPopover');
     if (!pop) return;
-    const nextMode = mode === 'tab' ? 'tab' : 'split';
+    const nextMode = mode;
     state.splitView.pickerOpen = true;
     state.splitView.pickerMode = nextMode;
+    state.splitView.pickerNotebookId = nextMode === 'primary' ? state.activeNotebookId
+      : nextMode === 'split' ? state.splitView.notebookId : null;
     state.splitView.searchQuery = '';
     state.splitView.browseFolderId = null;
-    pop.setAttribute('aria-label', nextMode === 'tab' ? 'Ouvrir un cahier dans un onglet' : 'Choisir un fichier pour la vue divisée');
+    pop.setAttribute('aria-label', nextMode === 'tab' ? 'Ouvrir un cahier dans un onglet' : 'Choisir une page pour la vue divisée');
     const footer = document.getElementById('splitNbFooter');
     if (footer) footer.classList.toggle('hidden', nextMode !== 'tab');
-    const tabAddBtn = document.getElementById('btnDocTabAdd');
-    if (tabAddBtn) {
-      tabAddBtn.classList.toggle('open', nextMode === 'tab');
-      tabAddBtn.setAttribute('aria-expanded', String(nextMode === 'tab'));
-    }
-    const splitTriggerBtn = document.getElementById('btnSplitNotebookPicker');
-    if (splitTriggerBtn) {
-      splitTriggerBtn.classList.toggle('open', nextMode !== 'tab');
-      splitTriggerBtn.setAttribute('aria-expanded', String(nextMode !== 'tab'));
-    }
+    syncSplitPickerTriggers();
     const searchInput = document.getElementById('splitNbSearchInput');
     if (searchInput) searchInput.value = '';
     pop.classList.remove('hidden');
-    if (nextMode !== 'tab') syncSplitViewUi();
     renderSplitNotebookPickerList();
     positionSplitNotebookPopover();
     if (typeof requestAnimationFrame === 'function') {
@@ -34224,12 +34302,11 @@
       closeSplitReadOnlyPopover();
     });
 
-    const btnPicker = document.getElementById('btnSplitNotebookPicker');
-    if (btnPicker) {
-      btnPicker.addEventListener('click', (e) => {
+    for (const mode of ['primary', 'split']) {
+      document.getElementById(splitPickerTriggerIds[mode])?.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (state.splitView.pickerOpen && state.splitView.pickerMode !== 'tab') closeSplitNotebookPopover();
-        else openSplitNotebookPopover('split');
+        if (state.splitView.pickerOpen && state.splitView.pickerMode === mode) closeSplitNotebookPopover();
+        else openSplitNotebookPopover(mode);
       });
     }
 
@@ -34251,7 +34328,9 @@
     if (searchInput) {
       searchInput.addEventListener('input', () => {
         state.splitView.searchQuery = searchInput.value || '';
+        state.splitView.pickerNotebookId = null;
         renderSplitNotebookPickerList();
+        positionSplitNotebookPopover();
       });
       searchInput.addEventListener('keydown', (e) => {
         e.stopPropagation();
@@ -34265,9 +34344,9 @@
           renderSplitNotebookPickerList();
         } else if (e.key === 'Enter') {
           e.preventDefault();
-          const firstItem = document.querySelector('#splitNbList .split-nb-item');
-          if (firstItem && firstItem.dataset.splitNbId) {
-            selectSplitNotebook(firstItem.dataset.splitNbId);
+          const firstItem = document.querySelector('#splitNbList .split-nb-item:not(:disabled)');
+          if (firstItem) {
+            firstItem.click();
           } else {
             const firstFolder = document.querySelector('#splitNbList .split-nb-folder-row');
             if (firstFolder && firstFolder.dataset.splitFolderId) {
@@ -34298,6 +34377,7 @@
       if (!state.splitView || !state.splitView.pickerOpen) return;
       if (e.target && typeof e.target.closest === 'function' && (
         e.target.closest('#splitNotebookPopover') ||
+        e.target.closest('#btnSplitPrimaryNotebookPicker') ||
         e.target.closest('#btnSplitNotebookPicker') ||
         e.target.closest('#btnDocTabAdd')
       )) {
@@ -34323,8 +34403,13 @@
     if (btnNext) btnNext.addEventListener('click', () => stepSplitPage(1));
     const stepPrimary = (delta) => {
       const pages = getActiveNotebookPages();
-      const next = pages[pages.findIndex((p) => p.id === state.activePageId) + delta];
-      if (next) selectPage(next.id);
+      let index = pages.findIndex((p) => p.id === state.activePageId) + delta;
+      if (pages[index]?.id === state.splitView.pageId) index += delta;
+      const next = pages[index];
+      if (next) {
+        selectPage(next.id);
+        syncSplitViewUi();
+      }
     };
     document.getElementById('btnSplitPrimaryPrev')?.addEventListener('click', () => stepPrimary(-1));
     document.getElementById('btnSplitPrimaryNext')?.addEventListener('click', () => stepPrimary(1));

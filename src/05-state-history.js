@@ -95,6 +95,7 @@
       panStartOffset: { x: 0, y: 0 },
       pickerOpen: false,
       pickerMode: 'split',
+      pickerNotebookId: null,
       sortMode: 'folders',
       searchQuery: '',
       browseFolderId: null
@@ -1446,8 +1447,7 @@
 
   function getBoundedStackInfo(refPage = getActivePage()) {
     if (!isBoundedPage(refPage)) return null;
-    const allPages = getActiveNotebookPages();
-    const boundedPages = allPages.filter((p) => isBoundedPage(p));
+    const boundedPages = state.splitView.open ? [refPage] : getActiveNotebookPages().filter((p) => isBoundedPage(p));
     const list = boundedPages.length > 0 ? boundedPages : [refPage];
     let maxW = 0;
     for (let i = 0; i < list.length; i++) {
@@ -1629,10 +1629,9 @@
     const b = getPageBounds(page);
     const topSafe = state.splitView.open ? 16 : 58;
     const bottomPad = 14;
-    const scaledH = b.height * state.zoom;
     const availH = rect.height - topSafe - bottomPad;
-    // Si la feuille est dézoomée plus petite que la hauteur haut-bas de l'écran, on rezoome automatiquement pour la recaler haut & bas
-    if (state.zoom < fitZoom - 0.004 || scaledH < availH - 2) {
+    const needsHeightAlignment = !state.splitView.open && b.height * state.zoom < availH - 2;
+    if (state.zoom < fitZoom - 0.004 || needsHeightAlignment) {
       const targetZoom = Math.max(fitZoom, state.zoom);
       const targetPanX = Math.round((rect.width - b.width * targetZoom) / 2);
       const targetPanY = Math.round(topSafe + Math.max(0, (availH - b.height * targetZoom) / 2));
@@ -1646,7 +1645,7 @@
     if (isBoundedPage(page)) {
       const fitZoom = getBoundedFitHeightZoom(page);
       // Légère élasticité pendant le pincement/molette (70% du fitZoom), puis rebond automatique vers fitZoom au relâchement
-      const minZoom = Math.max(0.25, fitZoom * 0.70);
+      const minZoom = state.splitView.open ? fitZoom * 0.70 : Math.max(0.25, fitZoom * 0.70);
       return { minZoom, maxZoom: 4.5 };
     }
     return { minZoom: 0.35, maxZoom: 4.5 };
@@ -1732,7 +1731,7 @@
     if (!banner || !inner || !ringActive || !label) return;
     const pta = state.pullToAdd;
     const page = getActivePage();
-    if (!pta || !pta.active || !isBoundedPage(page)) {
+    if (!pta || !pta.active || !pta.action || !isBoundedPage(page)) {
       banner.classList.add('hidden');
       return;
     }
@@ -1788,15 +1787,18 @@
     const clampedX = clampViewportPan(rawPanX, limits.minPanY, state.zoom, page).panX;
 
     // En défilement vertical continu multi-pages : le "Tirer pour ajouter une page" se déclenche en bas de la DERNIÈRE page
-    if (rawPanY < limits.minPanY) {
-      const rawExcess = limits.minPanY - rawPanY;
+    const pullingTop = state.splitView.open && rawPanY > limits.maxPanY;
+    if (pullingTop || rawPanY < limits.minPanY) {
+      const edgeY = pullingTop ? limits.maxPanY : limits.minPanY;
+      const rawExcess = Math.abs(rawPanY - edgeY);
       const visualOffset = Math.min(GN_PULL_TO_ADD_MAX_VISUAL_PX, rawExcess * GN_PULL_TO_ADD_RUBBER_FACTOR);
       const percentage = rawExcess / GN_PULL_TO_ADD_THRESHOLD_PX;
+      const canAdd = !pullingTop && (!state.splitView.open || getActiveNotebookPages().at(-1)?.id === page.id);
       state.panX = clampedX;
-      state.panY = limits.minPanY - visualOffset;
-      state.pullToAdd.active = rawExcess > 2;
-      state.pullToAdd.direction = 'bottom';
-      state.pullToAdd.action = 'add';
+      state.panY = edgeY + (pullingTop ? visualOffset : -visualOffset);
+      state.pullToAdd.active = rawExcess > 0;
+      state.pullToAdd.direction = pullingTop ? 'top' : 'bottom';
+      state.pullToAdd.action = canAdd ? 'add' : null;
       state.pullToAdd.rawExcess = rawExcess;
       state.pullToAdd.visualOffset = visualOffset;
       state.pullToAdd.percentage = percentage;
