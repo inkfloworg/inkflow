@@ -21927,17 +21927,11 @@
         document.body.classList.toggle('read-only-mode', globalRo);
       }
     }
-    const pillText = typeof document !== 'undefined' ? document.getElementById('gnReadOnlyPillText') : null;
-    if (pillText) {
-      if (!globalRo && splitScope === 'left') pillText.textContent = 'Lecture seule · Gauche';
-      else if (!globalRo && splitScope === 'right') pillText.textContent = 'Lecture seule · Droite';
-      else pillText.textContent = 'Lecture seule';
-    }
     const btn = dom.btnReadOnlyToggle || (typeof document !== 'undefined' ? document.getElementById('btnReadOnlyToggle') : null);
     if (btn) {
       btn.classList.toggle('active', btnActive);
       const label = state.splitView && state.splitView.open
-        ? 'Mode lecture seule (choisir : gauche, droite ou les deux)'
+        ? ({ left: 'Lecture seule à gauche', right: 'Lecture seule à droite', both: 'Lecture seule des deux côtés' }[splitScope] || 'Mode lecture seule (choisir : gauche, droite ou les deux)')
         : (globalRo
           ? 'Mode lecture seule actif — Cliquer pour repasser en édition'
           : 'Mode lecture seule (verrouiller l\'écriture)');
@@ -21949,6 +21943,7 @@
         btn.title = label;
       }
     }
+    invalidateToolbarGlassLayout();
   }
 
   function setReadOnlyMode(enabled, silent = false) {

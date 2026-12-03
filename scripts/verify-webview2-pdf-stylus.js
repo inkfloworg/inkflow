@@ -855,7 +855,8 @@ async function runVerification() {
   const savedPanYRo = state.panY;
   const roOn = api.toggleReadOnlyMode();
   const roBtnEl = sandbox.document.getElementById('btnReadOnlyToggle');
-  if (!roOn || !state.readOnlyMode || !sandbox.document.documentElement.classList.contains('read-only-mode') || !roBtnEl.classList.contains('active')) {
+  if (!roOn || !state.readOnlyMode || !sandbox.document.documentElement.classList.contains('read-only-mode') ||
+      !roBtnEl.classList.contains('active') || roBtnEl.getAttribute('aria-pressed') !== 'true') {
     throw new Error('L\'activation du mode lecture seule a échoué');
   }
   const pgRo = api.getActivePage();

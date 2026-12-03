@@ -11689,43 +11689,6 @@ html, body {
 }
 
 /* ==================== MODE LECTURE SEULE (GOODNOTES) ==================== */
-.gn-readonly-btn .icon-ro-exit {
-  display: none;
-}
-
-.gn-readonly-btn .gn-readonly-pill-text {
-  display: none;
-  font-size: 12px;
-  font-weight: 600;
-  margin-left: 4px;
-  white-space: nowrap;
-}
-
-.gn-readonly-btn.active {
-  width: auto !important;
-  padding: 0 10px !important;
-  background: rgba(0, 114, 206, 0.14) !important;
-  color: #0072ce !important;
-  border-radius: 999px !important;
-}
-
-[data-theme="dark"] .gn-readonly-btn.active {
-  background: rgba(56, 189, 248, 0.18) !important;
-  color: #38bdf8 !important;
-}
-
-.gn-readonly-btn.active .icon-ro-enter {
-  display: none;
-}
-
-.gn-readonly-btn.active .icon-ro-exit {
-  display: inline-block;
-}
-
-.gn-readonly-btn.active .gn-readonly-pill-text {
-  display: inline;
-}
-
 .read-only-mode #gnBarCenter,
 .read-only-mode #toolOptionsDock,
 .read-only-mode .gn-pen-subbar,
