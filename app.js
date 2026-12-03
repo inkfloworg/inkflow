@@ -31579,7 +31579,7 @@
         radius: Math.min(button.width, button.height) / 2, btn: layout === 'bubbles' ? btn : null };
     }).filter((lens) => lens.width > 0 && lens.height > 0 && lens.x + rect.left + lens.width > barRect.left && lens.x + rect.left < barRect.right)
       : [{ x: barRect.left - rect.left + 7, y: barRect.top - rect.top + 3,
-        width: barRect.width - 14, height: barRect.height - 6, radius: 21, btn: null }];
+        width: barRect.width - 14, height: barRect.height - 6, radius: Math.min(barRect.width - 14, barRect.height - 6) / 2, btn: null }];
     for (const { bounds } of rails) {
       lenses.push({ x: bounds.left - rect.left, y: bounds.top - rect.top,
         width: bounds.width, height: bounds.height, radius: Math.min(bounds.width, bounds.height) / 2, rail: true });

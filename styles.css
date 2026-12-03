@@ -17024,14 +17024,6 @@ html[data-toolbar-layout="bar"][data-toolbar-finish="material-expressive"] :is(.
   -webkit-backdrop-filter: none;
 }
 
-html[data-toolbar-layout="bar"][data-toolbar-finish="material-expressive"] .gn-header .unified-top-bar {
-  border-radius: 0 0 22px 22px;
-}
-
-html.toolbar-pos-bottom[data-toolbar-layout="bar"][data-toolbar-finish="material-expressive"] .gn-header .unified-top-bar {
-  border-radius: 22px 22px 0 0;
-}
-
 html[data-toolbar-layout="bubbles"][data-toolbar-finish="material-expressive"] :is(.gn-header .unified-top-bar, .perso-toolbar-preview) .tool-btn:not(.active) {
   background: var(--toolbar-surface, var(--toolbar-finish-surface));
   box-shadow: var(--toolbar-material-shadow);
@@ -17053,7 +17045,6 @@ html[data-toolbar-finish="liquid-glass"] :is(.gn-header .unified-top-bar, .perso
 }
 
 html[data-toolbar-finish="material-expressive"] :is(.gn-header .unified-top-bar, .perso-toolbar-preview) .tool-btn.active {
-  border-radius: 15px;
   box-shadow: var(--toolbar-material-shadow);
 }
 
@@ -17147,7 +17138,6 @@ html[data-toolbar-finish="liquid-glass"] .toolbar-glass-rail :is(.gn-subtool-btn
 }
 
 html[data-toolbar-finish="material-expressive"] .toolbar-glass-rail :is(.gn-subtool-btn, .gn-thick-btn, .gn-shape-btn, .gn-eraser-size-btn, .gn-text-icon-btn, .gn-lasso-mode-btn, .size-dot-btn).active {
-  border-radius: 14px;
   box-shadow: var(--toolbar-material-shadow);
 }
 
@@ -17157,4 +17147,43 @@ html[data-toolbar-finish]:not([data-toolbar-finish="classic"]) .toolbar-panel > 
 ) {
   background: var(--toolbar-panel-surface);
   border-color: color-mix(in srgb, var(--toolbar-finish-ink) 23%, transparent);
+}
+
+/* Les contours des barres et les boutons isolés ont deux extrémités rondes. */
+html[data-toolbar-layout] :is(.gn-header .unified-top-bar, .perso-toolbar-preview, .unified-top-bar .gn-bar-center),
+html[data-toolbar-finish] .gn-header .toolbar-glass-rail,
+html[data-toolbar-layout] :is(.gn-header .unified-top-bar, .perso-toolbar-preview) .tool-btn,
+html[data-toolbar-finish] .toolbar-glass-rail :is(button, .gn-text-size-pill) {
+  border-radius: 999px;
+}
+
+/* Deux boutons voisins partagent des bords presque plats. Un bouton seul garde ses deux capsules. */
+html[data-toolbar-finish="material-expressive"] :is(
+  .unified-top-bar .gn-bar-group, .perso-preview-group, .toolbar-glass-rail
+) :is(.tool-btn, .gn-subtool-btn, .gn-thick-btn, .gn-shape-btn, .gn-eraser-size-btn,
+  .gn-eraser-mode-pill, .gn-eraser-adv-btn, .gn-text-icon-btn, .gn-lasso-mode-btn, .size-dot-btn) {
+  --segment-left: 22px;
+  --segment-right: 22px;
+  --segment-left-y: 50%;
+  --segment-right-y: 50%;
+  border-radius: var(--segment-left) var(--segment-right) var(--segment-right) var(--segment-left) /
+    var(--segment-left-y) var(--segment-right-y) var(--segment-right-y) var(--segment-left-y);
+
+  &:nth-child(n+2 of :is(button, .tool-btn):not(.toolbar-item-hidden, .hidden, [hidden])) {
+    --segment-left: 7px;
+    --segment-left-y: 7px;
+  }
+
+  &:has(~ :is(button, .tool-btn):not(.toolbar-item-hidden, .hidden, [hidden])) {
+    --segment-right: 7px;
+    --segment-right-y: 7px;
+  }
+
+  &:only-of-type {
+    border-radius: 999px;
+  }
+}
+
+html[data-toolbar-layout="bubbles"][data-toolbar-finish="material-expressive"] :is(.unified-top-bar, .perso-toolbar-preview) .tool-btn {
+  border-radius: 999px;
 }
