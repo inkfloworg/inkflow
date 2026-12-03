@@ -815,6 +815,15 @@ async function runVerification() {
   if (!splitOpened || !state.splitView.open) {
     throw new Error('L\'ouverture de la Vue divisée (Split View) a échoué');
   }
+  if (!state.splitView.pageId || state.splitView.pageId === state.activePageId) {
+    throw new Error('La vue divisée doit ouvrir une page différente dans le second volet');
+  }
+  const splitDivider = sandbox.document.getElementById('splitResizer');
+  splitDivider.dispatchEvent({ type: 'keydown', key: 'ArrowRight', preventDefault() {} });
+  const leftWidthBeforeSwap = state.splitView.ratio;
+  if (splitDivider.getAttribute('aria-valuenow') !== '55') {
+    throw new Error('Le séparateur doit permettre d’ajuster la largeur du volet gauche');
+  }
   api.fitSplitPaneToWidth();
   const baseSplitZoom = state.splitView.zoom;
   const btnSplitZIn = sandbox.document.getElementById('btnSplitZoomIn');
@@ -923,6 +932,9 @@ async function runVerification() {
   const splitShellEl = elementsById.get('workspaceSplitShell');
   if (!swapped || state.splitView.editSide !== 'right' || !splitShellEl.classList.contains('split-edit-right') || state.readOnlyMode) {
     throw new Error('La bascule vers l\'édition à droite en Split View (avec sortie auto lecture seule) a échoué');
+  }
+  if (state.splitView.ratio !== leftWidthBeforeSwap) {
+    throw new Error('La bascule d’édition doit conserver les largeurs physiques des volets');
   }
   const swappedBack = api.swapSplitViewPanes();
   if (!swappedBack || state.splitView.editSide !== 'left' || splitShellEl.classList.contains('split-edit-right')) {

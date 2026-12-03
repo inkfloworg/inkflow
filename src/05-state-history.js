@@ -1613,7 +1613,7 @@
     const rect = dom.canvasViewport ? dom.canvasViewport.getBoundingClientRect() : null;
     const b = getPageBounds(page);
     if (!rect || rect.width <= 0 || rect.height <= 0) return 0.72;
-    const topSafe = 58;
+    const topSafe = state.splitView.open ? 16 : 58;
     const bottomPad = 14;
     const availW = Math.max(200, rect.width - 28);
     const availH = Math.max(200, rect.height - topSafe - bottomPad);
@@ -1627,7 +1627,7 @@
     if (rect.width <= 0 || rect.height <= 0) return false;
     const fitZoom = getBoundedFitHeightZoom(page);
     const b = getPageBounds(page);
-    const topSafe = 58;
+    const topSafe = state.splitView.open ? 16 : 58;
     const bottomPad = 14;
     const scaledH = b.height * state.zoom;
     const availH = rect.height - topSafe - bottomPad;
@@ -1661,7 +1661,7 @@
     if (!rect || rect.width <= 0 || rect.height <= 0 || !isBoundedPage(page)) return null;
     const vw = rect.width;
     const vh = rect.height;
-    const topSafe = 58;
+    const topSafe = state.splitView.open ? 16 : 58;
     const bottomPad = 24;
     const b = getPageBounds(page);
     const stack = getBoundedStackInfo(page);
@@ -1878,7 +1878,7 @@
     if (!rect || rect.width <= 0 || rect.height <= 0) return { panX, panY };
     const vw = rect.width;
     const vh = rect.height;
-    const topSafe = 58;
+    const topSafe = state.splitView.open ? 16 : 58;
 
     if (isBoundedPage(page)) {
       const b = getPageBounds(page);
@@ -2098,12 +2098,13 @@
     const pw = bounds.width;
     const ph = bounds.height;
     const availW = rect.width - 28;
-    const availH = rect.height - 72;
+    const topSafe = state.splitView.open ? 16 : 58;
+    const availH = rect.height - topSafe - 14;
     const targetZoom = isBoundedPage(page)
       ? Math.min(availW / pw, availH / ph)
       : Math.max(0.45, Math.min(1.08, Math.min(availW / pw, availH / ph)));
     const targetPanX = Math.round((rect.width - pw * targetZoom) / 2);
-    const targetPanY = Math.max(58, Math.round(58 + Math.max(0, (rect.height - 72 - ph * targetZoom) / 2)));
+    const targetPanY = Math.round(topSafe + Math.max(0, (availH - ph * targetZoom) / 2));
     state.initialViewportApplied = true;
     if (animate) {
       animateViewportTo(targetZoom, targetPanX, targetPanY, 220);

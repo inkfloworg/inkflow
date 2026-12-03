@@ -641,18 +641,21 @@
 
   /**
    * Chargement paresseux (Lazy Loading) : ne conserve en mémoire que la page affichée (k),
-   * la page précédente (k - 1) et la page suivante (k + 1), soit au maximum 3 pages PDF en RAM.
+   * la page précédente (k - 1) et la page suivante (k + 1), par volet visible.
    */
   function cleanupPdfRenderCache(keepPage = null, maxCachedPages = 3) {
     const keepKeys = new Set();
-    if (keepPage && keepPage.pdfId && keepPage.pdfPageNumber && maxCachedPages > 0) {
-      const pNum = keepPage.pdfPageNumber;
-      keepKeys.add(`${keepPage.pdfId}_${pNum}`);
+    const panes = [keepPage];
+    if (state.splitView.open && maxCachedPages > 0) panes.push(getSplitPaneActivePage());
+    for (const page of panes) {
+      if (!page?.pdfId || !page.pdfPageNumber || maxCachedPages <= 0) continue;
+      const pNum = page.pdfPageNumber;
+      keepKeys.add(`${page.pdfId}_${pNum}`);
       if (maxCachedPages >= 2) {
-        keepKeys.add(`${keepPage.pdfId}_${pNum + 1}`);
+        keepKeys.add(`${page.pdfId}_${pNum + 1}`);
       }
       if (maxCachedPages >= 3 && pNum > 1) {
-        keepKeys.add(`${keepPage.pdfId}_${pNum - 1}`);
+        keepKeys.add(`${page.pdfId}_${pNum - 1}`);
       }
     }
 
@@ -3117,7 +3120,8 @@
     if (state.selectedTextId || state.editingTextId) {
       updateTextEditFloatingBar();
     }
-    if (state.splitView && state.splitView.open && page && state.splitView.pageId === page.id) {
+    if (state.splitView.open && (state.splitView.pageId === page.id ||
+        (!state.splitView.pageId && getSplitPanePages().some((candidate) => candidate.id !== page.id)))) {
       scheduleSplitPaneRender();
     }
 

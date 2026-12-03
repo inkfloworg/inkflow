@@ -1779,6 +1779,14 @@
 
       <!-- ZONE SPLIT VIEW : PANNEAU PRINCIPAL + SÉPARATEUR REDIMENSIONNABLE + PANNEAU SECONDAIRE -->
       <div class="workspace-split-shell" id="workspaceSplitShell">
+      <section class="split-primary-pane" aria-label="Page principale">
+        <div class="split-pane-toolbar split-primary-toolbar" id="splitPrimaryToolbar">
+          <div class="split-page-nav">
+            <button class="split-icon-btn" id="btnSplitPrimaryPrev" type="button" title="Page précédente" aria-label="Page précédente dans ce volet">◀</button>
+            <span class="split-page-readout" id="splitPrimaryPageReadout">1 / 1</span>
+            <button class="split-icon-btn" id="btnSplitPrimaryNext" type="button" title="Page suivante" aria-label="Page suivante dans ce volet">▶</button>
+          </div>
+        </div>
       <!-- CANEVAS INTERACTIF INFINI : CALQUE DE FOND PDF VERROUILLÉ + DOUBLE CANVAS (STATIQUE + ACTIF 120 FPS) -->
       <div class="canvas-viewport drawing-mode-active" id="canvasViewport">
         <canvas id="pdfBgCanvas" aria-hidden="true"></canvas>
@@ -1991,8 +1999,9 @@
         </div>
       </div>
 
+      </section>
       <!-- SÉPARATEUR REDIMENSIONNABLE SPLIT VIEW -->
-      <div class="split-resizer hidden" id="splitResizer" role="separator" aria-orientation="vertical" title="Glisser pour ajuster la largeur · Double-cliquer pour 50/50">
+      <div class="split-resizer hidden" id="splitResizer" role="separator" tabindex="0" aria-label="Largeur du volet gauche" aria-orientation="vertical" aria-valuemin="25" aria-valuemax="75" aria-valuenow="50" title="Glisser pour ajuster la largeur · Double-cliquer pour 50/50">
         <span class="split-resizer-grip" aria-hidden="true"></span>
       </div>
 

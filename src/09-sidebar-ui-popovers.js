@@ -984,6 +984,7 @@
   let draggedPageIndex = null;
 
   function renderPagesSidebar() {
+    syncSplitPrimaryNavigation();
     const allPages = getActiveNotebookPages();
     const subTab = state.pagesSubTab || 'pages';
     const filterBookmarks = subTab === 'bookmarks' || state.pagesFilterBookmarks;
@@ -1132,6 +1133,9 @@
     // Si on ferme/quitte un cahier PDF, libère ses instances PDF.js et ses rendus canvas de la RAM
     if (prevNbId && prevNbId !== nbId) {
       const activePdfIds = new Set(pages.map((p) => p.pdfId).filter(Boolean));
+      if (state.splitView.open) {
+        getSplitPanePages().forEach((page) => { if (page.pdfId) activePdfIds.add(page.pdfId); });
+      }
       const oldPdfIds = new Set(prevPages.map((p) => p.pdfId).filter(Boolean));
       const prevNb = state.notebooks.find((n) => n.id === prevNbId);
       if (prevNb && prevNb.pdfId) oldPdfIds.add(prevNb.pdfId);
