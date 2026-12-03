@@ -33760,14 +33760,20 @@
     const anchor = document.getElementById(splitPickerTriggerIds[state.splitView.pickerMode]);
     if (!pop || !anchor || typeof anchor.getBoundingClientRect !== 'function') return;
     const aR = anchor.getBoundingClientRect();
+    const pane = isTabMode ? null : anchor.closest?.('.split-primary-pane, .split-secondary-pane');
+    const paneRect = pane?.getBoundingClientRect();
+    const hasPaneBounds = paneRect && paneRect.width > 0;
+    pop.style.maxWidth = hasPaneBounds ? `${Math.max(1, paneRect.width - 16)}px` : '';
     const pR = pop.getBoundingClientRect();
-    const popW = pR.width > 0 ? pR.width : 300;
+    const popW = pop.offsetWidth || pR.width || 300;
     const popH = pR.height > 0 ? pR.height : 340;
     const vw = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1200;
     const vh = (typeof window !== 'undefined' && window.innerHeight) ? window.innerHeight : 800;
 
     let left = isTabMode ? Math.round(aR.left + aR.width * 0.5 - popW * 0.5) : Math.round(aR.left);
-    left = Math.max(12, Math.min(vw - popW - 12, left));
+    const leftBound = hasPaneBounds ? Math.max(8, paneRect.left + 8) : 12;
+    const rightBound = hasPaneBounds ? Math.min(vw - 8, paneRect.right - 8) : vw - 12;
+    left = Math.max(leftBound, Math.min(rightBound - popW, left));
     let top = Math.round(aR.bottom + 8);
     let flippedAbove = false;
     if (top + popH > vh - 12 && aR.top - popH - 8 >= 12) {
@@ -33917,6 +33923,8 @@
     const selectedNotebookId = sv.pickerMode === 'split' ? sv.notebookId : state.activeNotebookId;
     const openTabSet = new Set(state.openNotebookTabIds || []);
     const activeNbs = (state.notebooks || []).filter((n) => !n.trashedAt);
+    const selectedNotebook = activeNbs.find((nb) => nb.id === selectedNotebookId);
+    const selectedFolderIds = new Set(getFolderPath(selectedNotebook?.folderId).map((folder) => folder.id));
     const enrichNb = (nb) => {
       const pages = (state.pagesByNotebook.get(nb.id) || []).filter((p) => !p.trashedAt);
       const folderPath = getNotebookFolderPathLabel(nb);
@@ -33967,7 +33975,7 @@
 
       const right = document.createElement('span');
       right.className = 'split-nb-item-right';
-      if (doesFolderContainNotebook(fld.id, selectedNotebookId)) {
+      if (selectedFolderIds.has(fld.id)) {
         const dot = document.createElement('span');
         dot.className = 'split-nb-folder-active-dot';
         dot.title = 'Contient le fichier actuellement affiché';
