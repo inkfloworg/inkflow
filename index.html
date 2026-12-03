@@ -3146,13 +3146,12 @@ npm run build:linux  # Exporter en .AppImage / .deb</pre>
           </label>
           <div class="app-settings-row" id="settingsAutoAdvanceSpeedRow">
             <div class="app-settings-row-info">
-              <span class="app-settings-label">Cadence de l'avance auto</span>
+              <label class="app-settings-label" for="settingsAutoAdvanceDelay">Délai de l’avance automatique</label>
               <span class="app-settings-sub">Délai entre la sortie de portée du stylet et le glissement</span>
             </div>
-            <div class="gdrive-format-pills" id="settingsAutoAdvanceSpeedPills" role="radiogroup" aria-label="Cadence de l'avance automatique">
-              <button type="button" class="drive-format-pill" data-auto-advance-speed="fast" role="radio" aria-checked="false">Rapide</button>
-              <button type="button" class="drive-format-pill active" data-auto-advance-speed="normal" role="radio" aria-checked="true">Normale</button>
-              <button type="button" class="drive-format-pill" data-auto-advance-speed="slow" role="radio" aria-checked="false">Lente</button>
+            <div class="app-settings-delay-control">
+              <input type="range" class="range-slider" id="settingsAutoAdvanceDelay" min="200" max="1600" step="20" value="480" disabled />
+              <output id="settingsAutoAdvanceDelayValue" for="settingsAutoAdvanceDelay">480 ms</output>
             </div>
           </div>
           <label class="app-settings-row app-settings-toggle-row">

@@ -16179,6 +16179,24 @@ html.is-canvas-interacting .detente-page {
 /* ============================================================================
    AVANCE AUTOMATIQUE À L'ÉCRITURE (PARAMÈTRES & POPOVER BARRE D'OUTILS)
    ============================================================================ */
+.app-settings-delay-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 1 190px;
+}
+
+.app-settings-delay-control input {
+  min-width: 48px;
+  width: 100%;
+}
+
+.app-settings-delay-control output {
+  min-width: 7ch;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
 #settingsAutoAdvanceSpeedRow.is-disabled {
   opacity: 0.48;
   pointer-events: none;

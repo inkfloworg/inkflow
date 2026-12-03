@@ -3200,15 +3200,9 @@
         setAutoAdvanceWriting(Boolean(e.target.checked), { silent: false });
       }
     });
-    if (typeof document.querySelectorAll === 'function') {
-      document.querySelectorAll('#settingsAutoAdvanceSpeedPills [data-auto-advance-speed]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          if (typeof setAutoAdvanceSpeed === 'function') {
-            setAutoAdvanceSpeed(btn.dataset.autoAdvanceSpeed);
-          }
-        });
-      });
-    }
+    document.getElementById('settingsAutoAdvanceDelay')?.addEventListener('input', (e) => {
+      setAutoAdvanceDelayMs(Number(e.target.value));
+    });
     document.getElementById('chkSettingsAutoShape')?.addEventListener('change', (e) => {
       state.autoShapeEnabled = Boolean(e.target.checked);
       if (dom.autoShapeToggle) dom.autoShapeToggle.checked = state.autoShapeEnabled;

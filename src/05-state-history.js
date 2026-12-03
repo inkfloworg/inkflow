@@ -72,6 +72,7 @@
     eraserAutoDeselect: false,
     autoAdvanceWriting: false,
     autoAdvanceSpeed: 'normal',
+    autoAdvanceDelayMs: null,
     eraserFilters: { pen: true, pencil: true, highlighter: true, tape: true },
     lassoMode: 'freehand',
     lassoStartWorld: null,
@@ -2129,12 +2130,16 @@
     normal: 480,
     slow: 720
   };
+  const AUTO_ADVANCE_MIN_DELAY_MS = 200;
+  const AUTO_ADVANCE_MAX_DELAY_MS = 1600;
   const AUTO_ADVANCE_INFINITE_LINE_WIDTH = 980;
 
   const autoAdvanceRuntime = {
     timer: null,
     pending: false,
     penInRange: false,
+    penPointerId: null,
+    penTipDown: false,
     pageId: null,
     anchorScreenX: null,
     lineOriginWorldX: null,
@@ -2153,6 +2158,7 @@
           const parsed = JSON.parse(raw);
           if (parsed && typeof parsed === 'object') {
             state.autoAdvanceWriting = Boolean(parsed.enabled);
+            state.autoAdvanceDelayMs = normalizeAutoAdvanceDelay(parsed.delayMs);
             if (parsed.speed === 'fast' || parsed.speed === 'normal' || parsed.speed === 'slow') {
               state.autoAdvanceSpeed = parsed.speed;
             }
@@ -2168,14 +2174,20 @@
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem(AUTO_ADVANCE_STORAGE_KEY, JSON.stringify({
           enabled: Boolean(state.autoAdvanceWriting),
-          speed: state.autoAdvanceSpeed || 'normal'
+          speed: state.autoAdvanceSpeed || 'normal',
+          delayMs: state.autoAdvanceDelayMs
         }));
       }
     } catch (_) {}
   }
 
+  function normalizeAutoAdvanceDelay(value) {
+    if (!Number.isFinite(value)) return null;
+    return Math.max(AUTO_ADVANCE_MIN_DELAY_MS, Math.min(AUTO_ADVANCE_MAX_DELAY_MS, Math.round(value / 20) * 20));
+  }
+
   function getAutoAdvanceDelayMs() {
-    return AUTO_ADVANCE_DELAY_BY_SPEED[state.autoAdvanceSpeed] || AUTO_ADVANCE_DELAY_BY_SPEED.normal;
+    return state.autoAdvanceDelayMs ?? AUTO_ADVANCE_DELAY_BY_SPEED[state.autoAdvanceSpeed] ?? AUTO_ADVANCE_DELAY_BY_SPEED.normal;
   }
 
   function resetAutoAdvanceLineState() {
@@ -2216,8 +2228,17 @@
 
   function updateAutoAdvancePenPresence(e) {
     if (e.pointerType !== 'pen') return;
-    // Un pointerout entre deux éléments correspond encore à un stylet détecté.
-    const inRange = e.type !== 'pointerout' || e.relatedTarget != null;
+    const runtime = autoAdvanceRuntime;
+    if (e.type === 'pointerout') {
+      // Un déplacement vers un autre élément ou une sortie pendant le tracé ne suffit pas.
+      if (e.relatedTarget != null || runtime.penTipDown || runtime.penPointerId !== e.pointerId) return;
+      runtime.penPointerId = null;
+    } else {
+      runtime.penPointerId = e.pointerId;
+      if (e.type === 'pointerdown') runtime.penTipDown = true;
+      if (e.type === 'pointerup' || e.type === 'pointercancel') runtime.penTipDown = false;
+    }
+    const inRange = e.type !== 'pointerout';
     if (autoAdvanceRuntime.penInRange === inRange) return;
     autoAdvanceRuntime.penInRange = inRange;
     startAutoAdvanceDelay();
@@ -2226,7 +2247,6 @@
   function syncAutoAdvanceSwitchesUi() {
     if (typeof document === 'undefined') return;
     const enabled = Boolean(state.autoAdvanceWriting);
-    const speed = state.autoAdvanceSpeed || 'normal';
     const ids = ['gnAutoAdvanceSwitch', 'gnPencilAutoAdvanceSwitch', 'chkSettingsAutoAdvance', 'chkToolbarAutoAdvance'];
     for (let i = 0; i < ids.length; i++) {
       const el = document.getElementById(ids[i]);
@@ -2236,13 +2256,14 @@
     if (speedRow && speedRow.classList) {
       speedRow.classList.toggle('is-disabled', !enabled);
     }
-    if (typeof document.querySelectorAll === 'function') {
-      document.querySelectorAll('#settingsAutoAdvanceSpeedPills [data-auto-advance-speed]').forEach((btn) => {
-        const active = btn.dataset.autoAdvanceSpeed === speed;
-        btn.classList.toggle('active', active);
-        btn.setAttribute('aria-checked', active ? 'true' : 'false');
-      });
+    const delay = document.getElementById('settingsAutoAdvanceDelay');
+    const output = document.getElementById('settingsAutoAdvanceDelayValue');
+    if (delay) {
+      delay.disabled = !enabled;
+      delay.value = String(getAutoAdvanceDelayMs());
+      delay.setAttribute('aria-valuetext', `${delay.value} millisecondes`);
     }
+    if (output) output.textContent = `${getAutoAdvanceDelayMs()} ms`;
   }
 
   function setAutoAdvanceWriting(enabled, { silent = true } = {}) {
@@ -2259,14 +2280,20 @@
     return state.autoAdvanceWriting;
   }
 
+  function setAutoAdvanceDelayMs(value) {
+    state.autoAdvanceDelayMs = normalizeAutoAdvanceDelay(value);
+    saveAutoAdvancePrefs();
+    syncAutoAdvanceSwitchesUi();
+    startAutoAdvanceDelay();
+  }
+
   function setAutoAdvanceSpeed(speed) {
     if (speed === 'fast' || speed === 'normal' || speed === 'slow') {
       state.autoAdvanceSpeed = speed;
     } else {
       state.autoAdvanceSpeed = 'normal';
     }
-    saveAutoAdvancePrefs();
-    syncAutoAdvanceSwitchesUi();
+    setAutoAdvanceDelayMs(null);
     return state.autoAdvanceSpeed;
   }
 
@@ -2504,6 +2531,7 @@
   function getAutoAdvanceState() {
     return {
       enabled: Boolean(state.autoAdvanceWriting),
+      penInRange: autoAdvanceRuntime.penInRange,
       speed: state.autoAdvanceSpeed || 'normal',
       delayMs: getAutoAdvanceDelayMs(),
       hasPendingTimer: Boolean(autoAdvanceRuntime.timer),

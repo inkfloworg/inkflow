@@ -4714,9 +4714,15 @@
     bindGoodNotesTextSubBarEvents();
     bindGoodNotesLassoSubBarEvents();
     bindSplitViewEvents();
-    for (const type of ['pointerover', 'pointermove', 'pointerdown', 'pointerout']) {
+    for (const type of ['pointerover', 'pointermove', 'pointerdown', 'pointerup', 'pointercancel', 'pointerout']) {
       window.addEventListener(type, updateAutoAdvancePenPresence, { capture: true, passive: true });
     }
+    window.addEventListener('blur', () => {
+      cancelAutoAdvanceTimer(true);
+      autoAdvanceRuntime.penPointerId = null;
+      autoAdvanceRuntime.penTipDown = false;
+      autoAdvanceRuntime.penInRange = false;
+    });
     dom.inkCanvas.addEventListener('pointerdown', handlePointerDown, { passive: false });
     dom.inkCanvas.addEventListener('pointermove', handlePointerMove, { passive: false });
     dom.inkCanvas.addEventListener('pointerup', handlePointerUpOrCancel);

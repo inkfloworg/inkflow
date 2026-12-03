@@ -3305,8 +3305,15 @@ async function runTests() {
       };
       page.strokes.push(word2);
       penEvent('pointerdown');
+      penEvent('pointerout');
+      assert.equal(api.getAutoAdvanceState().penInRange, true, 'Une sortie pendant le contact ne termine pas le survol');
       penEvent('pointerup');
       api.scheduleAutoAdvanceAfterStroke(word2, page);
+      const delaySlider = sandbox.document.getElementById('settingsAutoAdvanceDelay');
+      delaySlider.value = '800';
+      delaySlider.dispatchEvent({ type: 'input', target: delaySlider });
+      assert.equal(api.getAutoAdvanceState().delayMs, 800);
+      assert.equal(sandbox.document.getElementById('settingsAutoAdvanceDelayValue').textContent, '800 ms');
       const panXBeforeRight = st.panX;
       const panYBeforeRight = st.panY;
       assert.equal(api.getAutoAdvanceState().hasPendingTimer, false, 'Le lever de pointe ne déclenche pas le délai');
@@ -3317,10 +3324,13 @@ async function runTests() {
 
       penEvent('pointerout');
       assert.equal(api.getAutoAdvanceState().hasPendingTimer, true, 'La sortie de portée démarre le délai');
+      await new Promise((resolve) => setTimeout(resolve, 520));
+      assert.equal(st.panX, panXBeforeRight, 'Le délai choisi de 800 ms retient encore la page');
       penEvent('pointerover');
       assert.equal(api.getAutoAdvanceState().hasPendingTimer, false, 'Revenir en survol suspend à nouveau l’avance');
       sandbox.dispatchEvent({ type: 'pointerout', pointerType: 'mouse', relatedTarget: null });
       assert.equal(api.getAutoAdvanceState().hasPendingTimer, false, 'La souris ne modifie pas la détection du stylet');
+      api.setAutoAdvanceSpeed('fast');
       penEvent('pointerout');
       await new Promise((resolve) => setTimeout(resolve, 560));
       assert.ok(st.panX < panXBeforeRight - 50, `La vue doit glisser vers la droite (panX ${panXBeforeRight} -> ${st.panX})`);
