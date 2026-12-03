@@ -802,7 +802,16 @@ async function runVerification() {
   }
 
   // Vérification Split View (ouverture, zoom boutons + barre flottante + pinch 2 doigts + Ctrl+Molette, échange, fermeture)
-  const splitOpened = api.openSplitView();
+  const splitToggleIndex = html.indexOf('id="btnToggleSplitView"');
+  if (!(html.indexOf('id="gnBarRight"') < splitToggleIndex && splitToggleIndex < html.indexOf('id="docTabsBar"')) ||
+      !api.getToolbarCustomizationConfig().rightOrder.includes('btnToggleSplitView')) {
+    throw new Error('Le bouton Vue divisée doit faire partie des actions de droite de la barre d’outils');
+  }
+  api.setDocTabsVisibility(false);
+  const splitToggle = sandbox.document.getElementById('btnToggleSplitView');
+  splitToggle.dispatchEvent({ type: 'click', stopPropagation() {} });
+  const splitOpened = splitToggle.getAttribute('aria-pressed') === 'true';
+  api.setDocTabsVisibility(true);
   if (!splitOpened || !state.splitView.open) {
     throw new Error('L\'ouverture de la Vue divisée (Split View) a échoué');
   }

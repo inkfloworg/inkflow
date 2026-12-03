@@ -4385,7 +4385,8 @@
     { id: 'btnOpenRecognition', label: 'Reconnaissance IA / LaTeX' },
     { id: 'btnPaperSettings', label: 'Modèles & fonds de page' },
     { id: 'btnThemeToggle', label: 'Thème Clair / Sombre' },
-    { id: 'btnFullscreenToggle', label: 'Plein écran' }
+    { id: 'btnFullscreenToggle', label: 'Plein écran' },
+    { id: 'btnToggleSplitView', label: 'Vue divisée' }
   ];
 
   function createDefaultToolbarConfig() {

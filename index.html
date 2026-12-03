@@ -309,7 +309,7 @@
             </button>
           </div>
 
-          <!-- ZONE DROITE : Lecture seule, Recherche, IA, Papier, Thème, Plein écran & Personnalisation -->
+          <!-- ZONE DROITE : Lecture seule, Recherche, IA, Papier, Thème, Plein écran, Vue divisée & Personnalisation -->
           <div class="gn-bar-group gn-bar-right" id="gnBarRight">
             <button class="tool-btn gn-icon-only" id="btnReadOnlyToggle" type="button" title="Mode lecture seule (verrouiller l'écriture)" aria-label="Basculer le mode lecture seule" aria-pressed="false">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -368,6 +368,13 @@
               <span class="gn-sr-label">Plein écran</span>
             </button>
 
+            <button class="tool-btn gn-icon-only" id="btnToggleSplitView" type="button" title="Vue divisée — Afficher 2 cahiers côte à côte (Ctrl+\)" aria-label="Basculer la vue divisée" aria-pressed="false">
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="16" rx="2.5"></rect>
+                <line x1="12" y1="4" x2="12" y2="20"></line>
+              </svg>
+            </button>
+
             <button class="tool-btn gn-icon-only" id="btnCustomizeToolbar" type="button" title="Personnaliser la barre d'outils" aria-label="Personnaliser la barre d'outils">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <line x1="4" y1="7" x2="20" y2="7"></line>
@@ -393,13 +400,6 @@
               </svg>
             </button>
           </div>
-          <button class="doc-tab-split-btn" id="btnToggleSplitView" type="button" title="Vue divisée — Afficher 2 cahiers côte à côte (Ctrl+\)" aria-label="Basculer la vue divisée" aria-pressed="false">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="3" y="4" width="18" height="16" rx="2.5"></rect>
-              <line x1="12" y1="4" x2="12" y2="20"></line>
-            </svg>
-            <span>Split View</span>
-          </button>
         </div>
 
         <!-- POPOVER D'OPTIONS D'OUTIL (MASQUÉ PAR DÉFAUT, S'OUVRE UNIQUEMENT AU CLIC) -->
