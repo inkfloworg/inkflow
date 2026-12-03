@@ -230,11 +230,12 @@
     const railTint = ['r', 'g', 'b'].map((channel) => (defaultSurface[channel] * 0.74 + surface[channel] * 0.26) / 255);
     railTint.push(dark ? 0.86 : 0.68);
 
-    const bubbles = root.getAttribute('data-toolbar-layout') === 'bubbles';
-    const lenses = bubbles ? [...bar.querySelectorAll('.tool-btn')].map((btn) => {
+    const layout = root.getAttribute('data-toolbar-layout');
+    const selector = layout === 'groups' ? '.gn-bar-group, .perso-preview-group' : '.tool-btn';
+    const lenses = (layout === 'bubbles' || layout === 'groups') ? [...bar.querySelectorAll(selector)].map((btn) => {
       const button = btn.getBoundingClientRect();
       return { x: button.left - rect.left, y: button.top - rect.top, width: button.width, height: button.height,
-        radius: Math.min(button.width, button.height) / 2, btn };
+        radius: Math.min(button.width, button.height) / 2, btn: layout === 'bubbles' ? btn : null };
     }).filter((lens) => lens.width > 0 && lens.height > 0 && lens.x + rect.left + lens.width > barRect.left && lens.x + rect.left < barRect.right)
       : [{ x: barRect.left - rect.left + 7, y: barRect.top - rect.top + 3,
         width: barRect.width - 14, height: barRect.height - 6, radius: 21, btn: null }];

@@ -4460,7 +4460,7 @@
             toolbarCustomConfig = {
               position: parsed.position === 'bottom' ? 'bottom' : 'top',
               showDocTabs: parsed.showDocTabs !== false,
-              layout: parsed.layout === 'bubbles' ? 'bubbles' : def.layout,
+              layout: ['bubbles', 'groups'].includes(parsed.layout) ? parsed.layout : def.layout,
               finish: normalizeToolbarFinish(parsed.finish),
               surfaceColor: normalizeToolbarColor(parsed.surfaceColor),
               activeColor: normalizeToolbarColor(parsed.activeColor),
@@ -4541,7 +4541,7 @@
     activeColor = toolbarCustomConfig.activeColor
   }) {
     const appearance = {
-      layout: layout === 'bubbles' ? 'bubbles' : 'bar',
+      layout: ['bubbles', 'groups'].includes(layout) ? layout : 'bar',
       finish: normalizeToolbarFinish(finish),
       surfaceColor: normalizeToolbarColor(surfaceColor),
       activeColor: normalizeToolbarColor(activeColor)
@@ -5241,6 +5241,7 @@
             <div class="gdrive-format-pills" role="group" aria-label="Style de la barre d'outils">
               <button type="button" class="drive-format-pill${tbCfg.layout === 'bar' ? ' active' : ''}" data-perso-tb-layout="bar" aria-pressed="${tbCfg.layout === 'bar'}">Bandeau</button>
               <button type="button" class="drive-format-pill${tbCfg.layout === 'bubbles' ? ' active' : ''}" data-perso-tb-layout="bubbles" aria-pressed="${tbCfg.layout === 'bubbles'}">Bulles</button>
+              <button type="button" class="drive-format-pill${tbCfg.layout === 'groups' ? ' active' : ''}" data-perso-tb-layout="groups" aria-pressed="${tbCfg.layout === 'groups'}">Trois bulles</button>
             </div>
           </div>
 
@@ -5255,8 +5256,10 @@
 
           <div class="perso-toolbar-stage" aria-hidden="true">
             <div class="perso-toolbar-preview">
-              ${['toolPen', 'toolEraser', 'toolShape', 'toolText'].map((id, i) => `
-                <span class="tool-btn${i === 0 ? ' active' : ''}">${document.getElementById(id)?.querySelector('svg')?.outerHTML || ''}</span>
+              ${[['btnUndo'], ['toolPen', 'toolEraser'], ['btnReadOnlyToggle']].map((group) => `
+                <span class="perso-preview-group">${group.map((id) => `
+                  <span class="tool-btn${id === 'toolPen' ? ' active' : ''}">${document.getElementById(id)?.querySelector('svg')?.outerHTML || ''}</span>
+                `).join('')}</span>
               `).join('')}
             </div>
           </div>

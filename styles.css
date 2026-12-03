@@ -16799,7 +16799,7 @@ html[data-toolbar-active]:not([data-toolbar-active="theme"]) .unified-top-bar .t
   border-color: color-mix(in srgb, currentColor 32%, transparent);
 }
 
-html[data-toolbar-layout="bubbles"] :is(.gn-header .unified-top-bar, .perso-toolbar-preview) {
+html:is([data-toolbar-layout="bubbles"], [data-toolbar-layout="groups"]) :is(.gn-header .unified-top-bar, .perso-toolbar-preview) {
   background: transparent;
   border-color: transparent;
   box-shadow: none;
@@ -16868,6 +16868,38 @@ html[data-toolbar-layout="bubbles"] #btnToggleSidebar > span {
 
 [data-theme="dark"] .perso-toolbar-preview {
   background: #1e2028;
+}
+
+.perso-preview-group {
+  display: contents;
+}
+
+html[data-toolbar-layout="groups"] .perso-toolbar-preview {
+  justify-content: space-between;
+}
+
+html[data-toolbar-layout="groups"] .perso-preview-group {
+  display: inline-flex;
+  align-items: center;
+}
+
+html[data-toolbar-layout="groups"] :is(.unified-top-bar .gn-bar-group, .perso-preview-group) {
+  padding: 2px 6px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--toolbar-surface, var(--toolbar-finish-surface, var(--surface-panel-solid)));
+  box-shadow: var(--toolbar-material-shadow, 0 2px 5px rgba(0,0,0,.12));
+}
+
+html[data-toolbar-layout="groups"][data-toolbar-finish="liquid-glass"] :is(.unified-top-bar .gn-bar-group, .perso-preview-group) {
+  background: var(--toolbar-glass-shine), var(--toolbar-surface, var(--toolbar-finish-surface));
+  border-color: var(--toolbar-glass-edge);
+}
+
+html[data-toolbar-layout="groups"][data-toolbar-finish="liquid-glass"] .toolbar-glass-ready :is(.gn-bar-group, .perso-preview-group) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
 }
 
 .perso-toolbar-preview .tool-btn {
