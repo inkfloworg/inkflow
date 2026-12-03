@@ -95,7 +95,6 @@
       panStartOffset: { x: 0, y: 0 },
       pickerOpen: false,
       pickerMode: 'split',
-      pickerNotebookId: null,
       sortMode: 'folders',
       searchQuery: '',
       browseFolderId: null
