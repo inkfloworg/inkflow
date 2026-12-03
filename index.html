@@ -130,7 +130,7 @@
           <span id="strokeCountBadge" class="sb-count-pill">0 éléments</span>
         </div>
         <div class="sb-footer-icon-bar">
-          <button class="sb-footer-btn" id="btnExportPdfSidebar" type="button" title="Exporter le cahier annoté en PDF">
+          <button class="sb-footer-btn" id="btnExportPdfSidebar" type="button" title="Options d’export PDF, SVG et PNG" aria-haspopup="dialog" aria-controls="exportPopover">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
               <polyline points="7 10 12 15 17 10"></polyline>
@@ -309,7 +309,7 @@
             </button>
           </div>
 
-          <!-- ZONE DROITE : Lecture seule, Recherche, IA, Papier, Export, Thème, Plein écran & Personnalisation -->
+          <!-- ZONE DROITE : Lecture seule, Recherche, IA, Papier, Thème, Plein écran & Personnalisation -->
           <div class="gn-bar-group gn-bar-right" id="gnBarRight">
             <button class="tool-btn gn-icon-only" id="btnReadOnlyToggle" type="button" title="Mode lecture seule (verrouiller l'écriture)" aria-label="Basculer le mode lecture seule" aria-pressed="false">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -343,15 +343,6 @@
                 <line x1="9.5" y1="3" x2="9.5" y2="21" stroke-opacity="0.7"></line>
               </svg>
               <span class="gn-sr-label">Fonds</span>
-            </button>
-
-            <button class="tool-btn gn-icon-only" id="btnExportMenu" title="Exporter (PDF annoté, SVG, PNG)">
-              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 3.2v11.3"></path>
-                <path d="M8.4 6.8L12 3.2l3.6 3.6"></path>
-                <path d="M5 12.2v6.2A2.4 2.4 0 0 0 7.4 20.8h9.2a2.4 2.4 0 0 0 2.4-2.4v-6.2"></path>
-              </svg>
-              <span class="gn-sr-label">Export</span>
             </button>
 
             <button class="tool-btn gn-icon-only" id="btnThemeToggle" title="Basculer le thème Clair / Sombre">
@@ -1762,9 +1753,9 @@
       </div>
 
       <!-- POPOVER : EXPORTATION -->
-      <div class="popover-panel hidden toolbar-panel" id="exportPopover" style="width:295px;">
+      <div class="popover-panel hidden toolbar-panel" id="exportPopover" role="dialog" aria-labelledby="exportPopoverTitle">
         <div class="popover-title">
-          <span>Exporter &amp; Gestion PDF</span>
+          <span id="exportPopoverTitle">Exporter &amp; Gestion PDF</span>
           <button class="icon-btn-tiny" id="btnCloseExportPopover">✕</button>
         </div>
         <button class="paper-option-btn" id="btnExportPdf" style="width:100%;border-color:var(--accent-primary);color:var(--accent-primary);font-weight:700;">

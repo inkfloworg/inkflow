@@ -849,7 +849,6 @@
     btnUndo: document.getElementById('btnUndo'),
     btnRedo: document.getElementById('btnRedo'),
     btnPaperSettings: document.getElementById('btnPaperSettings'),
-    btnExportMenu: document.getElementById('btnExportMenu'),
     btnThemeToggle: document.getElementById('btnThemeToggle'),
     btnReadOnlyToggle: document.getElementById('btnReadOnlyToggle'),
     btnFullscreenToggle: document.getElementById('btnFullscreenToggle'),

@@ -5232,7 +5232,7 @@
       scheduleSaveActivePage();
     }));
 
-    dom.btnExportMenu.addEventListener('click', () => {
+    dom.btnExportPdfSidebar?.addEventListener('click', () => {
       state.toolOptionsOpen = false;
       updateToolbarActiveState();
       dom.paperPopover.classList.add('hidden');
@@ -5329,11 +5329,6 @@
     if (dom.btnExportPdf) {
       dom.btnExportPdf.addEventListener('click', () => {
         dom.exportPopover.classList.add('hidden');
-        exportAnnotatedPdfWithPdfLib('notebook', true);
-      });
-    }
-    if (dom.btnExportPdfSidebar) {
-      dom.btnExportPdfSidebar.addEventListener('click', () => {
         exportAnnotatedPdfWithPdfLib('notebook', true);
       });
     }

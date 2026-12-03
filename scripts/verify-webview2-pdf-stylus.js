@@ -443,6 +443,14 @@ async function runVerification() {
     ]
   });
 
+  const exportPanel = sandbox.document.getElementById('exportPopover');
+  const sidebarExport = sandbox.document.getElementById('btnExportPdfSidebar');
+  exportPanel.classList.add('hidden');
+  sidebarExport.dispatchEvent({ type: 'click' });
+  if (exportPanel.classList.contains('hidden')) throw new Error('Le bouton PDF de la bibliothèque doit ouvrir le menu Exporter');
+  sandbox.document.getElementById('btnCloseExportPopover').dispatchEvent({ type: 'click' });
+  if (!exportPanel.classList.contains('hidden')) throw new Error('Le menu Exporter doit pouvoir se fermer');
+
   const exportedBytes = await api.exportAnnotatedPdfWithPdfLib('notebook', true);
   if (!exportedBytes || exportedBytes.byteLength < 1000 || savedTauriFiles.length === 0) {
     throw new Error('L\'exportation PDF via pdf-lib + Tauri v2 save_binary_file a échoué');

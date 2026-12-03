@@ -1988,6 +1988,14 @@ html, body {
   display: none;
 }
 
+#exportPopover {
+  top: auto;
+  right: auto;
+  bottom: 14px;
+  left: 14px;
+  width: min(295px, calc(100% - 28px));
+}
+
 .popover-title {
   font-size: 13px;
   font-weight: 700;

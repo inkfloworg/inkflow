@@ -4384,7 +4384,6 @@
     { id: 'btnPdfSearch', label: 'Recherche (Ctrl+F)' },
     { id: 'btnOpenRecognition', label: 'Reconnaissance IA / LaTeX' },
     { id: 'btnPaperSettings', label: 'Modèles & fonds de page' },
-    { id: 'btnExportMenu', label: 'Exporter' },
     { id: 'btnThemeToggle', label: 'Thème Clair / Sombre' },
     { id: 'btnFullscreenToggle', label: 'Plein écran' }
   ];
