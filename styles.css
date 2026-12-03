@@ -17091,3 +17091,68 @@ html[data-toolbar-finish="liquid-glass"][data-toolbar-layout="bubbles"] .gn-head
   box-shadow: none;
   transform: none;
 }
+
+html[data-toolbar-finish]:not([data-toolbar-finish="classic"]) .toolbar-panel {
+  --toolbar-panel-surface: color-mix(in srgb, var(--toolbar-surface, var(--toolbar-finish-surface)) 26%, var(--toolbar-finish-surface));
+}
+
+html[data-toolbar-finish="liquid-glass"] .toolbar-panel {
+  background: var(--toolbar-glass-shine), color-mix(in srgb, var(--toolbar-panel-surface) 90%, transparent);
+  border-color: var(--toolbar-glass-edge);
+  box-shadow: var(--toolbar-glass-shadow);
+  backdrop-filter: blur(14px) saturate(145%);
+  -webkit-backdrop-filter: blur(14px) saturate(145%);
+}
+
+html[data-toolbar-finish="liquid-glass"] .toolbar-glass-rail {
+  border-radius: 999px;
+  animation: none;
+}
+
+html[data-toolbar-finish="liquid-glass"] .gn-header.toolbar-glass-ready > .toolbar-glass-rail.toolbar-glass-lit {
+  position: relative;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+html[data-toolbar-finish="liquid-glass"]:is(.is-canvas-interacting, .is-fullscreen) .toolbar-panel {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+html[data-toolbar-finish="material-expressive"] .toolbar-panel {
+  background: var(--toolbar-panel-surface);
+  border-color: color-mix(in srgb, var(--toolbar-finish-ink) 23%, transparent);
+  border-radius: 22px;
+  box-shadow: var(--toolbar-material-shadow);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+html[data-toolbar-finish]:not([data-toolbar-finish="classic"]) .toolbar-panel :is(
+  .gn-subtool-btn, .gn-thick-btn, .gn-shape-btn, .gn-eraser-size-btn,
+  .gn-text-icon-btn, .gn-lasso-mode-btn, .size-dot-btn
+).active {
+  background-color: var(--toolbar-active, var(--toolbar-finish-selected));
+  color: var(--toolbar-active-ink, var(--toolbar-finish-selected-ink));
+}
+
+html[data-toolbar-finish="liquid-glass"] .toolbar-glass-rail :is(.gn-subtool-btn, .gn-thick-btn, .gn-shape-btn, .gn-text-icon-btn, .gn-lasso-mode-btn).active {
+  background-image: var(--toolbar-glass-shine);
+}
+
+html[data-toolbar-finish="material-expressive"] .toolbar-glass-rail :is(.gn-subtool-btn, .gn-thick-btn, .gn-shape-btn, .gn-eraser-size-btn, .gn-text-icon-btn, .gn-lasso-mode-btn, .size-dot-btn).active {
+  border-radius: 14px;
+  box-shadow: var(--toolbar-material-shadow);
+}
+
+html[data-toolbar-finish]:not([data-toolbar-finish="classic"]) .toolbar-panel > :is(
+  .gn-pen-popover-caret, .gn-stroke-popover-caret, .gn-eraser-popover-caret,
+  .gn-lasso-popover-caret, .gn-color-popover-caret, .split-ro-popover-caret, .split-nb-popover-caret
+) {
+  background: var(--toolbar-panel-surface);
+  border-color: color-mix(in srgb, var(--toolbar-finish-ink) 23%, transparent);
+}

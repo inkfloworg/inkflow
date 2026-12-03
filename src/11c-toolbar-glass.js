@@ -21,6 +21,7 @@
       uniform vec2 uSize;
       uniform vec4 uSurfaceTint;
       uniform vec4 uActiveTint;
+      uniform vec4 uRailTint;
       out vec2 vPoint;
       flat out vec4 vLens;
       flat out float vRadius;
@@ -31,7 +32,7 @@
         vPoint = aLens.xy + corner * (aLens.zw + 1.0);
         vLens = aLens;
         vRadius = aOptics.x;
-        vTint = mix(uSurfaceTint, uActiveTint, aOptics.y);
+        vTint = aOptics.y == 2.0 ? uRailTint : mix(uSurfaceTint, uActiveTint, aOptics.y);
         gl_Position = vec4(vPoint / uSize * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0);
       }`;
     const fragmentSource = `#version 300 es
@@ -93,7 +94,7 @@
     }
     gl.useProgram(program);
     const uniforms = Object.fromEntries(
-      ['Size', 'Padding', 'SurfaceTint', 'ActiveTint', 'Pointer'].map((name) =>
+      ['Size', 'Padding', 'SurfaceTint', 'ActiveTint', 'RailTint', 'Pointer'].map((name) =>
         [name, gl.getUniformLocation(program, 'u' + name)])
     );
     const texture = gl.createTexture();
@@ -185,14 +186,25 @@
     }
   }
 
-  function prepareToolbarGlassScene(renderer, bar, rect) {
-    if (rect.width <= 0 || rect.height <= 0) return null;
+  function prepareToolbarGlassScene(renderer, bar, barRect, rails) {
+    const rect = { left: barRect.left, top: barRect.top, right: barRect.right, bottom: barRect.bottom };
+    for (const { bounds } of rails) {
+      rect.left = Math.min(rect.left, bounds.left);
+      rect.top = Math.min(rect.top, bounds.top);
+      rect.right = Math.max(rect.right, bounds.right);
+      rect.bottom = Math.max(rect.bottom, bounds.bottom);
+    }
+    rect.width = rect.right - rect.left;
+    rect.height = rect.bottom - rect.top;
     const { canvas, gl, uniforms } = renderer;
     const host = bar.parentElement;
     if (renderer.host !== host) {
       renderer.host?.classList.remove('toolbar-glass-ready');
       bar.before(canvas);
       renderer.host = host;
+    }
+    for (const { element } of renderer.scene?.rails || []) {
+      if (!rails.some((rail) => rail.element === element)) element.classList.remove('toolbar-glass-lit');
     }
     const hostRect = host.getBoundingClientRect();
     canvas.style.left = (rect.left - hostRect.left - host.clientLeft) + 'px';
@@ -209,22 +221,30 @@
     const dark = root.getAttribute('data-theme') === 'dark';
     const style = getComputedStyle(root);
     const customSurface = normalizeToolbarColor(style.getPropertyValue('--toolbar-surface').trim());
-    const surface = parseHexRgb(customSurface || (dark ? '#23384e' : '#e7f2ff'));
+    const defaultSurface = parseHexRgb(dark ? '#23384e' : '#e7f2ff');
+    const surface = customSurface ? parseHexRgb(customSurface) : defaultSurface;
     const selected = parseHexRgb(style.getPropertyValue('--toolbar-active').trim() || (dark ? '#305c79' : '#c4e6fa'));
     const makeTint = (color, opacity) => [color.r / 255, color.g / 255, color.b / 255, opacity];
     const surfaceTint = makeTint(surface, customSurface ? 0.72 : dark ? 0.66 : 0.49);
     const activeTint = makeTint(selected, 0.80);
+    const railTint = ['r', 'g', 'b'].map((channel) => (defaultSurface[channel] * 0.74 + surface[channel] * 0.26) / 255);
+    railTint.push(dark ? 0.86 : 0.68);
 
     const bubbles = root.getAttribute('data-toolbar-layout') === 'bubbles';
     const lenses = bubbles ? [...bar.querySelectorAll('.tool-btn')].map((btn) => {
       const button = btn.getBoundingClientRect();
       return { x: button.left - rect.left, y: button.top - rect.top, width: button.width, height: button.height,
         radius: Math.min(button.width, button.height) / 2, btn };
-    }).filter((lens) => lens.width > 0 && lens.height > 0 && lens.x + lens.width > 0 && lens.x < rect.width)
-      : [{ x: 7, y: 3, width: rect.width - 14, height: rect.height - 6, radius: 21, btn: null }];
+    }).filter((lens) => lens.width > 0 && lens.height > 0 && lens.x + rect.left + lens.width > barRect.left && lens.x + rect.left < barRect.right)
+      : [{ x: barRect.left - rect.left + 7, y: barRect.top - rect.top + 3,
+        width: barRect.width - 14, height: barRect.height - 6, radius: 21, btn: null }];
+    for (const { bounds } of rails) {
+      lenses.push({ x: bounds.left - rect.left, y: bounds.top - rect.top,
+        width: bounds.width, height: bounds.height, radius: Math.min(bounds.width, bounds.height) / 2, rail: true });
+    }
     const instances = new Float32Array(lenses.length * TOOLBAR_GLASS_LENS_STRIDE);
-    lenses.forEach(({ x, y, width: w, height: h, radius, btn }, index) => {
-      instances.set([x + w / 2, y + h / 2, w / 2, h / 2, radius, btn?.classList.contains('active') ? 1 : 0],
+    lenses.forEach(({ x, y, width: w, height: h, radius, btn, rail }, index) => {
+      instances.set([x + w / 2, y + h / 2, w / 2, h / 2, radius, rail ? 2 : btn?.classList.contains('active') ? 1 : 0],
         index * TOOLBAR_GLASS_LENS_STRIDE);
     });
     gl.bufferData(gl.ARRAY_BUFFER, instances, gl.DYNAMIC_DRAW);
@@ -232,7 +252,8 @@
     gl.uniform2f(uniforms.Size, rect.width, rect.height);
     gl.uniform4fv(uniforms.SurfaceTint, surfaceTint);
     gl.uniform4fv(uniforms.ActiveTint, activeTint);
-    return { bar, rect, devicePixelRatio: window.devicePixelRatio, dark, lenses, instances };
+    gl.uniform4fv(uniforms.RailTint, railTint);
+    return { bar, barRect, rails, rect, devicePixelRatio: window.devicePixelRatio, dark, lenses, instances };
   }
 
   function drawToolbarGlass(renderer, rect) {
@@ -240,7 +261,8 @@
     const pointer = toolbarGlassPointer;
     let selectionChanged = false;
     scene.lenses.forEach(({ btn }, index) => {
-      const selected = btn?.classList.contains('active') ? 1 : 0;
+      if (!btn) return;
+      const selected = btn.classList.contains('active') ? 1 : 0;
       const slot = index * TOOLBAR_GLASS_LENS_STRIDE + 5;
       if (scene.instances[slot] !== selected) {
         scene.instances[slot] = selected;
@@ -252,6 +274,11 @@
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, scene.lenses.length);
     if (!renderer.host.classList.contains('toolbar-glass-ready')) renderer.host.classList.add('toolbar-glass-ready');
+    for (const { element } of scene.rails) element.classList.add('toolbar-glass-lit');
+  }
+
+  function sameToolbarGlassBounds(a, b) {
+    return a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height;
   }
 
   function renderToolbarGlassFrame() {
@@ -274,16 +301,20 @@
     }
     const renderer = toolbarGlassRenderer;
     if (renderer.gl.isContextLost()) return;
-    const rect = bar.getBoundingClientRect();
-    const oldRect = renderer.scene?.rect;
-    if (toolbarGlassLayoutDirty || renderer.scene?.bar !== bar ||
-        rect.width !== oldRect.width || rect.height !== oldRect.height || rect.left !== oldRect.left || rect.top !== oldRect.top ||
-        renderer.scene.devicePixelRatio !== window.devicePixelRatio) {
-      renderer.scene = prepareToolbarGlassScene(renderer, bar, rect);
-      if (!renderer.scene) return;
+    const barRect = bar.getBoundingClientRect();
+    if (barRect.width <= 0 || barRect.height <= 0) return;
+    const rails = preview ? [] : [...bar.parentElement.querySelectorAll('.toolbar-glass-rail:not(.hidden)')]
+      .map((element) => ({ element, bounds: element.getBoundingClientRect() }))
+      .filter(({ bounds }) => bounds.width > 0 && bounds.height > 0);
+    const scene = renderer.scene;
+    if (toolbarGlassLayoutDirty || scene?.bar !== bar || !sameToolbarGlassBounds(barRect, scene.barRect) ||
+        scene.devicePixelRatio !== window.devicePixelRatio || rails.length !== scene.rails.length ||
+        rails.some((rail, index) => rail.element !== scene.rails[index].element || !sameToolbarGlassBounds(rail.bounds, scene.rails[index].bounds))) {
+      renderer.scene = prepareToolbarGlassScene(renderer, bar, barRect, rails);
       toolbarGlassLayoutDirty = false;
       toolbarGlassBackdropDirty = true;
     }
+    const { rect } = renderer.scene;
     if (toolbarGlassBackdropDirty) {
       captureToolbarGlassBackdrop(renderer, rect, preview, renderer.scene.dark);
       toolbarGlassBackdropDirty = false;
@@ -309,12 +340,13 @@
 
   function bindToolbarGlassPointer(bar) {
     if (!bar) return;
-    bar.addEventListener('pointermove', (event) => {
+    const surface = bar.parentElement?.classList.contains('gn-header') ? bar.parentElement : bar;
+    surface.addEventListener('pointermove', (event) => {
       if (document.documentElement.getAttribute('data-toolbar-finish') !== 'liquid-glass') return;
       toolbarGlassPointer = { x: event.clientX, y: event.clientY };
       requestToolbarGlassRender(false);
     }, { passive: true });
-    bar.addEventListener('pointerleave', () => {
+    surface.addEventListener('pointerleave', () => {
       toolbarGlassPointer = null;
       requestToolbarGlassRender(false);
     });
@@ -327,8 +359,9 @@
     toolbarGlassLayoutDirty = true;
     toolbarGlassBackdropDirty = true;
     if (!toolbarGlassRenderer) return;
-    const { gl, program, texture, lensBuffer, canvas, host } = toolbarGlassRenderer;
+    const { gl, program, texture, lensBuffer, canvas, host, scene } = toolbarGlassRenderer;
     host?.classList.remove('toolbar-glass-ready');
+    for (const { element } of scene?.rails || []) element.classList.remove('toolbar-glass-lit');
     gl.deleteProgram(program);
     gl.deleteTexture(texture);
     gl.deleteBuffer(lensBuffer);

@@ -412,7 +412,7 @@
         </div>
 
         <!-- POPOVER D'OPTIONS D'OUTIL (MASQUÉ PAR DÉFAUT, S'OUVRE UNIQUEMENT AU CLIC) -->
-        <div class="sub-dock hidden" id="toolOptionsDock">
+        <div class="sub-dock hidden toolbar-panel toolbar-glass-rail" id="toolOptionsDock">
           <div class="swatch-group gn-subbar-colors" id="colorPaletteGroup">
             <div class="gn-color-slots-list" id="dockColorSlotsList"></div>
             <button class="gn-add-color-btn" id="dockAddColorBtn" type="button" title="Ajouter une couleur sélectionnable" aria-label="Ajouter une couleur">
@@ -527,7 +527,7 @@
         </div>
 
         <!-- SOUS-BARRE FLOTTANTE STYLE GOODNOTES (Stylo, Crayon, Surligneur, Ruban, Formes | 3 Épaisseurs | Couleurs) -->
-        <div class="gn-pen-subbar hidden" id="gnPenSubBar" role="toolbar" aria-label="Barre rapide d'écriture">
+        <div class="gn-pen-subbar hidden toolbar-panel toolbar-glass-rail" id="gnPenSubBar" role="toolbar" aria-label="Barre rapide d'écriture">
           <div class="gn-subbar-tools">
             <button class="gn-subtool-btn active" id="gnSubToolPen" data-subtool="pen" data-penstyle="fountain" title="Stylo (cliquer pour ouvrir les réglages du stylo)">
               <span class="gn-subtool-icon-wrap">
@@ -642,7 +642,7 @@
         </div>
 
         <!-- POPOVER RÉGLAGES DU STYLO & GESTES AU STYLET (STYLE GOODNOTES) -->
-        <div class="gn-pen-popover hidden" id="gnPenPopover" role="dialog" aria-label="Réglages du stylo">
+        <div class="gn-pen-popover hidden toolbar-panel" id="gnPenPopover" role="dialog" aria-label="Réglages du stylo">
           <div class="gn-pen-popover-caret" id="gnPenPopoverCaret"></div>
 
           <!-- VUE 1 : RÉGLAGES DU STYLO -->
@@ -788,7 +788,7 @@
         </div>
 
         <!-- POPOVER RÉGLAGES DU CRAYON (STYLE GOODNOTES 6) -->
-        <div class="gn-pen-popover gn-pencil-popover hidden" id="gnPencilPopover" role="dialog" aria-label="Réglages du crayon">
+        <div class="gn-pen-popover gn-pencil-popover hidden toolbar-panel" id="gnPencilPopover" role="dialog" aria-label="Réglages du crayon">
           <div class="gn-pen-popover-caret" id="gnPencilPopoverCaret"></div>
           <div class="gn-pen-popover-header">
             <span class="gn-pen-popover-title">Crayon</span>
@@ -817,7 +817,7 @@
         </div>
 
         <!-- POPOVER RÉGLAGES DU SURLIGNEUR (STYLE GOODNOTES 6) -->
-        <div class="gn-pen-popover gn-highlighter-popover hidden" id="gnHighlighterPopover" role="dialog" aria-label="Réglages du surligneur">
+        <div class="gn-pen-popover gn-highlighter-popover hidden toolbar-panel" id="gnHighlighterPopover" role="dialog" aria-label="Réglages du surligneur">
           <div class="gn-pen-popover-caret" id="gnHighlighterPopoverCaret"></div>
           <div class="gn-pen-popover-header">
             <span class="gn-pen-popover-title">Surligneur</span>
@@ -846,7 +846,7 @@
         </div>
 
         <!-- POPOVER RÉGLAGES DU RUBAN (STYLE GOODNOTES 6 — RÉPLICATION EXACTE REA) -->
-        <div class="gn-pen-popover gn-tape-popover hidden" id="gnTapePopover" role="dialog" aria-label="Réglages du ruban">
+        <div class="gn-pen-popover gn-tape-popover hidden toolbar-panel" id="gnTapePopover" role="dialog" aria-label="Réglages du ruban">
           <div class="gn-pen-popover-caret" id="gnTapePopoverCaret"></div>
           <div class="gn-pen-popover-header">
             <span class="gn-pen-popover-title">Ruban</span>
@@ -895,7 +895,7 @@
         </div>
 
         <!-- POPOVER RÉGLAGES DU TRAIT (STYLE GOODNOTES 6 — CONTINU / TIRETS / POINTILLÉS + CURSEUR CONIQUE) -->
-        <div class="gn-stroke-popover hidden" id="gnStrokePopover" role="dialog" aria-label="Réglages Du Trait">
+        <div class="gn-stroke-popover hidden toolbar-panel" id="gnStrokePopover" role="dialog" aria-label="Réglages Du Trait">
           <div class="gn-stroke-popover-caret" id="gnStrokePopoverCaret"></div>
 
           <div class="gn-stroke-header">
@@ -949,7 +949,7 @@
         </div>
 
         <!-- SOUS-BARRE FLOTTANTE FORMES (STYLE GOODNOTES) -->
-        <div class="gn-shape-subbar hidden" id="gnShapeSubBar" role="toolbar" aria-label="Outils de formes">
+        <div class="gn-shape-subbar hidden toolbar-panel toolbar-glass-rail" id="gnShapeSubBar" role="toolbar" aria-label="Outils de formes">
           <!-- Forme libre auto + Connecteurs coudé & courbe -->
           <div class="gn-shapebar-group">
             <button class="gn-shape-btn active" data-gn-shapetype="auto" title="Forme libre instantanée (cercle, carré, flèche sans maintenir)">
@@ -1028,7 +1028,7 @@
         </div>
 
         <!-- POPOVER RÉGLAGES DU TRAIT DES FORMES (STYLE GOODNOTES 6 — CONTINU/TIRETS/POINTILLÉS + ÉPAISSEUR + COINS ARRONDIS + POINTES DES FLÈCHES) -->
-        <div class="gn-stroke-popover gn-shape-stroke-popover hidden" id="gnShapeStrokePopover" role="dialog" aria-label="Réglages Du Trait des formes">
+        <div class="gn-stroke-popover gn-shape-stroke-popover hidden toolbar-panel" id="gnShapeStrokePopover" role="dialog" aria-label="Réglages Du Trait des formes">
           <div class="gn-stroke-popover-caret" id="gnShapeStrokePopoverCaret"></div>
 
           <div class="gn-stroke-header">
@@ -1136,7 +1136,7 @@
         </div>
 
         <!-- SOUS-BARRE FLOTTANTE GOMME STYLE GOODNOTES 6 (Mode | Réglages Avancés | 3 Tailles Circulaires) -->
-        <div class="gn-eraser-subbar hidden" id="gnEraserSubBar" role="toolbar" aria-label="Barre rapide de la gomme">
+        <div class="gn-eraser-subbar hidden toolbar-panel toolbar-glass-rail" id="gnEraserSubBar" role="toolbar" aria-label="Barre rapide de la gomme">
           <button class="gn-eraser-mode-pill" id="gnEraserModeBtn" type="button" title="Mode de la gomme (Trait / Segment / Précision)">
             <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M12.2 4.6l7.2 7.2a1.8 1.8 0 0 1 0 2.55l-5.2 5.2H7.6l-3.4-3.4a1.8 1.8 0 0 1 0-2.55l5.45-9a1.8 1.8 0 0 1 2.55 0z"></path>
@@ -1172,7 +1172,7 @@
         </div>
 
         <!-- POPOVER MODE DE LA GOMME (Trait / Segment / Précision) -->
-        <div class="gn-eraser-mode-popover hidden" id="gnEraserModePopover" role="menu" aria-label="Mode de la gomme">
+        <div class="gn-eraser-mode-popover hidden toolbar-panel" id="gnEraserModePopover" role="menu" aria-label="Mode de la gomme">
           <div class="gn-eraser-popover-caret" id="gnEraserModeCaret"></div>
           <button class="gn-eraser-mode-option active" data-gn-erasermode="stroke" type="button">
             <span class="gn-eraser-mode-opt-title">Trait</span>
@@ -1189,7 +1189,7 @@
         </div>
 
         <!-- POPOVER RÉGLAGES AVANCÉS DE LA GOMME (STYLE GOODNOTES 6) -->
-        <div class="gn-eraser-adv-popover hidden" id="gnEraserAdvPopover" role="dialog" aria-label="Réglages Avancés">
+        <div class="gn-eraser-adv-popover hidden toolbar-panel" id="gnEraserAdvPopover" role="dialog" aria-label="Réglages Avancés">
           <div class="gn-eraser-popover-caret" id="gnEraserAdvCaret"></div>
 
           <div class="gn-eraser-adv-header">
@@ -1275,7 +1275,7 @@
         </div>
 
         <!-- POPOVER TAILLE DE LA GOMME (CURSEUR CONIQUE PAR EMPLACEMENT, COMME POUR LE STYLO) -->
-        <div class="gn-stroke-popover gn-eraser-size-popover hidden" id="gnEraserSizePopover" role="dialog" aria-label="Taille De La Gomme">
+        <div class="gn-stroke-popover gn-eraser-size-popover hidden toolbar-panel" id="gnEraserSizePopover" role="dialog" aria-label="Taille De La Gomme">
           <div class="gn-stroke-popover-caret" id="gnEraserSizeCaret"></div>
 
           <div class="gn-stroke-header">
@@ -1302,7 +1302,7 @@
         </div>
 
         <!-- SOUS-BARRE FLOTTANTE TEXTE STYLE GOODNOTES 6 (Police | Taille | Couleur | B I U S | Alignement | Listes | Style de zone | LaTeX) -->
-        <div class="gn-text-subbar hidden" id="gnTextSubBar" role="toolbar" aria-label="Barre de mise en forme du texte">
+        <div class="gn-text-subbar hidden toolbar-panel toolbar-glass-rail" id="gnTextSubBar" role="toolbar" aria-label="Barre de mise en forme du texte">
           <button class="gn-text-font-pill" id="gnTextFontBtn" type="button" title="Police d'écriture">
             <span class="gn-text-font-label" id="gnTextFontLabel">Helvetica</span>
             <svg class="gn-text-caret" width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1371,7 +1371,7 @@
         </div>
 
         <!-- POPOVER POLICE D'ÉCRITURE (GOODNOTES 6) -->
-        <div class="gn-text-popover gn-text-font-popover hidden" id="gnTextFontPopover" role="dialog" aria-label="Choisir une police">
+        <div class="gn-text-popover gn-text-font-popover hidden toolbar-panel" id="gnTextFontPopover" role="dialog" aria-label="Choisir une police">
           <div class="gn-text-popover-title">Police</div>
           <div class="gn-text-font-list" id="gnTextFontList">
             <button class="gn-text-font-opt active" type="button" data-gn-font="'Helvetica Neue', Helvetica, Arial, sans-serif" data-gn-font-label="Helvetica" style="font-family:'Helvetica Neue', Helvetica, Arial, sans-serif;">
@@ -1426,7 +1426,7 @@
         </div>
 
         <!-- POPOVER TAILLE DU TEXTE (GOODNOTES 6 FontSizeFloatingMenu) -->
-        <div class="gn-text-popover gn-text-size-popover hidden" id="gnTextSizePopover" role="dialog" aria-label="Taille du texte">
+        <div class="gn-text-popover gn-text-size-popover hidden toolbar-panel" id="gnTextSizePopover" role="dialog" aria-label="Taille du texte">
           <div class="gn-text-popover-title">Taille du texte</div>
           <div class="gn-text-slider-row">
             <span class="gn-text-val-chip" id="gnTextSizeChip">24 pt</span>
@@ -1439,7 +1439,7 @@
         </div>
 
         <!-- POPOVER ALIGNEMENT & HAUTEUR DE LIGNE (GOODNOTES 6 TextAlignmentFloatingMenu + LineHeightFloatingMenu) -->
-        <div class="gn-text-popover gn-text-align-popover hidden" id="gnTextAlignPopover" role="dialog" aria-label="Alignement et hauteur de ligne">
+        <div class="gn-text-popover gn-text-align-popover hidden toolbar-panel" id="gnTextAlignPopover" role="dialog" aria-label="Alignement et hauteur de ligne">
           <div class="gn-text-popover-title">Alignement</div>
           <div class="gn-text-align-row" id="gnTextAlignGrid">
             <button class="gn-text-align-btn active" type="button" data-gn-align="left" title="Aligner à gauche">
@@ -1472,7 +1472,7 @@
         </div>
 
         <!-- POPOVER STYLE DE LISTE (GOODNOTES 6 TextListStyleFloatingMenu) -->
-        <div class="gn-text-popover gn-text-list-popover hidden" id="gnTextListPopover" role="dialog" aria-label="Style de liste">
+        <div class="gn-text-popover gn-text-list-popover hidden toolbar-panel" id="gnTextListPopover" role="dialog" aria-label="Style de liste">
           <div class="gn-text-align-row" id="gnTextListGrid">
             <button class="gn-text-align-btn active" type="button" data-gn-list="none" title="Paragraphe normal">
               <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="3" y1="5.5" x2="17" y2="5.5"></line><line x1="3" y1="10" x2="17" y2="10"></line><line x1="3" y1="14.5" x2="13" y2="14.5"></line></svg>
@@ -1487,7 +1487,7 @@
         </div>
 
         <!-- POPOVER STYLE DE LA ZONE DE TEXTE (GOODNOTES 6 TextBoxStyleFloatingMenu — Préréglages & Avancé) -->
-        <div class="gn-text-popover gn-text-style-popover hidden" id="gnTextBoxStylePopover" role="dialog" aria-label="Style de la zone de texte">
+        <div class="gn-text-popover gn-text-style-popover hidden toolbar-panel" id="gnTextBoxStylePopover" role="dialog" aria-label="Style de la zone de texte">
           <div class="gn-text-popover-title">Style de la zone de texte</div>
           <div class="gn-text-style-tabs" role="tablist">
             <button class="gn-text-style-tab active" id="gnTextStyleTabPresets" type="button" role="tab" aria-selected="true">Préréglages</button>
@@ -1557,7 +1557,7 @@
         </div>
 
         <!-- SOUS-BARRE FLOTTANTE LASSO (Mode Main levée / Rectangle | Filtres de contenu | Actions sur sélection) -->
-        <div class="gn-lasso-subbar hidden" id="gnLassoSubBar" role="toolbar" aria-label="Options de l'outil Lasso">
+        <div class="gn-lasso-subbar hidden toolbar-panel toolbar-glass-rail" id="gnLassoSubBar" role="toolbar" aria-label="Options de l'outil Lasso">
           <div class="gn-lasso-mode-group" role="radiogroup" aria-label="Type de lasso">
             <button class="gn-lasso-mode-btn active" id="gnLassoModeFreehand" type="button" data-gn-lassomode="freehand" title="Sélection à main levée">
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1623,7 +1623,7 @@
         </div>
 
         <!-- POPOVER FILTRES DU LASSO (avec pointe triangulaire ancrée sous le bouton Filtres) -->
-        <div class="gn-lasso-popover hidden" id="gnLassoFilterPopover" role="dialog" aria-label="Contenus à inclure dans la sélection">
+        <div class="gn-lasso-popover hidden toolbar-panel" id="gnLassoFilterPopover" role="dialog" aria-label="Contenus à inclure dans la sélection">
           <div class="gn-lasso-popover-caret" id="gnLassoFilterCaret"></div>
           <div class="gn-lasso-pop-header">Contenus à inclure</div>
           <div class="gn-lasso-pop-body">
@@ -1672,7 +1672,7 @@
         </div>
 
         <!-- POPOVER ALIGNEMENT & REDRESSEMENT MANUSCRIT (ancré sous Aligner) -->
-        <div class="gn-lasso-popover gn-lasso-align-popover hidden" id="gnLassoAlignPopover" role="dialog" aria-label="Aligner et redresser l'écriture manuscrite">
+        <div class="gn-lasso-popover gn-lasso-align-popover hidden toolbar-panel" id="gnLassoAlignPopover" role="dialog" aria-label="Aligner et redresser l'écriture manuscrite">
           <div class="gn-lasso-popover-caret" id="gnLassoAlignCaret"></div>
           <div class="gn-lasso-pop-header">Aligner l'écriture</div>
           <div class="gn-lasso-align-row">
@@ -1694,7 +1694,7 @@
       </header>
 
       <!-- POPOVER : 8 FONDS DE PAGE & CANEVAS INFINI -->
-      <div class="popover-panel hidden" id="paperPopover">
+      <div class="popover-panel hidden toolbar-panel" id="paperPopover">
         <div class="popover-title">
           <span>Fonds de Page &amp; Canevas Infini</span>
           <button class="icon-btn-tiny" id="btnClosePaperPopover">✕</button>
@@ -1762,7 +1762,7 @@
       </div>
 
       <!-- POPOVER : EXPORTATION -->
-      <div class="popover-panel hidden" id="exportPopover" style="width:295px;">
+      <div class="popover-panel hidden toolbar-panel" id="exportPopover" style="width:295px;">
         <div class="popover-title">
           <span>Exporter &amp; Gestion PDF</span>
           <button class="icon-btn-tiny" id="btnCloseExportPopover">✕</button>
@@ -1854,7 +1854,7 @@
         </div>
 
         <!-- BARRE FLOTTANTE DE RECHERCHE PDF / TEXTE (Ctrl+F, #9) -->
-        <div class="pdf-search-bar hidden" id="pdfSearchBar" role="search" aria-label="Rechercher dans le document">
+        <div class="pdf-search-bar hidden toolbar-panel" id="pdfSearchBar" role="search" aria-label="Rechercher dans le document">
           <svg class="pdf-search-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true">
             <circle cx="11" cy="11" r="7"></circle>
             <line x1="20" y1="20" x2="16.2" y2="16.2"></line>
@@ -2066,7 +2066,7 @@
   </div>
 
   <!-- POPOVER MODE LECTURE SEULE EN SPLIT VIEW (1 page sur 2 ou les deux) -->
-  <div class="split-ro-popover hidden" id="splitReadOnlyPopover" role="dialog" aria-label="Choisir le mode lecture seule">
+  <div class="split-ro-popover hidden toolbar-panel" id="splitReadOnlyPopover" role="dialog" aria-label="Choisir le mode lecture seule">
     <div class="split-ro-popover-caret" id="splitReadOnlyPopoverCaret"></div>
     <div class="split-ro-pop-title">Mode lecture seule</div>
     <button class="split-ro-option active" type="button" data-ro-scope="none">
@@ -2112,7 +2112,7 @@
   </div>
 
   <!-- POPOVER SÉLECTEUR DE FICHIER SPLIT VIEW (Épuré, trié par Dossiers / A-Z / Récents + recherche) -->
-  <div class="split-nb-popover hidden" id="splitNotebookPopover" role="dialog" aria-label="Choisir un fichier pour la vue divisée">
+  <div class="split-nb-popover hidden toolbar-panel" id="splitNotebookPopover" role="dialog" aria-label="Choisir un fichier pour la vue divisée">
     <div class="split-nb-popover-caret" id="splitNotebookPopoverCaret"></div>
     <div class="split-nb-pop-top">
       <div class="split-nb-search-wrap">
@@ -3947,7 +3947,7 @@ npm run build:linux  # Exporter en .AppImage / .deb</pre>
   </div>
 
   <!-- ==================== POPOVER COULEUR UNIFIÉ STYLE GOODNOTES 6 ==================== -->
-  <div class="gn-color-popover hidden" id="gnColorPopover" role="dialog" aria-label="Sélecteur de couleur">
+  <div class="gn-color-popover hidden toolbar-panel" id="gnColorPopover" role="dialog" aria-label="Sélecteur de couleur">
     <div class="gn-color-popover-caret" id="gnColorPopoverCaret"></div>
 
     <div class="gn-color-popover-header">
@@ -4042,7 +4042,7 @@ npm run build:linux  # Exporter en .AppImage / .deb</pre>
   </div>
 
   <!-- POPOVER BIBLIOTHÈQUE D'ÉLÉMENTS & STICKERS RÉUTILISABLES (#6) -->
-  <div class="elements-popover hidden" id="elementsPopover" role="dialog" aria-label="Bibliothèque d'éléments réutilisables">
+  <div class="elements-popover hidden toolbar-panel" id="elementsPopover" role="dialog" aria-label="Bibliothèque d'éléments réutilisables">
     <div class="elements-popover-head">
       <div class="elements-popover-title">Éléments</div>
       <button class="elements-popover-close" id="btnCloseElementsPopover" type="button" title="Fermer" aria-label="Fermer">✕</button>
@@ -4084,7 +4084,7 @@ npm run build:linux  # Exporter en .AppImage / .deb</pre>
   </div>
 
   <!-- POPOVER PERSONNALISATION DE LA BARRE D'OUTILS -->
-  <div class="toolbar-customize-popover hidden" id="toolbarCustomizePopover" role="dialog" aria-label="Personnaliser la barre d'outils">
+  <div class="toolbar-customize-popover hidden toolbar-panel" id="toolbarCustomizePopover" role="dialog" aria-label="Personnaliser la barre d'outils">
     <div class="tb-cust-head">
       <div class="tb-cust-title">Personnaliser la barre d'outils</div>
       <button class="tb-cust-close" id="btnCloseToolbarCustomize" type="button" title="Fermer" aria-label="Fermer">✕</button>
