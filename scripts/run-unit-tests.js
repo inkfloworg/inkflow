@@ -3426,6 +3426,106 @@ async function runTests() {
     return 'Position sous Révision / avant Corbeille, rendu de l’Atelier (thème, accentuation, barre d’outils, modèles, roue radiale) et réinitialisation vérifiés.';
   });
 
+  // ------------------------------------------------------------------------
+  // TEST : « Ouvrir avec InkFlow » (PDF transmis par le système, avec __TAURI__ simulé)
+  // ------------------------------------------------------------------------
+  await runStep('Test feat/ouvrir-avec : PDF reçu au lancement / par événement → nouveau cahier, non-PDF refusé', async () => {
+    const waitFor = async (cond, label) => {
+      for (let i = 0; i < 200; i++) {
+        if (cond()) return;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      throw new Error('Délai dépassé : ' + label);
+    };
+    const hasNotebook = (title) => api.getState().notebooks.some((n) => String(n.title).includes(title));
+    // L'import est fini quand le nouveau cahier est devenu le cahier actif
+    const isImported = (title) => {
+      const st = api.getState();
+      const nb = st.notebooks.find((n) => String(n.title).includes(title));
+      return Boolean(nb) && st.activeNotebookId === nb.id;
+    };
+    const pdfBytes = await api.generateSampleCoursePdfBytes();
+    const queue = [];
+    const calls = [];
+    const listeners = {};
+    let seq = 0;
+    const enqueue = (name, bytes) => queue.push({ seq: seq++, name, bytes });
+    sandbox.__TAURI__ = {
+      core: {
+        invoke: async (cmd, args) => {
+          calls.push(cmd);
+          if (cmd === 'open_file_peek') return queue.length ? { seq: queue[0].seq, name: queue[0].name } : null;
+          if (cmd === 'open_file_read') {
+            const head = queue[0];
+            if (!head || head.seq !== args.seq) throw new Error('Aucun fichier en attente avec ce numéro.');
+            queue.shift();
+            if (!/\.pdf$/i.test(head.name)) throw new Error("« " + head.name + " » n'est pas un fichier PDF.");
+            return head.bytes.buffer.slice(head.bytes.byteOffset, head.bytes.byteOffset + head.bytes.byteLength);
+          }
+          throw new Error('Commande inattendue : ' + cmd);
+        }
+      },
+      event: { listen: async (name, fn) => { listeners[name] = fn; return () => {}; } }
+    };
+    const banner = sandbox.document.getElementById('pdfImportErrorBanner');
+    // Le solde Détente dépend des tests précédents : l'import payant est neutralisé le temps du test
+    const detenteSetting = sandbox.document.getElementById('chkSettingsDetente');
+    const detenteWasEnabled = sandbox.localStorage.getItem('inkflow.detente.enabled') !== 'false';
+    const setDetente = (enabled) => {
+      detenteSetting.checked = enabled;
+      detenteSetting.dispatchEvent({ type: 'change', target: detenteSetting });
+    };
+    if (detenteWasEnabled) setDetente(false);
+    const nbBefore = api.getState().notebooks.length;
+    try {
+      // 1. Fichier déjà en attente quand le JS démarre (double-clic alors qu'InkFlow n'était pas lancé)
+      enqueue('Cours-Lance-Au-Demarrage.pdf', pdfBytes);
+      assert.equal(await api.initOpenWithFileBridge(), true);
+      assert.equal(typeof listeners['inkflow://open-file'], 'function', "L'événement inkflow://open-file doit être écouté");
+      await waitFor(() => isImported('Cours-Lance-Au-Demarrage'), 'import du PDF en attente au démarrage');
+      const nbStart = api.getState().notebooks.find((n) => String(n.title).includes('Cours-Lance-Au-Demarrage'));
+      assert.equal(nbStart.isPdfNotebook, true);
+      assert.ok(!/\.pdf$/i.test(nbStart.title), 'Le titre du cahier doit être le nom du fichier sans extension');
+      assert.equal(api.getState().notebooks.length, nbBefore + 1, 'Un seul nouveau cahier');
+      assert.equal(api.getState().activeNotebookId, nbStart.id, 'Le nouveau cahier devient actif');
+      await waitFor(() => queue.length === 0, 'file vidée');
+
+      // 2. Second lancement : l'événement déclenche l'import dans un autre nouveau cahier
+      enqueue('Cours-Recu-Par-Evenement.pdf', pdfBytes);
+      listeners['inkflow://open-file']({ payload: { seq: 1, name: 'Cours-Recu-Par-Evenement.pdf' } });
+      await waitFor(() => isImported('Cours-Recu-Par-Evenement'), "import après l'événement");
+      assert.equal(api.getState().notebooks.length, nbBefore + 2);
+
+      // 3. Un fichier non PDF est refusé : aucun cahier, message dans #pdfImportErrorBanner
+      enqueue('notes.txt', new Uint8Array([104, 105]));
+      listeners['inkflow://open-file']({ payload: { seq: 2, name: 'notes.txt' } });
+      await waitFor(() => queue.length === 0 && /notes\.txt/.test(String(banner.textContent)), 'refus du fichier non PDF');
+      assert.equal(api.getState().notebooks.length, nbBefore + 2, 'Aucun cahier créé pour un fichier non PDF');
+      assert.ok(!hasNotebook('notes'), 'Pas de cahier « notes »');
+
+      // 4. Un PDF corrompu passe par les garde-fous habituels (bannière), sans cahier
+      enqueue('Casse.pdf', new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]));
+      listeners['inkflow://open-file']({ payload: { seq: 3, name: 'Casse.pdf' } });
+      await waitFor(() => queue.length === 0 && /Casse\.pdf/.test(String(banner.textContent)), 'refus du PDF corrompu');
+      assert.equal(api.getState().notebooks.length, nbBefore + 2, 'Aucun cahier créé pour un PDF corrompu');
+
+      // 5. Rien en attente : aucune importation
+      assert.equal(await api.openPendingFilesFromSystem(), 0);
+    } finally {
+      delete sandbox.__TAURI__;
+      if (detenteWasEnabled) setDetente(true);
+      for (const title of ['Cours-Lance-Au-Demarrage', 'Cours-Recu-Par-Evenement']) {
+        const nb = api.getState().notebooks.find((n) => String(n.title).includes(title));
+        if (nb) await api.deleteNotebookById(nb.id);
+      }
+    }
+
+    // Hors Tauri : aucun appel, rien ne change
+    assert.equal(await api.openPendingFilesFromSystem(), 0);
+    assert.equal(await api.initOpenWithFileBridge(), false);
+    return "Fichier en attente au démarrage, événement reçu, non-PDF et PDF corrompu refusés, sans effet hors Tauri (" + calls.length + ' appels IPC simulés).';
+  });
+
   console.log('======================================================================');
   console.log(`🎉 TOUS LES TESTS UNITAIRES SONT PASSÉS AVEC SUCCÈS (${results.length}/${results.length})`);
   console.log('======================================================================');
