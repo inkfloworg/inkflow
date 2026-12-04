@@ -1115,6 +1115,9 @@
     state.lastPointerTime = e.timeStamp || performance.now();
     updateTelemetryHUD(e, 1, pressure, true);
 
+    // Mode Révision : un appui sur un cache ne trace rien (il le révèle ou le masque au relevé du doigt/stylet)
+    if (revealMasksShouldBlockPointerDown(e, page, worldPt)) return;
+
     // Activation des liens internes/externes PDF en mode Main (pan) ou avec Ctrl+Clic (ne gêne jamais le stylet)
     if (page.pdfId && (state.tool === 'pan' || e.ctrlKey) && typeof findPdfLinkAtWorldPoint === 'function') {
       const hitPdfLink = findPdfLinkAtWorldPoint(page, worldPt.x, worldPt.y);
@@ -2592,6 +2595,7 @@
       state.selectedIds.shapes.size > 0 ||
       state.selectedIds.texts.size > 0 ||
       (state.selectedIds.images && state.selectedIds.images.size > 0) ||
+      (state.selectedIds.masks && state.selectedIds.masks.size > 0) ||
       Boolean(state.lassoPdfClip)
     );
   }
@@ -2601,6 +2605,7 @@
     state.selectedIds.shapes.clear();
     state.selectedIds.texts.clear();
     if (state.selectedIds.images) state.selectedIds.images.clear();
+    if (state.selectedIds.masks) state.selectedIds.masks.clear();
     state.lassoPdfClip = null;
     state.selectionBounds = null;
     state.lassoAction = null;
@@ -2746,6 +2751,12 @@
         minX = Math.min(minX, img.x || 0); minY = Math.min(minY, img.y || 0);
         maxX = Math.max(maxX, (img.x || 0) + (img.width || 240));
         maxY = Math.max(maxY, (img.y || 0) + (img.height || 180));
+      }
+    });
+    (page.masks || []).forEach((m) => {
+      if (m.rect && state.selectedIds.masks && state.selectedIds.masks.has(m.id)) {
+        minX = Math.min(minX, m.rect.minX); minY = Math.min(minY, m.rect.minY);
+        maxX = Math.max(maxX, m.rect.maxX); maxY = Math.max(maxY, m.rect.maxY);
       }
     });
     if (state.lassoPdfClip) {
@@ -2908,6 +2919,7 @@
           }
         });
       }
+      if (state.selectedIds.masks && state.selectedIds.masks.size > 0) moveSelectedRevealMasks(page, dx, dy);
       if (state.lassoInitialBounds) {
         const ib = state.lassoInitialBounds;
         state.selectionBounds = { minX: ib.minX + dx, minY: ib.minY + dy, maxX: ib.maxX + dx, maxY: ib.maxY + dy };
@@ -2979,6 +2991,7 @@
         }
       }
     });
+    if (state.selectedIds.masks && state.selectedIds.masks.size > 0) scaleSelectedRevealMasks(page, ox, oy, sx, sy);
   }
 
   function handleLassoPointerUp() {
@@ -3040,6 +3053,7 @@
             if (samples.some((pt) => pointInPolygon(pt.x, pt.y, state.lassoPolygon))) state.selectedIds.images.add(img.id);
           });
         }
+        selectRevealMasksInLassoPolygon(page, state.lassoPolygon);
         // Sur une page PDF : si aucun élément vectoriel/image n'a été entouré, capture la zone PDF pour pouvoir la déplacer, copier ou enregistrer en Élément
         if (!hasAnyLassoSelection() && page.pdfId && page.pdfPageNumber && filters.images !== false) {
           const pdfClip = extractPdfRegionFromLassoPolygon(page, state.lassoPolygon);
@@ -3077,6 +3091,7 @@
       state.selectedIds.shapes.size +
       state.selectedIds.texts.size +
       (state.selectedIds.images ? state.selectedIds.images.size : 0) +
+      (state.selectedIds.masks ? state.selectedIds.masks.size : 0) +
       (state.lassoPdfClip ? 1 : 0);
     const has = total > 0;
     const isPdfZoneOnly = Boolean(state.lassoPdfClip) && total === 1;
@@ -3332,7 +3347,8 @@
       state.selectedIds.strokes.size === 0 &&
       state.selectedIds.shapes.size === 0 &&
       state.selectedIds.texts.size === 0 &&
-      (!state.selectedIds.images || state.selectedIds.images.size === 0);
+      (!state.selectedIds.images || state.selectedIds.images.size === 0) &&
+      (!state.selectedIds.masks || state.selectedIds.masks.size === 0);
     if (onlyPdfClip) {
       clearLassoSelection();
       requestRender();
@@ -3344,6 +3360,9 @@
     page.texts = (page.texts || []).filter((tb) => !state.selectedIds.texts.has(tb.id));
     if (state.selectedIds.images && state.selectedIds.images.size > 0) {
       page.images = (page.images || []).filter((img) => !state.selectedIds.images.has(img.id));
+    }
+    if (state.selectedIds.masks && state.selectedIds.masks.size > 0) {
+      page.masks = (page.masks || []).filter((m) => !state.selectedIds.masks.has(m.id));
     }
     invalidateStaticInkCache();
     clearLassoSelection();

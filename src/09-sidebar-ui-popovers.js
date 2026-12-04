@@ -388,6 +388,7 @@
         texts: cloned.texts,
         tapes: cloned.tapes,
         images: cloned.images,
+        masks: cloned.masks,
         createdAt: now,
         updatedAt: now
       };
@@ -851,6 +852,11 @@
         if (Array.isArray(sh.vertices)) {
           sh.vertices = sh.vertices.map((v) => ({ x: Math.max(24, oldH - v.y), y: v.x }));
         }
+      });
+      (p.masks || []).forEach((m) => {
+        if (!m.rect) return;
+        const r = m.rect;
+        m.rect = { minX: oldH - r.maxY, minY: r.minX, maxX: oldH - r.minY, maxY: r.maxX };
       });
     }
     p.thumbnail = generatePageThumbnail(p);
@@ -3772,6 +3778,7 @@
           page.texts = [];
           page.tapes = [];
           page.images = [];
+          page.masks = [];
           state.gnEraserAdvPopoverOpen = false;
           invalidateStaticInkCache();
           renderWorldTextCards();
@@ -4539,6 +4546,7 @@
       state.selectedIds.shapes.size +
       state.selectedIds.texts.size +
       (state.selectedIds.images ? state.selectedIds.images.size : 0) +
+      (state.selectedIds.masks ? state.selectedIds.masks.size : 0) +
       (state.lassoPdfClip ? 1 : 0);
     const hasSel = total > 0;
     const isPdfZoneOnly = Boolean(state.lassoPdfClip) && total === 1;
@@ -4570,6 +4578,7 @@
 
     positionSubBarPopoverUnderAnchor(filterBtn, 'gnLassoFilterPopover', 'gnLassoFilterCaret', state.gnLassoFilterPopoverOpen);
     positionSubBarPopoverUnderAnchor(alignBtn, 'gnLassoAlignPopover', 'gnLassoAlignCaret', state.gnLassoAlignPopoverOpen);
+    syncRevealMasksLassoUi();
   }
 
   function bindGoodNotesLassoSubBarEvents() {
@@ -5191,7 +5200,7 @@
       const page = getActivePage();
       if (!page) return;
       pushHistorySnapshot();
-      page.strokes = []; page.shapes = []; page.texts = []; page.tapes = []; page.images = [];
+      page.strokes = []; page.shapes = []; page.texts = []; page.tapes = []; page.images = []; page.masks = [];
       invalidateStaticInkCache();
       renderWorldTextCards();
       requestRender();

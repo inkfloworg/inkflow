@@ -3029,6 +3029,7 @@
     const { dpr, rect } = ensureCanvasDimensionsSynced();
 
     syncWorldLayerTransform();
+    syncRevealMasksLayer('primary');
 
     // 1. CALQUE DE FOND VERROUILLÉ (#pdfBgCanvas) : Blit O(1) ~0.05 ms pendant le Pan et le Zoom actif via pdfBgCache
     if (bgCtx) {

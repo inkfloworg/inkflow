@@ -257,6 +257,8 @@
           points: Array.isArray(tp.points) ? tp.points.map((p) => ({ x: p.x, y: p.y })) : undefined
         })),
         images: (page.images || []).map((im) => ({ ...im })),
+        // Caches à révéler (révision) : rectangles en coordonnées monde
+        masks: (page.masks || []).map((m) => ({ ...m, rect: m.rect ? { ...m.rect } : m.rect })),
         rotation: page.rotation || 0,
         bookmarked: Boolean(page.bookmarked),
         thumbnail: page.thumbnail || null,
