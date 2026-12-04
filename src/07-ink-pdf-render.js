@@ -514,6 +514,8 @@
       return;
     }
 
+    if (stroke.fill) paintFillDrawStrokeUnderlay(targetCtx, stroke);
+
     const isPencil = stroke.tool === 'pencil' || stroke.penStyle === 'pencil';
     if (isPencil) {
       drawPencilStrokeStatic(targetCtx, stroke, cached, isSelected);
@@ -1601,6 +1603,7 @@
     if (!page || !Array.isArray(page.shapes) || page.shapes.length === 0) return null;
     const pad = Math.max(10, 12 / Math.max(0.4, state.zoom || 1));
     for (let i = page.shapes.length - 1; i >= 0; i--) {
+      if (page.shapes[i] && page.shapes[i].regionFill) continue;
       if (isPointOnOrInsideShape(page.shapes[i], wx, wy, pad)) return page.shapes[i];
     }
     return null;

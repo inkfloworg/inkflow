@@ -755,7 +755,7 @@
   // ============================================================================
 
   function isConnectableTargetShape(sh) {
-    if (!sh) return false;
+    if (!sh || sh.regionFill) return false;
     return sh.type === 'ellipse' || sh.type === 'rect' || sh.type === 'roundedRect' ||
       sh.type === 'diamond' || sh.type === 'triangle' || sh.type === 'polygon';
   }

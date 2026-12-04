@@ -4400,6 +4400,7 @@
     { id: 'toolEraser', label: 'Gomme' },
     { id: 'toolLasso', label: 'Lasso' },
     { id: 'toolShape', label: 'Formes' },
+    { id: 'toolFill', label: 'Remplissage' },
     { id: 'toolText', label: 'Zone de texte' },
     { id: 'btnInsertImage', label: 'Image' },
     { id: 'btnElementsLibrary', label: 'Éléments' },
