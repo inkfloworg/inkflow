@@ -1406,7 +1406,7 @@
       else if (erasedOnDown) requestStaticInkRender();
     } else if (state.tool === 'lasso') {
       handleLassoPointerDown(worldPt);
-      if (state.lassoAction === 'move' || state.lassoAction === 'scale') {
+      if (isLassoTransformActive()) {
         invalidateStaticInkCache();
         renderStaticInkLayerOnly();
         renderActiveCanvasOnly();
@@ -1533,6 +1533,9 @@
         } else if (dom.canvasViewport.style.cursor) {
           dom.canvasViewport.style.cursor = '';
         }
+      } else if (dom.canvasViewport && state.selectionBounds && canRotateLassoSelection() && e.pointerType !== 'touch') {
+        const point = screenToWorld(e.clientX, e.clientY);
+        dom.canvasViewport.style.cursor = isOnLassoRotationHandle(point) ? 'grab' : '';
       } else if (dom.canvasViewport && dom.canvasViewport.style.cursor) {
         dom.canvasViewport.style.cursor = '';
       }
@@ -1573,8 +1576,9 @@
       }
       return;
     }
-    if (state.lassoAction === 'move' || state.lassoAction === 'scale') {
-      handleLassoPointerMove(clampPointToPage(activePageForMove, screenToWorld(e.clientX, e.clientY)));
+    if (isLassoTransformActive()) {
+      const world = screenToWorld(e.clientX, e.clientY);
+      handleLassoPointerMove(state.lassoAction === 'rotate' ? world : clampPointToPage(activePageForMove, world));
       renderActiveCanvasOnly();
       return;
     }
@@ -1903,7 +1907,7 @@
         if (travel > state.lassoButtonMaxTravel) state.lassoButtonMaxTravel = travel;
       }
       handleLassoPointerMove(clampPointToPage(activePageForMove, screenToWorld(e.clientX, e.clientY)));
-      if (state.lassoAction === 'draw' || state.lassoAction === 'move' || state.lassoAction === 'scale') renderActiveCanvasOnly();
+      if (state.lassoAction === 'draw' || isLassoTransformActive()) renderActiveCanvasOnly();
       else requestRender();
     }
   }
@@ -2076,7 +2080,7 @@
     let mergedDirectlyIntoStatic = false;
     const page = getActivePage();
     if (page) {
-      if (state.lassoAction === 'move' || state.lassoAction === 'scale') {
+      if (isLassoTransformActive()) {
         handleLassoPointerUp();
       } else if ((state.tool === 'pen' || state.tool === 'pencil' || state.tool === 'highlighter' || (state.tool === 'shape' && state.shapeType === 'auto')) && state.currentStroke) {
         if (state.currentStrokeSnappedFromAutoShape && state.currentShape) {
@@ -2788,15 +2792,30 @@
     dom.lassoFloatingActions.classList.remove('hidden');
   }
 
+  function isLassoTransformActive() {
+    return state.lassoAction === 'move' || state.lassoAction === 'scale' || state.lassoAction === 'rotate';
+  }
+
+  function canRotateLassoSelection() {
+    return (state.selectedIds.shapes.size > 0 || state.selectedIds.strokes.size > 0)
+      && !state.selectedIds.texts.size && !state.selectedIds.images?.size && !state.lassoPdfClip;
+  }
+
+  function isOnLassoRotationHandle(point) {
+    const bounds = state.selectionBounds;
+    return Math.hypot(point.x - bounds.minX, point.y - bounds.minY) <= 18 / Math.max(0.25, state.zoom);
+  }
+
   function tryStartLassoSelectionTransform(worldPt) {
     const page = getActivePage();
     if (!page || !state.selectionBounds || !hasAnyLassoSelection()) return false;
     const b = state.selectionBounds;
     const invZoom = 1 / Math.max(0.25, state.zoom);
-    if (Math.hypot(worldPt.x - b.maxX, worldPt.y - b.maxY) <= 18 * invZoom) {
+    const rotate = canRotateLassoSelection() && isOnLassoRotationHandle(worldPt);
+    if (rotate || Math.hypot(worldPt.x - b.maxX, worldPt.y - b.maxY) <= 18 * invZoom) {
       pushHistorySnapshot();
       materializePdfLassoClipIfNeeded(page);
-      state.lassoAction = 'scale';
+      state.lassoAction = rotate ? 'rotate' : 'scale';
       state.lassoDragStartWorld = worldPt;
       state.lassoLiveMoveDelta = null;
       state.lassoInitialBounds = { ...b };
@@ -2915,6 +2934,27 @@
         computeSelectionBounds();
       }
       if (hasDomCardsSelected) renderWorldTextCards();
+    } else if (state.lassoAction === 'rotate' && state.lassoInitialSnapshot && state.lassoInitialBounds) {
+      const b = state.lassoInitialBounds;
+      const cx = (b.minX + b.maxX) / 2;
+      const cy = (b.minY + b.maxY) / 2;
+      const angle = getRotationDragAngle(cx, cy, state.lassoDragStartWorld, worldPt);
+      const rotatePoint = makePointRotation(cx, cy, angle);
+      page.strokes.forEach((stroke, index) => {
+        if (!state.selectedIds.strokes.has(stroke.id)) return;
+        const original = state.lassoInitialSnapshot.strokes[index];
+        stroke.points = original.points.map((point) => ({ ...point, ...rotatePoint(point) }));
+        invalidateStrokeCache(stroke);
+      });
+      page.shapes.forEach((shape, index) => {
+        if (state.selectedIds.shapes.has(shape.id)) {
+          rotateShapeFromSnapshot(shape, state.lassoInitialSnapshot.shapes[index], angle, rotatePoint);
+          if (shape.startConnection && !state.selectedIds.shapes.has(shape.startConnection.shapeId)) delete shape.startConnection;
+          if (shape.endConnection && !state.selectedIds.shapes.has(shape.endConnection.shapeId)) delete shape.endConnection;
+        }
+      });
+      updateConnectedShapesForPage(page, state.selectedIds.shapes);
+      computeSelectionBounds();
     } else if (state.lassoAction === 'scale' && state.lassoInitialSnapshot && state.lassoInitialBounds) {
       const b = state.lassoInitialBounds;
       const sx = Math.max(0.25, Math.min(4.0, (worldPt.x - b.minX) / Math.max(20, b.maxX - b.minX)));
@@ -3053,7 +3093,7 @@
       computeSelectionBounds();
       updateLassoToolbarBadge();
       renderWorldTextCards();
-    } else if (state.lassoAction === 'move' || state.lassoAction === 'scale') {
+    } else if (isLassoTransformActive()) {
       commitPendingLassoMoveDelta(page);
       state.lassoAction = null;
       state.lassoLiveMoveDelta = null;
@@ -4276,9 +4316,12 @@
           const maxY = Math.max(sh.y1, sh.y2);
           const rw = Math.max(1, Math.abs(sh.x2 - sh.x1)) * scaleX;
           const rh = Math.max(1, Math.abs(sh.y2 - sh.y1)) * scaleY;
+          const { cx, cy, angle } = getClosedShapeLocalFrame(sh);
+          const origin = makePointRotation(cx, cy, angle)({ x: minX, y: maxY });
           pdfPage.drawRectangle({
-            x: toPdfX(minX),
-            y: toPdfY(maxY),
+            x: toPdfX(origin.x),
+            y: toPdfY(origin.y),
+            rotate: angle && degrees ? degrees((-angle * 180) / Math.PI) : undefined,
             width: rw,
             height: rh,
             borderColor: col,

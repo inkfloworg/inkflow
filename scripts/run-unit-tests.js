@@ -3236,6 +3236,28 @@ async function runTests() {
       assert.ok(curved.curveCtrl && curved.curveCtrl.y < 520 - 80, 'Glisser la poignée de courbure doit enregistrer curveCtrl');
 
       api.clearSelectedShape(true);
+      st.tool = 'lasso';
+      const box = { id: 'rotation_rect', type: 'rect', x1: 120, y1: 120, x2: 220, y2: 160, angle: 0 };
+      pg.shapes.push(box);
+      st.selectedIds.shapes.add(box.id);
+      const ink = { id: 'rotation_ink', tool: 'pen', size: 2, points: [{ x: 130, y: 140 }, { x: 145, y: 140 }] };
+      pg.strokes.push(ink);
+      st.selectedIds.strokes.add(ink.id);
+      api.computeSelectionBounds();
+      const bounds = { ...st.selectionBounds };
+      const cx = (bounds.minX + bounds.maxX) / 2;
+      const cy = (bounds.minY + bounds.maxY) / 2;
+      const dragTarget = { clientX: cx - (bounds.minY - cy), clientY: cy + (bounds.minX - cx) };
+      api.handlePointerDown({ pointerId: 988, pointerType: 'pen', button: 0, buttons: 1, clientX: bounds.minX, clientY: bounds.minY, pressure: 0.5, preventDefault() {} });
+      assert.equal(st.lassoAction, 'rotate');
+      api.handlePointerMove({ pointerId: 988, pointerType: 'pen', buttons: 1, ...dragTarget, pressure: 0.5, getCoalescedEvents: () => [], preventDefault() {} });
+      api.handlePointerUpOrCancel({ pointerId: 988, pointerType: 'pen', buttons: 0, ...dragTarget, preventDefault() {} });
+      assert.ok(Math.abs(Math.cos(box.angle)) < 0.001, 'Le coin de rotation pivote le rectangle de 90 degrés');
+      assert.ok(Math.abs(ink.points[0].x - ink.points[1].x) < 0.001, 'Le trait pivote avec la forme');
+      assert.equal(st.lassoAction, null);
+      api.clearLassoSelection();
+      await api.performUndo();
+      assert.equal(pg.shapes.find((shape) => shape.id === box.id).angle, 0, 'Annuler restaure la rotation initiale');
       return 'Auto-édition après pose, déplacement corps (y compris au Stylo), déformation sommets/+/-, flèche pliable, courbure libre et cancelledShapeEditingByWriting vérifiés.';
     } finally {
       api.clearSelectedShape(true);

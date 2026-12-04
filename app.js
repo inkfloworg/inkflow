@@ -9466,6 +9466,20 @@
   }
 
   function getShapeEditHandles(sh) {
+    const handles = getShapeControlHandles(sh);
+    if (sh && !handles.some((handle) => handle.kind === 'rotate')) {
+      const bounds = getShapeBoundingBox(sh);
+      handles.push({
+        id: 'rotate',
+        kind: 'rotate',
+        x: (bounds.minX + bounds.maxX) / 2,
+        y: bounds.minY - 26 / Math.max(0.35, state.zoom || 1)
+      });
+    }
+    return handles;
+  }
+
+  function getShapeControlHandles(sh) {
     if (!sh) return [];
     const z = Math.max(0.35, state.zoom || 1);
     if (sh.type === 'line' || sh.type === 'arrow') {
@@ -9629,7 +9643,6 @@
     // Poignées blanches cerclées bleu GoodNotes + poignées "+" d'insertion de points de contrôle
     targetCtx.setLineDash([]);
     const r = 5.4 / z;
-    const rotR = 6.2 / z;
     const insR = 4.4 / z;
     const activeHandleId = state.shapeEditDrag ? state.shapeEditDrag.handleId : null;
     for (let i = 0; i < handles.length; i++) {
@@ -9637,16 +9650,14 @@
       const isInsert = h.kind === 'insertVertex' || h.kind === 'insertControlPoint';
       const isSelectedVert = h.kind === 'vertex' && state.selectedShapeVertexIndex === h.index;
       const isActive = activeHandleId && activeHandleId === h.id;
-      const rad = h.kind === 'rotate' ? rotR : (isInsert ? insR : (isActive || isSelectedVert ? r * 1.22 : r));
+      const rad = isInsert ? insR : (isActive || isSelectedVert ? r * 1.22 : r);
+      if (h.kind === 'rotate') {
+        drawRotationHandle(targetCtx, h.x, h.y, z);
+        continue;
+      }
       targetCtx.beginPath();
       targetCtx.arc(h.x, h.y, rad, 0, Math.PI * 2);
-      if (h.kind === 'rotate') {
-        targetCtx.fillStyle = '#0072ce';
-        targetCtx.fill();
-        targetCtx.lineWidth = 1.8 / z;
-        targetCtx.strokeStyle = '#ffffff';
-        targetCtx.stroke();
-      } else if (isInsert) {
+      if (isInsert) {
         targetCtx.fillStyle = 'rgba(255, 255, 255, 0.92)';
         targetCtx.fill();
         targetCtx.lineWidth = 1.35 / z;
@@ -9677,6 +9688,30 @@
       }
     }
     targetCtx.restore();
+  }
+
+  function drawRotationHandle(ctx, x, y, zoom) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1 / zoom, 1 / zoom);
+    ctx.fillStyle = '#1d4ed8';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.arc(0, 0, 4, 0, Math.PI * 1.65);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(1, -6);
+    ctx.lineTo(3, -3);
+    ctx.lineTo(0, -2);
+    ctx.stroke();
+    ctx.restore();
   }
 
   function updateShapeEditFloatingBar() {
@@ -9794,6 +9829,61 @@
     return true;
   }
 
+  function getRotationDragAngle(cx, cy, start, point, initialAngle = 0) {
+    const delta = Math.atan2(point.y - cy, point.x - cx) - Math.atan2(start.y - cy, start.x - cx);
+    if (Math.abs(delta) < 1e-8) return 0;
+    const angle = initialAngle + delta;
+    const step = Math.PI / 4;
+    const nearest = Math.round(angle / step) * step;
+    return Math.abs(angle - nearest) < Math.PI / 45 ? nearest - initialAngle : delta;
+  }
+
+  function makePointRotation(cx, cy, angle) {
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    return ({ x, y }) => ({
+      x: cx + (x - cx) * cos - (y - cy) * sin,
+      y: cy + (x - cx) * sin + (y - cy) * cos
+    });
+  }
+
+  function rotateShapeFromSnapshot(shape, original, angle, rotatePoint) {
+    shape.type = original.type;
+    shape.endArrow = original.endArrow;
+    if (shape.type === 'rect' || shape.type === 'roundedRect' || shape.type === 'ellipse') {
+      const { cx, cy, angle: originalAngle } = getClosedShapeLocalFrame(original);
+      const center = rotatePoint({ x: cx, y: cy });
+      shape.x1 = original.x1 + (center.x - cx); shape.x2 = original.x2 + (center.x - cx);
+      shape.y1 = original.y1 + (center.y - cy); shape.y2 = original.y2 + (center.y - cy);
+      shape.angle = originalAngle + angle;
+      return;
+    }
+    const start = { x: original.x1, y: original.y1 };
+    const end = { x: original.x2, y: original.y2 };
+    let vertices = getShapeVertices(original);
+    if (angle && original.type === 'elbowArrow') {
+      const middleY = original.elbowMidY ?? (start.y + end.y) / 2;
+      vertices = [start, { x: start.x, y: middleY }, { x: end.x, y: middleY }, end];
+    } else if (angle && original.type === 'curvedArrow' && !original.curveCtrl) {
+      const bend = (end.y - start.y) * 0.65;
+      vertices = sampleCubicBezierUniform(start, { x: start.x, y: start.y + bend }, { x: end.x, y: end.y - bend }, end, 24);
+    }
+    if (vertices) {
+      if (original.type === 'elbowArrow' || original.type === 'curvedArrow') {
+        shape.type = 'polyline';
+        if (!shape.endArrow || shape.endArrow === 'none') shape.endArrow = 'open';
+      }
+      shape.vertices = vertices.map(rotatePoint);
+      const box = getShapeBoundingBox(shape);
+      shape.x1 = box.minX; shape.y1 = box.minY;
+      shape.x2 = box.maxX; shape.y2 = box.maxY;
+    } else {
+      delete shape.vertices;
+      const a = rotatePoint(start), b = rotatePoint(end);
+      shape.x1 = a.x; shape.y1 = a.y; shape.x2 = b.x; shape.y2 = b.y;
+      if (original.curveCtrl) shape.curveCtrl = rotatePoint(original.curveCtrl);
+    }
+  }
+
   function applyShapeEditDrag(sh, orig, drag, worldPt, page) {
     if (!sh || !orig || !drag) return;
     const dx = worldPt.x - drag.startWorld.x;
@@ -9820,24 +9910,12 @@
     }
 
     if (drag.mode === 'rotate') {
-      const { cx, cy } = getClosedShapeLocalFrame(orig);
-      let ang = Math.atan2(worldPt.y - cy, worldPt.x - cx) + Math.PI / 2;
-      const step = Math.PI / 4;
-      const nearest = Math.round(ang / step) * step;
-      if (Math.abs(ang - nearest) < (4 * Math.PI) / 180) ang = nearest;
-      if (sh.type === 'triangle' || sh.type === 'diamond' || sh.type === 'polygon') {
-        const baseVerts = Array.isArray(orig.vertices) ? orig.vertices : (getShapeVertices(orig) || []);
-        if (baseVerts.length >= 3) {
-          const cosA = Math.cos(ang), sinA = Math.sin(ang);
-          sh.vertices = baseVerts.map((v) => {
-            const vx = v.x - cx, vy = v.y - cy;
-            return { x: cx + vx * cosA - vy * sinA, y: cy + vx * sinA + vy * cosA };
-          });
-          const bb = getShapeBoundingBox(sh);
-          sh.x1 = bb.minX; sh.y1 = bb.minY; sh.x2 = bb.maxX; sh.y2 = bb.maxY;
-        }
-      } else {
-        sh.angle = ang;
+      const { cx, cy, angle: initialAngle } = getClosedShapeLocalFrame(orig);
+      const delta = getRotationDragAngle(cx, cy, drag.startWorld, worldPt, initialAngle);
+      rotateShapeFromSnapshot(sh, orig, delta, makePointRotation(cx, cy, delta));
+      if (isConnectorShape(sh)) {
+        delete sh.startConnection;
+        delete sh.endConnection;
       }
       updateConnectedShapesForPage(page, new Set([sh.id]));
       return;
@@ -10071,8 +10149,7 @@
 
   function isOverlayEntityTransformActive() {
     return Boolean(
-      state.lassoAction === 'move' ||
-      state.lassoAction === 'scale' ||
+      isLassoTransformActive() ||
       state.shapeEditDrag
     );
   }
@@ -10082,7 +10159,7 @@
     let baseSet = null;
     if (state.shapeEditDrag && state.selectedShapeId) {
       baseSet = new Set([state.selectedShapeId]);
-    } else if ((state.lassoAction === 'move' || state.lassoAction === 'scale') && state.selectedIds.shapes.size > 0) {
+    } else if (isLassoTransformActive() && state.selectedIds.shapes.size > 0) {
       baseSet = new Set(state.selectedIds.shapes);
     }
     if (!baseSet || baseSet.size === 0) return null;
@@ -10183,7 +10260,7 @@
     if (overlayTransformActive) {
       const movingShapes = getMovingShapeIdsForPage(page);
       const isLassoMove = state.lassoAction === 'move' && state.lassoInitialSnapshot && state.lassoLiveMoveDelta;
-      const isLassoTransform = state.lassoAction === 'move' || state.lassoAction === 'scale';
+      const isLassoTransform = isLassoTransformActive();
       const snapStrokes = isLassoMove ? state.lassoInitialSnapshot.strokes : null;
       const moveDx = isLassoMove ? state.lassoLiveMoveDelta.dx : 0;
       const moveDy = isLassoMove ? state.lassoLiveMoveDelta.dy : 0;
@@ -10454,7 +10531,7 @@
     const hasSelectedStrokes = state.selectedIds.strokes.size > 0;
     const hasSelectedShapes = state.selectedIds.shapes.size > 0;
     const isActivePage = getActivePage() === page;
-    const excludeMovingStrokes = Boolean(isActivePage && (state.lassoAction === 'move' || state.lassoAction === 'scale') && hasSelectedStrokes);
+    const excludeMovingStrokes = Boolean(isActivePage && isLassoTransformActive() && hasSelectedStrokes);
     const excludeMovingShapesSet = isActivePage && isOverlayEntityTransformActive() ? getMovingShapeIdsForPage(page) : null;
     const clipBounded = isBoundedPage(page);
     if (clipBounded) {
@@ -11032,6 +11109,7 @@
         targetCtx.fill();
         targetCtx.stroke();
       });
+      if (canRotateLassoSelection()) drawRotationHandle(targetCtx, b.minX, b.minY, Math.max(0.25, state.zoom));
       targetCtx.restore();
     }
   }
@@ -12920,7 +12998,7 @@
       else if (erasedOnDown) requestStaticInkRender();
     } else if (state.tool === 'lasso') {
       handleLassoPointerDown(worldPt);
-      if (state.lassoAction === 'move' || state.lassoAction === 'scale') {
+      if (isLassoTransformActive()) {
         invalidateStaticInkCache();
         renderStaticInkLayerOnly();
         renderActiveCanvasOnly();
@@ -13047,6 +13125,9 @@
         } else if (dom.canvasViewport.style.cursor) {
           dom.canvasViewport.style.cursor = '';
         }
+      } else if (dom.canvasViewport && state.selectionBounds && canRotateLassoSelection() && e.pointerType !== 'touch') {
+        const point = screenToWorld(e.clientX, e.clientY);
+        dom.canvasViewport.style.cursor = isOnLassoRotationHandle(point) ? 'grab' : '';
       } else if (dom.canvasViewport && dom.canvasViewport.style.cursor) {
         dom.canvasViewport.style.cursor = '';
       }
@@ -13087,8 +13168,9 @@
       }
       return;
     }
-    if (state.lassoAction === 'move' || state.lassoAction === 'scale') {
-      handleLassoPointerMove(clampPointToPage(activePageForMove, screenToWorld(e.clientX, e.clientY)));
+    if (isLassoTransformActive()) {
+      const world = screenToWorld(e.clientX, e.clientY);
+      handleLassoPointerMove(state.lassoAction === 'rotate' ? world : clampPointToPage(activePageForMove, world));
       renderActiveCanvasOnly();
       return;
     }
@@ -13417,7 +13499,7 @@
         if (travel > state.lassoButtonMaxTravel) state.lassoButtonMaxTravel = travel;
       }
       handleLassoPointerMove(clampPointToPage(activePageForMove, screenToWorld(e.clientX, e.clientY)));
-      if (state.lassoAction === 'draw' || state.lassoAction === 'move' || state.lassoAction === 'scale') renderActiveCanvasOnly();
+      if (state.lassoAction === 'draw' || isLassoTransformActive()) renderActiveCanvasOnly();
       else requestRender();
     }
   }
@@ -13590,7 +13672,7 @@
     let mergedDirectlyIntoStatic = false;
     const page = getActivePage();
     if (page) {
-      if (state.lassoAction === 'move' || state.lassoAction === 'scale') {
+      if (isLassoTransformActive()) {
         handleLassoPointerUp();
       } else if ((state.tool === 'pen' || state.tool === 'pencil' || state.tool === 'highlighter' || (state.tool === 'shape' && state.shapeType === 'auto')) && state.currentStroke) {
         if (state.currentStrokeSnappedFromAutoShape && state.currentShape) {
@@ -14302,15 +14384,30 @@
     dom.lassoFloatingActions.classList.remove('hidden');
   }
 
+  function isLassoTransformActive() {
+    return state.lassoAction === 'move' || state.lassoAction === 'scale' || state.lassoAction === 'rotate';
+  }
+
+  function canRotateLassoSelection() {
+    return (state.selectedIds.shapes.size > 0 || state.selectedIds.strokes.size > 0)
+      && !state.selectedIds.texts.size && !state.selectedIds.images?.size && !state.lassoPdfClip;
+  }
+
+  function isOnLassoRotationHandle(point) {
+    const bounds = state.selectionBounds;
+    return Math.hypot(point.x - bounds.minX, point.y - bounds.minY) <= 18 / Math.max(0.25, state.zoom);
+  }
+
   function tryStartLassoSelectionTransform(worldPt) {
     const page = getActivePage();
     if (!page || !state.selectionBounds || !hasAnyLassoSelection()) return false;
     const b = state.selectionBounds;
     const invZoom = 1 / Math.max(0.25, state.zoom);
-    if (Math.hypot(worldPt.x - b.maxX, worldPt.y - b.maxY) <= 18 * invZoom) {
+    const rotate = canRotateLassoSelection() && isOnLassoRotationHandle(worldPt);
+    if (rotate || Math.hypot(worldPt.x - b.maxX, worldPt.y - b.maxY) <= 18 * invZoom) {
       pushHistorySnapshot();
       materializePdfLassoClipIfNeeded(page);
-      state.lassoAction = 'scale';
+      state.lassoAction = rotate ? 'rotate' : 'scale';
       state.lassoDragStartWorld = worldPt;
       state.lassoLiveMoveDelta = null;
       state.lassoInitialBounds = { ...b };
@@ -14429,6 +14526,27 @@
         computeSelectionBounds();
       }
       if (hasDomCardsSelected) renderWorldTextCards();
+    } else if (state.lassoAction === 'rotate' && state.lassoInitialSnapshot && state.lassoInitialBounds) {
+      const b = state.lassoInitialBounds;
+      const cx = (b.minX + b.maxX) / 2;
+      const cy = (b.minY + b.maxY) / 2;
+      const angle = getRotationDragAngle(cx, cy, state.lassoDragStartWorld, worldPt);
+      const rotatePoint = makePointRotation(cx, cy, angle);
+      page.strokes.forEach((stroke, index) => {
+        if (!state.selectedIds.strokes.has(stroke.id)) return;
+        const original = state.lassoInitialSnapshot.strokes[index];
+        stroke.points = original.points.map((point) => ({ ...point, ...rotatePoint(point) }));
+        invalidateStrokeCache(stroke);
+      });
+      page.shapes.forEach((shape, index) => {
+        if (state.selectedIds.shapes.has(shape.id)) {
+          rotateShapeFromSnapshot(shape, state.lassoInitialSnapshot.shapes[index], angle, rotatePoint);
+          if (shape.startConnection && !state.selectedIds.shapes.has(shape.startConnection.shapeId)) delete shape.startConnection;
+          if (shape.endConnection && !state.selectedIds.shapes.has(shape.endConnection.shapeId)) delete shape.endConnection;
+        }
+      });
+      updateConnectedShapesForPage(page, state.selectedIds.shapes);
+      computeSelectionBounds();
     } else if (state.lassoAction === 'scale' && state.lassoInitialSnapshot && state.lassoInitialBounds) {
       const b = state.lassoInitialBounds;
       const sx = Math.max(0.25, Math.min(4.0, (worldPt.x - b.minX) / Math.max(20, b.maxX - b.minX)));
@@ -14567,7 +14685,7 @@
       computeSelectionBounds();
       updateLassoToolbarBadge();
       renderWorldTextCards();
-    } else if (state.lassoAction === 'move' || state.lassoAction === 'scale') {
+    } else if (isLassoTransformActive()) {
       commitPendingLassoMoveDelta(page);
       state.lassoAction = null;
       state.lassoLiveMoveDelta = null;
@@ -15790,9 +15908,12 @@
           const maxY = Math.max(sh.y1, sh.y2);
           const rw = Math.max(1, Math.abs(sh.x2 - sh.x1)) * scaleX;
           const rh = Math.max(1, Math.abs(sh.y2 - sh.y1)) * scaleY;
+          const { cx, cy, angle } = getClosedShapeLocalFrame(sh);
+          const origin = makePointRotation(cx, cy, angle)({ x: minX, y: maxY });
           pdfPage.drawRectangle({
-            x: toPdfX(minX),
-            y: toPdfY(maxY),
+            x: toPdfX(origin.x),
+            y: toPdfY(origin.y),
+            rotate: angle && degrees ? degrees((-angle * 180) / Math.PI) : undefined,
             width: rw,
             height: rh,
             borderColor: col,
