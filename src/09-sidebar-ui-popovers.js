@@ -4722,6 +4722,7 @@
       autoAdvanceRuntime.penPointerId = null;
       autoAdvanceRuntime.penTipDown = false;
       autoAdvanceRuntime.penInRange = false;
+      syncWritingButtonAvailability();
     });
     dom.inkCanvas.addEventListener('pointerdown', handlePointerDown, { passive: false });
     dom.inkCanvas.addEventListener('pointermove', handlePointerMove, { passive: false });

@@ -72,6 +72,7 @@
     eraserAutoDeselect: false,
     autoAdvanceWriting: false,
     manualAdvanceSide: null,
+    writingPenThreshold: 0,
     autoAdvanceSpeed: 'normal',
     autoAdvanceDelayMs: null,
     eraserFilters: { pen: true, pencil: true, highlighter: true, tape: true },
@@ -2160,6 +2161,7 @@
           if (parsed && typeof parsed === 'object') {
             state.autoAdvanceWriting = Boolean(parsed.enabled);
             if (!state.autoAdvanceWriting && ['left', 'right'].includes(parsed.manualSide)) state.manualAdvanceSide = parsed.manualSide;
+            state.writingPenThreshold = normalizeWritingPenThreshold(parsed.penThreshold);
             state.autoAdvanceDelayMs = normalizeAutoAdvanceDelay(parsed.delayMs);
             if (parsed.speed === 'fast' || parsed.speed === 'normal' || parsed.speed === 'slow') {
               state.autoAdvanceSpeed = parsed.speed;
@@ -2177,6 +2179,7 @@
         localStorage.setItem(AUTO_ADVANCE_STORAGE_KEY, JSON.stringify({
           enabled: Boolean(state.autoAdvanceWriting),
           manualSide: state.manualAdvanceSide,
+          penThreshold: state.writingPenThreshold,
           speed: state.autoAdvanceSpeed || 'normal',
           delayMs: state.autoAdvanceDelayMs
         }));
@@ -2235,6 +2238,7 @@
   function updateAutoAdvancePenPresence(e) {
     if (e.pointerType !== 'pen') return;
     const runtime = autoAdvanceRuntime;
+    const wasDown = runtime.penTipDown;
     if (e.type === 'pointerout') {
       // Un déplacement vers un autre élément ou une sortie pendant le tracé ne suffit pas.
       if (e.relatedTarget != null || runtime.penTipDown || runtime.penPointerId !== e.pointerId) return;
@@ -2245,9 +2249,28 @@
       if (e.type === 'pointerup' || e.type === 'pointercancel') runtime.penTipDown = false;
     }
     const inRange = e.type !== 'pointerout';
-    if (autoAdvanceRuntime.penInRange === inRange) return;
-    autoAdvanceRuntime.penInRange = inRange;
-    startAutoAdvanceDelay();
+    const rangeChanged = runtime.penInRange !== inRange;
+    if (!rangeChanged && wasDown === runtime.penTipDown) return;
+    runtime.penInRange = inRange;
+    if (state.manualAdvanceSide && state.writingPenThreshold) syncWritingButtonAvailability();
+    if (rangeChanged) startAutoAdvanceDelay();
+  }
+
+  function normalizeWritingPenThreshold(value) {
+    return [1, 2].includes(Number(value)) ? Number(value) : 0;
+  }
+
+  function writingButtonsBlocked() {
+    return state.writingPenThreshold === 2 ? autoAdvanceRuntime.penInRange :
+      state.writingPenThreshold === 1 && autoAdvanceRuntime.penTipDown;
+  }
+
+  function syncWritingButtonAvailability() {
+    const blocked = writingButtonsBlocked();
+    for (const id of ['btnWritingBack', 'btnWritingSpace', 'btnWritingNewLine']) {
+      const button = document.getElementById(id);
+      if (button) button.disabled = blocked;
+    }
   }
 
   function syncAutoAdvanceSwitchesUi() {
@@ -2265,6 +2288,12 @@
       controls.hidden = !state.manualAdvanceSide;
       controls.classList.toggle('on-right', state.manualAdvanceSide === 'right');
     }
+    const threshold = document.getElementById('settingsWritingPenThreshold');
+    if (threshold) {
+      threshold.value = String(state.writingPenThreshold);
+      threshold.disabled = !state.manualAdvanceSide;
+    }
+    syncWritingButtonAvailability();
     const speedRow = document.getElementById('settingsAutoAdvanceSpeedRow');
     if (speedRow && speedRow.classList) {
       speedRow.classList.toggle('is-disabled', !enabled);
@@ -2484,20 +2513,30 @@
     return { action: 'none' };
   }
 
-  function moveWritingPage(newLine) {
+  function moveWritingPage(action) {
     const page = getActivePage();
-    if (!page || !state.manualAdvanceSide || state.readOnlyMode || state.isDrawing || state.isPanning || state.isPinching) return;
-    if (!manualWritingLine || manualWritingLine.pageId !== page.id) {
-      showToast('Écrivez un premier trait pour placer le curseur.');
-      return;
+    if (!page || !state.manualAdvanceSide || state.readOnlyMode || writingButtonsBlocked()) return;
+    if (state.isDrawing) {
+      const stroke = state.currentStroke;
+      if (finalizeActiveDrawingOnCurrentPage()) {
+        scheduleAutoAdvanceAfterStroke(stroke, page);
+        invalidateStaticInkCache();
+        clearActiveCanvas();
+      }
     }
+    if (!manualWritingLine || manualWritingLine.pageId !== page.id) {
+      const anchorX = getCachedViewportRect().width * 0.35;
+      const originX = (anchorX - state.panX) / state.zoom;
+      manualWritingLine = { pageId: page.id, originX, anchorX, cursorX: originX };
+    }
+    const newLine = action === 'newline';
     const line = manualWritingLine;
     const spacing = getVisiblePaperSpacing(page);
     const metrics = getAutoAdvancePageMetrics(page, spacing);
     const step = metrics.snapGridStep || spacing;
     const cursorScreenX = line.cursorX * state.zoom + state.panX;
-    const targetX = newLine ? line.originX : line.cursorX + step * 0.45;
-    const anchorX = newLine ? cursorScreenX : Math.min(cursorScreenX, line.anchorX);
+    const targetX = newLine ? line.originX : line.cursorX + (action === 'back' ? -1 : 1) * step * 0.45;
+    const anchorX = action === 'space' ? Math.min(cursorScreenX, line.anchorX) : cursorScreenX;
     const panY = newLine ? state.panY - step * state.zoom : state.panY;
     animateViewportTo(state.zoom, anchorX - targetX * state.zoom, panY, 0);
     line.cursorX = targetX;

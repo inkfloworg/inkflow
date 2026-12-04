@@ -3376,7 +3376,42 @@ async function runTests() {
         assert.equal(st.panX, 0);
         assert.equal(st.panY, -80);
       }
-      return 'Avance automatique, boutons manuels des deux côtés et déplacements à 200 % vérifiés.';
+      const back = sandbox.document.getElementById('btnWritingBack');
+      const threshold = sandbox.document.getElementById('settingsWritingPenThreshold');
+      const pressBack = () => back.dispatchEvent({ type: 'click' });
+      const setThreshold = (value) => {
+        threshold.value = String(value);
+        threshold.dispatchEvent({ type: 'change', target: threshold });
+      };
+      api.cancelAutoAdvanceTimer(true);
+      st.panX = 0;
+      penEvent('pointerdown');
+      pressBack();
+      assert.equal(st.panX, 36, 'Le recul fonctionne dès le premier appui, même en contact au niveau 0');
+      setThreshold(1);
+      pressBack();
+      assert.equal(back.disabled, true);
+      assert.equal(st.panX, 36);
+      penEvent('pointerup');
+      pressBack();
+      assert.equal(st.panX, 72, 'Le niveau 1 accepte le survol');
+      setThreshold(2);
+      penEvent('pointerout', controls);
+      pressBack();
+      assert.equal(st.panX, 72, 'Changer de cible dans la fenêtre conserve la détection');
+      penEvent('pointerout');
+      assert.equal(back.disabled, false);
+      pressBack();
+      assert.equal(st.panX, 108, 'Le niveau 2 accepte la sortie de portée');
+      setThreshold(0);
+      st.tool = 'pen';
+      st.isDrawing = true;
+      st.currentStroke = { id: 'manual-mid-stroke', tool: 'pen', size: 3, color: '#000000', points: [{ x: 130, y: 120 }, { x: 160, y: 124 }] };
+      const count = page.strokes.length;
+      pressBack();
+      assert.equal(page.strokes.length, count + 1, 'Le trait en cours est conservé');
+      assert.equal(st.panX, 144);
+      return 'Trois déplacements, commandes avant et pendant le tracé, seuils de contact, de survol et de sortie de portée vérifiés.';
     } finally {
       api.setAutoAdvanceSpeed('normal');
       api.setAutoAdvanceWriting(false);

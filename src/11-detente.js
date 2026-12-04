@@ -3207,8 +3207,14 @@
     }
     syncAutoAdvanceSwitchesUi();
     writingControls?.addEventListener('pointerdown', (event) => event.stopPropagation());
-    document.getElementById('btnWritingSpace')?.addEventListener('click', () => moveWritingPage(false));
-    document.getElementById('btnWritingNewLine')?.addEventListener('click', () => moveWritingPage(true));
+    document.getElementById('btnWritingBack')?.addEventListener('click', () => moveWritingPage('back'));
+    document.getElementById('btnWritingSpace')?.addEventListener('click', () => moveWritingPage('space'));
+    document.getElementById('btnWritingNewLine')?.addEventListener('click', () => moveWritingPage('newline'));
+    document.getElementById('settingsWritingPenThreshold')?.addEventListener('change', (event) => {
+      state.writingPenThreshold = normalizeWritingPenThreshold(event.target.value);
+      saveAutoAdvancePrefs();
+      syncAutoAdvanceSwitchesUi();
+    });
     document.getElementById('settingsWritingAdvance')?.addEventListener('change', (event) => {
       const mode = event.target.value;
       setAutoAdvanceWriting(mode === 'auto', { manualSide: mode });
