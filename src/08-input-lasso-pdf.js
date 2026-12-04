@@ -4126,7 +4126,10 @@
       if (!silent) showToast('Erreur : pdf-lib non disponible');
       return null;
     }
-    const { PDFDocument, StandardFonts, rgb, LineCapStyle, LineJoinStyle, BlendMode, degrees } = window.PDFLib;
+    const {
+      PDFDocument, StandardFonts, rgb, LineCapStyle, LineJoinStyle, BlendMode, degrees,
+      pushGraphicsState, setLineJoin, popGraphicsState
+    } = window.PDFLib;
     const list = (Array.isArray(pagesToExport) ? pagesToExport : []).filter(Boolean);
     if (list.length === 0) {
       if (!silent) showToast('Aucune page à exporter');
@@ -4349,43 +4352,38 @@
             rotate: sh.angle && degrees ? degrees((-sh.angle * 180) / Math.PI) : undefined,
             blendMode: bm
           });
-        } else if (sh.type === 'triangle' || sh.type === 'diamond' || sh.type === 'polygon') {
+        } else if (sh.type === 'triangle' || sh.type === 'diamond' || sh.type === 'polygon' || sh.type === 'polyline') {
+          const closed = sh.type !== 'polyline';
           const verts = getShapeVertices(sh);
-          if (verts && verts.length >= 3) {
-            let d = `M ${(verts[0].x * scaleX).toFixed(2)} ${(verts[0].y * scaleY).toFixed(2)}`;
-            for (let i = 1; i < verts.length; i++) {
-              d += ` L ${(verts[i].x * scaleX).toFixed(2)} ${(verts[i].y * scaleY).toFixed(2)}`;
+          if (verts && verts.length >= (closed ? 3 : 2)) {
+            const xy = ({ x, y }) => `${(x * scaleX).toFixed(2)} ${(y * scaleY).toFixed(2)}`;
+            const commands = [`M ${xy(verts[0])}`];
+            const segments = getSmoothShapeSegments(sh, verts, closed);
+            if (segments) {
+              for (const { control1, control2, end } of segments) {
+                commands.push(`C ${xy(control1)} ${xy(control2)} ${xy(end)}`);
+              }
+            } else {
+              for (const v of verts.slice(1)) commands.push(`L ${xy(v)}`);
             }
-            d += ' Z';
-            pdfPage.drawSvgPath(d, {
+            if (closed) commands.push('Z');
+            const rounded = sh.roundedCorners !== false;
+            const setRoundedJoin = rounded && LineJoinStyle && setLineJoin;
+            if (setRoundedJoin) {
+              pdfPage.pushOperators(pushGraphicsState(), setLineJoin(LineJoinStyle.Round));
+            }
+            pdfPage.drawSvgPath(commands.join(' '), {
               x: 0,
               y: pdfH,
               borderColor: col,
               borderWidth: strokeW,
               borderOpacity: op,
-              color: sh.filled ? col : undefined,
-              opacity: fillOp,
-              borderLineJoin: LineJoinStyle ? LineJoinStyle.Round : undefined,
+              color: closed && sh.filled ? col : undefined,
+              opacity: closed ? fillOp : undefined,
+              borderLineCap: !closed && rounded && LineCapStyle ? LineCapStyle.Round : undefined,
               blendMode: bm
             });
-          }
-        } else if (sh.type === 'polyline') {
-          const verts = getShapeVertices(sh);
-          if (verts && verts.length >= 2) {
-            let d = `M ${(verts[0].x * scaleX).toFixed(2)} ${(verts[0].y * scaleY).toFixed(2)}`;
-            for (let i = 1; i < verts.length; i++) {
-              d += ` L ${(verts[i].x * scaleX).toFixed(2)} ${(verts[i].y * scaleY).toFixed(2)}`;
-            }
-            pdfPage.drawSvgPath(d, {
-              x: 0,
-              y: pdfH,
-              borderColor: col,
-              borderWidth: strokeW,
-              borderOpacity: op,
-              borderLineCap: LineCapStyle ? LineCapStyle.Round : undefined,
-              borderLineJoin: LineJoinStyle ? LineJoinStyle.Round : undefined,
-              blendMode: bm
-            });
+            if (setRoundedJoin) pdfPage.pushOperators(popGraphicsState());
           }
         } else if (sh.type === 'arc') {
           const verts = getShapeVertices(sh);

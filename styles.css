@@ -2374,6 +2374,11 @@ html, body {
   position: absolute;
   z-index: 38;
   display: inline-flex;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  box-sizing: border-box;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
   gap: 5px;
   padding: 5px 8px;
@@ -2400,6 +2405,18 @@ html, body {
 
 .shape-edit-group.hidden {
   display: none !important;
+}
+
+.shape-edit-corner-select {
+  height: 28px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  padding: 0 5px 0 8px;
+  background: var(--surface-panel-solid);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
 }
 
 .shape-edit-sep {

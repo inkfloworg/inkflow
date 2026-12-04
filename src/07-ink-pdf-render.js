@@ -1591,7 +1591,7 @@
       return Math.abs(lx) <= hw + pad * 0.4 && Math.abs(ly) <= hh + pad * 0.4;
     }
     if (sh.type === 'triangle' || sh.type === 'diamond' || sh.type === 'polygon') {
-      const verts = getClosedShapePolygonVertices(sh);
+      const verts = getShapeOutlineVertices(sh, getClosedShapePolygonVertices(sh), true);
       return Boolean(verts && verts.length >= 3 && pointInPolygon(wx, wy, verts));
     }
     return false;
@@ -1674,18 +1674,23 @@
       // Poignées "+" au milieu des segments (GoodNotes pillInsertHandle / shapesAddRemoveControlPointsEnabled)
       if (verts.length >= 2 && verts.length < 12) {
         const isClosedPoly = sh.type !== 'polyline';
+        const segments = getSmoothShapeSegments(sh, verts, isClosedPoly);
         const segCount = isClosedPoly ? verts.length : verts.length - 1;
         const minSegLen = 36 / z;
         for (let i = 0; i < segCount; i++) {
           const a = verts[i];
           const b = verts[(i + 1) % verts.length];
           if (Math.hypot(b.x - a.x, b.y - a.y) >= minSegLen) {
+            const segment = segments?.[i];
+            const mid = segment
+              ? sampleCubicBezierUniform(a, segment.control1, segment.control2, b, 3)[1]
+              : { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
             handles.push({
               id: `ins:${i}`,
               kind: 'insertVertex',
               insertAfter: i,
-              x: (a.x + b.x) * 0.5,
-              y: (a.y + b.y) * 0.5
+              x: mid.x,
+              y: mid.y
             });
           }
         }
@@ -1871,9 +1876,19 @@
     const customCol = document.getElementById('shapeEditCustomColor');
     const deformVertsBtn = document.getElementById('btnShapeEditDeformVerts');
     const removePtBtn = document.getElementById('btnShapeEditRemovePoint');
+    const cornerGroup = document.getElementById('shapeEditCornerGroup');
+    const cornerSelect = document.getElementById('shapeEditCornerStyle');
+    const smoothOption = document.getElementById('shapeEditSmoothOption');
 
     if (closedGrp) closedGrp.classList.toggle('hidden', !isClosed);
     if (openGrp) openGrp.classList.toggle('hidden', isClosed);
+    const canSmooth = supportsSmoothShapeAnchors(sh.type);
+    if (cornerGroup) cornerGroup.classList.toggle('hidden', !supportsShapeCornerStyle(sh.type));
+    if (smoothOption) smoothOption.hidden = !canSmooth;
+    if (cornerSelect) {
+      cornerSelect.value = canSmooth && sh.smoothAnchors ? 'smooth'
+        : sh.roundedCorners === false ? 'sharp' : 'rounded';
+    }
     if (fillBtn) {
       fillBtn.style.display = isClosed ? '' : 'none';
       fillBtn.classList.toggle('active', Boolean(sh.filled));
@@ -1909,14 +1924,15 @@
     const topMidX = ((bb.minX + bb.maxX) * 0.5) * state.zoom + state.panX;
     const topY = bb.minY * state.zoom + state.panY;
     const botY = bb.maxY * state.zoom + state.panY;
-    const clampedX = Math.max(185, Math.min(Math.max(185, vpRect.width - 185), topMidX));
+    bar.classList.remove('hidden');
+    const margin = Math.min(vpRect.width * 0.5, bar.offsetWidth * 0.5 + 8);
+    const clampedX = Math.max(margin, Math.min(vpRect.width - margin, topMidX));
     let barY = topY - 18;
     if (barY < 74) {
-      barY = Math.min(vpRect.height - 20, botY + 52);
+      barY = Math.min(vpRect.height - 20, botY + bar.offsetHeight + 12);
     }
     bar.style.left = `${clampedX}px`;
     bar.style.top = `${barY}px`;
-    bar.classList.remove('hidden');
   }
 
   function convertSelectedShapeType(newType) {

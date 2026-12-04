@@ -3215,6 +3215,13 @@ async function runTests() {
       api.handlePointerMove({ pointerId: 984, pointerType: 'pen', button: 0, buttons: 1, clientX: 300, clientY: 420, pressure: 0.5, getCoalescedEvents: () => [], preventDefault() {} });
       api.handlePointerUpOrCancel({ pointerId: 984, pointerType: 'pen', button: 0, buttons: 0, clientX: 300, clientY: 420, pressure: 0, preventDefault() {} });
       const arrow = pg.shapes[pg.shapes.length - 1];
+      const cornerSelect = sandbox.document.getElementById('shapeEditCornerStyle');
+      const selectCornerStyle = (value) => {
+        cornerSelect.value = value;
+        cornerSelect.dispatchEvent({ type: 'change', target: cornerSelect, stopPropagation() {} });
+      };
+      assert.equal(cornerSelect.value, 'rounded');
+      selectCornerStyle('smooth');
       const midH = api.getShapeEditHandles(arrow).find((h) => h.kind === 'insertControlPoint');
       assert.ok(midH, 'Une flèche sélectionnée doit exposer sa poignée "+" médiane');
       api.handlePointerDown({ pointerId: 985, pointerType: 'pen', button: 0, buttons: 1, clientX: midH.x, clientY: midH.y, pressure: 0.5, preventDefault() {} });
@@ -3222,6 +3229,15 @@ async function runTests() {
       api.handlePointerUpOrCancel({ pointerId: 985, pointerType: 'pen', button: 0, buttons: 0, clientX: midH.x, clientY: midH.y - 50, pressure: 0, preventDefault() {} });
       assert.equal(arrow.type, 'polyline', 'Glisser le point "+" d’une flèche doit la plier en polyligne déformable');
       assert.equal(arrow.vertices.length, 3);
+      assert.equal(arrow.smoothAnchors, true, 'La polyligne doit garder le lissage choisi avant l’insertion');
+      const smoothMid = api.getShapeEditHandles(arrow).find((h) => h.id === 'ins:0');
+      selectCornerStyle('sharp');
+      assert.equal(arrow.roundedCorners, false);
+      assert.equal(arrow.smoothAnchors, false);
+      const sharpMid = api.getShapeEditHandles(arrow).find((h) => h.id === 'ins:0');
+      assert.ok(Math.abs(smoothMid.y - sharpMid.y) > 1, 'La poignée d’insertion doit suivre le tracé lissé');
+      selectCornerStyle('rounded');
+      assert.equal(arrow.roundedCorners, true);
 
       st.shapeType = 'curvedArrow';
       api.handlePointerDown({ pointerId: 986, pointerType: 'pen', button: 0, buttons: 1, clientX: 100, clientY: 520, pressure: 0.5, preventDefault() {} });

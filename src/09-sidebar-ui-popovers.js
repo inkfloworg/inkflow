@@ -5078,6 +5078,26 @@
           convertSelectedShapeType(btn.dataset.shapeConvert);
         });
       });
+      const cornerSelect = document.getElementById('shapeEditCornerStyle');
+      if (cornerSelect) {
+        cornerSelect.addEventListener('change', (e) => {
+          e.stopPropagation();
+          const page = getActivePage();
+          const sh = getSelectedShape(page);
+          const style = cornerSelect.value;
+          if (!page || !sh || !supportsShapeCornerStyle(sh.type)) return;
+          if (style === 'smooth' && !supportsSmoothShapeAnchors(sh.type)) return;
+          pushHistorySnapshot(page);
+          sh.smoothAnchors = style === 'smooth';
+          sh.roundedCorners = style !== 'sharp';
+          if (isConnectableTargetShape(sh)) updateConnectedShapesForPage(page, new Set([sh.id]));
+          invalidateStaticInkCache();
+          renderScene();
+          renderActiveCanvasOnly();
+          updateShapeEditFloatingBar();
+          scheduleSaveActivePage(page);
+        });
+      }
       const fillBtn = document.getElementById('btnShapeEditFill');
       if (fillBtn) {
         fillBtn.addEventListener('click', (e) => {
