@@ -2142,6 +2142,8 @@
     penInRange: false,
     penPointerId: null,
     penTipDown: false,
+    hoverStartedAt: 0,
+    hoverTimer: null,
     pageId: null,
     anchorScreenX: null,
     lineOriginWorldX: null,
@@ -2161,7 +2163,7 @@
           if (parsed && typeof parsed === 'object') {
             state.autoAdvanceWriting = Boolean(parsed.enabled);
             if (!state.autoAdvanceWriting && ['left', 'right'].includes(parsed.manualSide)) state.manualAdvanceSide = parsed.manualSide;
-            state.writingPenThreshold = normalizeWritingPenThreshold(parsed.penThreshold);
+            state.writingPenThreshold = normalizeWritingPenThreshold(parsed.penThresholdPercent ?? (parsed.penThreshold === 2 ? 100 : parsed.penThreshold));
             state.autoAdvanceDelayMs = normalizeAutoAdvanceDelay(parsed.delayMs);
             if (parsed.speed === 'fast' || parsed.speed === 'normal' || parsed.speed === 'slow') {
               state.autoAdvanceSpeed = parsed.speed;
@@ -2179,7 +2181,7 @@
         localStorage.setItem(AUTO_ADVANCE_STORAGE_KEY, JSON.stringify({
           enabled: Boolean(state.autoAdvanceWriting),
           manualSide: state.manualAdvanceSide,
-          penThreshold: state.writingPenThreshold,
+          penThresholdPercent: state.writingPenThreshold,
           speed: state.autoAdvanceSpeed || 'normal',
           delayMs: state.autoAdvanceDelayMs
         }));
@@ -2252,21 +2254,29 @@
     const rangeChanged = runtime.penInRange !== inRange;
     if (!rangeChanged && wasDown === runtime.penTipDown) return;
     runtime.penInRange = inRange;
+    runtime.hoverStartedAt = performance.now();
     if (state.manualAdvanceSide && state.writingPenThreshold) syncWritingButtonAvailability();
     if (rangeChanged) startAutoAdvanceDelay();
   }
 
   function normalizeWritingPenThreshold(value) {
-    return [1, 2].includes(Number(value)) ? Number(value) : 0;
+    return Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
   }
 
   function writingButtonsBlocked() {
-    return state.writingPenThreshold === 2 ? autoAdvanceRuntime.penInRange :
-      state.writingPenThreshold === 1 && autoAdvanceRuntime.penTipDown;
+    const percent = state.writingPenThreshold;
+    if (!percent || !autoAdvanceRuntime.penInRange) return false;
+    if (percent === 100 || autoAdvanceRuntime.penTipDown) return true;
+    return performance.now() - autoAdvanceRuntime.hoverStartedAt < (percent - 1) * 5;
   }
 
   function syncWritingButtonAvailability() {
+    clearTimeout(autoAdvanceRuntime.hoverTimer);
     const blocked = writingButtonsBlocked();
+    if (blocked && state.manualAdvanceSide && !autoAdvanceRuntime.penTipDown && state.writingPenThreshold < 100) {
+      const remaining = (state.writingPenThreshold - 1) * 5 - (performance.now() - autoAdvanceRuntime.hoverStartedAt);
+      autoAdvanceRuntime.hoverTimer = setTimeout(syncWritingButtonAvailability, Math.max(1, Math.ceil(remaining)));
+    }
     for (const id of ['btnWritingBack', 'btnWritingSpace', 'btnWritingNewLine']) {
       const button = document.getElementById(id);
       if (button) button.disabled = blocked;
@@ -2292,6 +2302,10 @@
     if (threshold) {
       threshold.value = String(state.writingPenThreshold);
       threshold.disabled = !state.manualAdvanceSide;
+      const label = state.writingPenThreshold + ' %';
+      threshold.setAttribute('aria-valuetext', label);
+      const output = document.getElementById('writingPenThresholdValue');
+      if (output) output.textContent = label;
     }
     syncWritingButtonAvailability();
     const speedRow = document.getElementById('settingsAutoAdvanceSpeedRow');
@@ -2516,7 +2530,21 @@
   function moveWritingPage(action) {
     const page = getActivePage();
     if (!page || !state.manualAdvanceSide || state.readOnlyMode || writingButtonsBlocked()) return;
-    if (state.isDrawing) {
+    if (state.isDrawing && ['pen', 'pencil', 'highlighter'].includes(state.tool) && !state.currentStrokeSnappedFromAutoShape) {
+      const stroke = state.currentStroke;
+      if (stroke?.points.length) {
+        cancelHoldShapeTimer();
+        page.strokes.push(stroke);
+        scheduleAutoAdvanceAfterStroke(stroke, page);
+        state.currentStroke = null;
+        state.predictedPoints = [];
+        state.drawingPausedOutsidePage = true;
+        state.lastOutsideRawPt = null;
+        invalidateStaticInkCache();
+        clearActiveCanvas();
+        scheduleSaveActivePage(page);
+      }
+    } else if (state.isDrawing) {
       const stroke = state.currentStroke;
       if (finalizeActiveDrawingOnCurrentPage()) {
         scheduleAutoAdvanceAfterStroke(stroke, page);

@@ -3158,17 +3158,16 @@ npm run build:linux  # Exporter en .AppImage / .deb</pre>
               <option value="right">Boutons en haut à droite</option>
             </select>
           </label>
-          <label class="app-settings-row">
-            <span class="app-settings-row-info">
-              <span class="app-settings-label">Hauteur du stylet pour les boutons</span>
-              <span class="app-settings-sub">Choisissez quand les trois boutons de déplacement sont disponibles.</span>
-            </span>
-            <select id="settingsWritingPenThreshold" class="app-settings-select">
-              <option value="0">0 · À tout moment</option>
-              <option value="1">1 · Pointe levée</option>
-              <option value="2">2 · Stylet hors de portée</option>
-            </select>
-          </label>
+          <div class="app-settings-row">
+            <div class="app-settings-row-info">
+              <label class="app-settings-label" for="settingsWritingPenThreshold">Seuil du stylet pour les boutons</label>
+              <span class="app-settings-sub" id="writingPenThresholdHelp">À 0 %, touchez les boutons même en écrivant. De 1 à 99 %, le délai après avoir levé la pointe augmente. À 100 %, éloignez le stylet jusqu’à sa sortie de portée.</span>
+            </div>
+            <div class="app-settings-delay-control">
+              <input type="range" class="range-slider" id="settingsWritingPenThreshold" min="0" max="100" step="1" value="0" aria-describedby="writingPenThresholdHelp" />
+              <output id="writingPenThresholdValue" for="settingsWritingPenThreshold">0 %</output>
+            </div>
+          </div>
           <div class="app-settings-row" id="settingsAutoAdvanceSpeedRow">
             <div class="app-settings-row-info">
               <label class="app-settings-label" for="settingsAutoAdvanceDelay">Délai de l’avance automatique</label>

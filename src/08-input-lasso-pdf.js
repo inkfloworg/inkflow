@@ -1675,55 +1675,56 @@
             continue;
           }
 
-          // Retour dans la feuille après en être sorti : démarre un nouveau trait net depuis le point d'entrée sur le bord
-          if (state.drawingPausedOutsidePage) {
-            const isHl = state.tool === 'highlighter';
-            const isPencil = state.tool === 'pencil';
-            const entryPts = [];
-            if (state.lastOutsideRawPt) {
-              const hit = intersectSegmentWithRect(state.lastOutsideRawPt, rawPt, pageB.maxX, pageB.maxY);
-              if (hit && hit.entry) {
-                entryPts.push({
-                  x: hit.entry.x,
-                  y: hit.entry.y,
-                  pressure: p,
-                  tiltX: ce.tiltX || 0,
-                  tiltY: ce.tiltY || 0,
-                  t: ptTime
-                });
-              }
+        }
+
+        // Reprise au prochain point après une sortie de page ou un déplacement manuel.
+        if (state.drawingPausedOutsidePage) {
+          const isHl = state.tool === 'highlighter';
+          const isPencil = state.tool === 'pencil';
+          const entryPts = [];
+          if (state.lastOutsideRawPt) {
+            const hit = intersectSegmentWithRect(state.lastOutsideRawPt, rawPt, pageB.maxX, pageB.maxY);
+            if (hit && hit.entry) {
+              entryPts.push({
+                x: hit.entry.x,
+                y: hit.entry.y,
+                pressure: p,
+                tiltX: ce.tiltX || 0,
+                tiltY: ce.tiltY || 0,
+                t: ptTime
+              });
             }
-            entryPts.push({
-              x: rawPt.x,
-              y: rawPt.y,
-              pressure: p,
-              tiltX: ce.tiltX || 0,
-              tiltY: ce.tiltY || 0,
-              t: ptTime
-            });
-            state.currentStroke = {
-              id: createUid('st'),
-              tool: state.tool,
-              penStyle: isHl ? 'highlighter' : (isPencil ? 'pencil' : state.penStyle),
-              lineStyle: (isHl || isPencil) ? 'solid' : (state.penLineStyle || 'solid'),
-              color: isHl ? state.highlighterColor : (isPencil ? state.pencilColor : state.penColor),
-              size: isHl ? state.highlighterSize : (isPencil ? state.pencilSize : state.penSize),
-              smoothing: isHl ? (state.highlighterSmoothing ?? 0) : state.smoothing,
-              tipSharpness: state.tipSharpness ?? 0.5,
-              pressureSensitivity: state.pressureSensitivity ?? 0.5,
-              pressureMode: isHl ? 'uniform' : state.pressureMode,
-              simulatePressure: false,
-              points: entryPts,
-              _renderedUpToIndex: 0
-            };
-            initLiveStabilizer(state.currentStroke, rawPt.x, rawPt.y, ptTime);
-            state.drawingPausedOutsidePage = false;
-            state.lastOutsideRawPt = null;
-            state.lastPointerPoint = rawPt;
-            state.lastPointerTime = ptTime;
-            addedCount++;
-            continue;
           }
+          entryPts.push({
+            x: rawPt.x,
+            y: rawPt.y,
+            pressure: p,
+            tiltX: ce.tiltX || 0,
+            tiltY: ce.tiltY || 0,
+            t: ptTime
+          });
+          state.currentStroke = {
+            id: createUid('st'),
+            tool: state.tool,
+            penStyle: isHl ? 'highlighter' : (isPencil ? 'pencil' : state.penStyle),
+            lineStyle: (isHl || isPencil) ? 'solid' : (state.penLineStyle || 'solid'),
+            color: isHl ? state.highlighterColor : (isPencil ? state.pencilColor : state.penColor),
+            size: isHl ? state.highlighterSize : (isPencil ? state.pencilSize : state.penSize),
+            smoothing: isHl ? (state.highlighterSmoothing ?? 0) : state.smoothing,
+            tipSharpness: state.tipSharpness ?? 0.5,
+            pressureSensitivity: state.pressureSensitivity ?? 0.5,
+            pressureMode: isHl ? 'uniform' : state.pressureMode,
+            simulatePressure: false,
+            points: entryPts,
+            _renderedUpToIndex: 0
+          };
+          initLiveStabilizer(state.currentStroke, rawPt.x, rawPt.y, ptTime);
+          state.drawingPausedOutsidePage = false;
+          state.lastOutsideRawPt = null;
+          state.lastPointerPoint = rawPt;
+          state.lastPointerTime = ptTime;
+          addedCount++;
+          continue;
         }
 
         if (!state.currentStroke) continue;

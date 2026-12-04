@@ -5111,6 +5111,8 @@
     penInRange: false,
     penPointerId: null,
     penTipDown: false,
+    hoverStartedAt: 0,
+    hoverTimer: null,
     pageId: null,
     anchorScreenX: null,
     lineOriginWorldX: null,
@@ -5130,7 +5132,7 @@
           if (parsed && typeof parsed === 'object') {
             state.autoAdvanceWriting = Boolean(parsed.enabled);
             if (!state.autoAdvanceWriting && ['left', 'right'].includes(parsed.manualSide)) state.manualAdvanceSide = parsed.manualSide;
-            state.writingPenThreshold = normalizeWritingPenThreshold(parsed.penThreshold);
+            state.writingPenThreshold = normalizeWritingPenThreshold(parsed.penThresholdPercent ?? (parsed.penThreshold === 2 ? 100 : parsed.penThreshold));
             state.autoAdvanceDelayMs = normalizeAutoAdvanceDelay(parsed.delayMs);
             if (parsed.speed === 'fast' || parsed.speed === 'normal' || parsed.speed === 'slow') {
               state.autoAdvanceSpeed = parsed.speed;
@@ -5148,7 +5150,7 @@
         localStorage.setItem(AUTO_ADVANCE_STORAGE_KEY, JSON.stringify({
           enabled: Boolean(state.autoAdvanceWriting),
           manualSide: state.manualAdvanceSide,
-          penThreshold: state.writingPenThreshold,
+          penThresholdPercent: state.writingPenThreshold,
           speed: state.autoAdvanceSpeed || 'normal',
           delayMs: state.autoAdvanceDelayMs
         }));
@@ -5221,21 +5223,29 @@
     const rangeChanged = runtime.penInRange !== inRange;
     if (!rangeChanged && wasDown === runtime.penTipDown) return;
     runtime.penInRange = inRange;
+    runtime.hoverStartedAt = performance.now();
     if (state.manualAdvanceSide && state.writingPenThreshold) syncWritingButtonAvailability();
     if (rangeChanged) startAutoAdvanceDelay();
   }
 
   function normalizeWritingPenThreshold(value) {
-    return [1, 2].includes(Number(value)) ? Number(value) : 0;
+    return Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
   }
 
   function writingButtonsBlocked() {
-    return state.writingPenThreshold === 2 ? autoAdvanceRuntime.penInRange :
-      state.writingPenThreshold === 1 && autoAdvanceRuntime.penTipDown;
+    const percent = state.writingPenThreshold;
+    if (!percent || !autoAdvanceRuntime.penInRange) return false;
+    if (percent === 100 || autoAdvanceRuntime.penTipDown) return true;
+    return performance.now() - autoAdvanceRuntime.hoverStartedAt < (percent - 1) * 5;
   }
 
   function syncWritingButtonAvailability() {
+    clearTimeout(autoAdvanceRuntime.hoverTimer);
     const blocked = writingButtonsBlocked();
+    if (blocked && state.manualAdvanceSide && !autoAdvanceRuntime.penTipDown && state.writingPenThreshold < 100) {
+      const remaining = (state.writingPenThreshold - 1) * 5 - (performance.now() - autoAdvanceRuntime.hoverStartedAt);
+      autoAdvanceRuntime.hoverTimer = setTimeout(syncWritingButtonAvailability, Math.max(1, Math.ceil(remaining)));
+    }
     for (const id of ['btnWritingBack', 'btnWritingSpace', 'btnWritingNewLine']) {
       const button = document.getElementById(id);
       if (button) button.disabled = blocked;
@@ -5261,6 +5271,10 @@
     if (threshold) {
       threshold.value = String(state.writingPenThreshold);
       threshold.disabled = !state.manualAdvanceSide;
+      const label = state.writingPenThreshold + ' %';
+      threshold.setAttribute('aria-valuetext', label);
+      const output = document.getElementById('writingPenThresholdValue');
+      if (output) output.textContent = label;
     }
     syncWritingButtonAvailability();
     const speedRow = document.getElementById('settingsAutoAdvanceSpeedRow');
@@ -5485,7 +5499,21 @@
   function moveWritingPage(action) {
     const page = getActivePage();
     if (!page || !state.manualAdvanceSide || state.readOnlyMode || writingButtonsBlocked()) return;
-    if (state.isDrawing) {
+    if (state.isDrawing && ['pen', 'pencil', 'highlighter'].includes(state.tool) && !state.currentStrokeSnappedFromAutoShape) {
+      const stroke = state.currentStroke;
+      if (stroke?.points.length) {
+        cancelHoldShapeTimer();
+        page.strokes.push(stroke);
+        scheduleAutoAdvanceAfterStroke(stroke, page);
+        state.currentStroke = null;
+        state.predictedPoints = [];
+        state.drawingPausedOutsidePage = true;
+        state.lastOutsideRawPt = null;
+        invalidateStaticInkCache();
+        clearActiveCanvas();
+        scheduleSaveActivePage(page);
+      }
+    } else if (state.isDrawing) {
       const stroke = state.currentStroke;
       if (finalizeActiveDrawingOnCurrentPage()) {
         scheduleAutoAdvanceAfterStroke(stroke, page);
@@ -13342,55 +13370,56 @@
             continue;
           }
 
-          // Retour dans la feuille après en être sorti : démarre un nouveau trait net depuis le point d'entrée sur le bord
-          if (state.drawingPausedOutsidePage) {
-            const isHl = state.tool === 'highlighter';
-            const isPencil = state.tool === 'pencil';
-            const entryPts = [];
-            if (state.lastOutsideRawPt) {
-              const hit = intersectSegmentWithRect(state.lastOutsideRawPt, rawPt, pageB.maxX, pageB.maxY);
-              if (hit && hit.entry) {
-                entryPts.push({
-                  x: hit.entry.x,
-                  y: hit.entry.y,
-                  pressure: p,
-                  tiltX: ce.tiltX || 0,
-                  tiltY: ce.tiltY || 0,
-                  t: ptTime
-                });
-              }
+        }
+
+        // Reprise au prochain point après une sortie de page ou un déplacement manuel.
+        if (state.drawingPausedOutsidePage) {
+          const isHl = state.tool === 'highlighter';
+          const isPencil = state.tool === 'pencil';
+          const entryPts = [];
+          if (state.lastOutsideRawPt) {
+            const hit = intersectSegmentWithRect(state.lastOutsideRawPt, rawPt, pageB.maxX, pageB.maxY);
+            if (hit && hit.entry) {
+              entryPts.push({
+                x: hit.entry.x,
+                y: hit.entry.y,
+                pressure: p,
+                tiltX: ce.tiltX || 0,
+                tiltY: ce.tiltY || 0,
+                t: ptTime
+              });
             }
-            entryPts.push({
-              x: rawPt.x,
-              y: rawPt.y,
-              pressure: p,
-              tiltX: ce.tiltX || 0,
-              tiltY: ce.tiltY || 0,
-              t: ptTime
-            });
-            state.currentStroke = {
-              id: createUid('st'),
-              tool: state.tool,
-              penStyle: isHl ? 'highlighter' : (isPencil ? 'pencil' : state.penStyle),
-              lineStyle: (isHl || isPencil) ? 'solid' : (state.penLineStyle || 'solid'),
-              color: isHl ? state.highlighterColor : (isPencil ? state.pencilColor : state.penColor),
-              size: isHl ? state.highlighterSize : (isPencil ? state.pencilSize : state.penSize),
-              smoothing: isHl ? (state.highlighterSmoothing ?? 0) : state.smoothing,
-              tipSharpness: state.tipSharpness ?? 0.5,
-              pressureSensitivity: state.pressureSensitivity ?? 0.5,
-              pressureMode: isHl ? 'uniform' : state.pressureMode,
-              simulatePressure: false,
-              points: entryPts,
-              _renderedUpToIndex: 0
-            };
-            initLiveStabilizer(state.currentStroke, rawPt.x, rawPt.y, ptTime);
-            state.drawingPausedOutsidePage = false;
-            state.lastOutsideRawPt = null;
-            state.lastPointerPoint = rawPt;
-            state.lastPointerTime = ptTime;
-            addedCount++;
-            continue;
           }
+          entryPts.push({
+            x: rawPt.x,
+            y: rawPt.y,
+            pressure: p,
+            tiltX: ce.tiltX || 0,
+            tiltY: ce.tiltY || 0,
+            t: ptTime
+          });
+          state.currentStroke = {
+            id: createUid('st'),
+            tool: state.tool,
+            penStyle: isHl ? 'highlighter' : (isPencil ? 'pencil' : state.penStyle),
+            lineStyle: (isHl || isPencil) ? 'solid' : (state.penLineStyle || 'solid'),
+            color: isHl ? state.highlighterColor : (isPencil ? state.pencilColor : state.penColor),
+            size: isHl ? state.highlighterSize : (isPencil ? state.pencilSize : state.penSize),
+            smoothing: isHl ? (state.highlighterSmoothing ?? 0) : state.smoothing,
+            tipSharpness: state.tipSharpness ?? 0.5,
+            pressureSensitivity: state.pressureSensitivity ?? 0.5,
+            pressureMode: isHl ? 'uniform' : state.pressureMode,
+            simulatePressure: false,
+            points: entryPts,
+            _renderedUpToIndex: 0
+          };
+          initLiveStabilizer(state.currentStroke, rawPt.x, rawPt.y, ptTime);
+          state.drawingPausedOutsidePage = false;
+          state.lastOutsideRawPt = null;
+          state.lastPointerPoint = rawPt;
+          state.lastPointerTime = ptTime;
+          addedCount++;
+          continue;
         }
 
         if (!state.currentStroke) continue;
@@ -29584,10 +29613,19 @@
     }
     syncAutoAdvanceSwitchesUi();
     writingControls?.addEventListener('pointerdown', (event) => event.stopPropagation());
-    document.getElementById('btnWritingBack')?.addEventListener('click', () => moveWritingPage('back'));
-    document.getElementById('btnWritingSpace')?.addEventListener('click', () => moveWritingPage('space'));
-    document.getElementById('btnWritingNewLine')?.addEventListener('click', () => moveWritingPage('newline'));
-    document.getElementById('settingsWritingPenThreshold')?.addEventListener('change', (event) => {
+    for (const [id, action] of [['btnWritingBack', 'back'], ['btnWritingSpace', 'space'], ['btnWritingNewLine', 'newline']]) {
+      const button = document.getElementById(id);
+      button?.addEventListener('pointerdown', (event) => {
+        if (event.pointerType !== 'touch' || button.disabled) return;
+        event.preventDefault();
+        moveWritingPage(action);
+      });
+      button?.addEventListener('click', (event) => {
+        // Un contact tactile a déjà agi dès son arrivée, y compris si le stylet est posé.
+        if (event.pointerType !== 'touch' && !event.sourceCapabilities?.firesTouchEvents) moveWritingPage(action);
+      });
+    }
+    document.getElementById('settingsWritingPenThreshold')?.addEventListener('input', (event) => {
       state.writingPenThreshold = normalizeWritingPenThreshold(event.target.value);
       saveAutoAdvancePrefs();
       syncAutoAdvanceSwitchesUi();

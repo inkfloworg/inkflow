@@ -3419,7 +3419,7 @@ async function runTests() {
       const pressBack = () => back.dispatchEvent({ type: 'click' });
       const setThreshold = (value) => {
         threshold.value = String(value);
-        threshold.dispatchEvent({ type: 'change', target: threshold });
+        threshold.dispatchEvent({ type: 'input', target: threshold });
       };
       api.cancelAutoAdvanceTimer(true);
       st.panX = 0;
@@ -3433,7 +3433,13 @@ async function runTests() {
       penEvent('pointerup');
       pressBack();
       assert.equal(st.panX, 72, 'Le niveau 1 accepte le survol');
-      setThreshold(2);
+      setThreshold(50);
+      penEvent('pointerdown');
+      penEvent('pointerup');
+      assert.equal(back.disabled, true);
+      await new Promise(resolve => setTimeout(resolve, 270));
+      assert.equal(back.disabled, false);
+      setThreshold(100);
       penEvent('pointerout', controls);
       pressBack();
       assert.equal(st.panX, 72, 'Changer de cible dans la fenêtre conserve la détection');
@@ -3446,9 +3452,18 @@ async function runTests() {
       st.isDrawing = true;
       st.currentStroke = { id: 'manual-mid-stroke', tool: 'pen', size: 3, color: '#000000', points: [{ x: 130, y: 120 }, { x: 160, y: 124 }] };
       const count = page.strokes.length;
-      pressBack();
+      penEvent('pointerdown');
+      st.activePointerId = 7;
+      back.dispatchEvent({ type: 'pointerdown', pointerType: 'touch', pointerId: 8, preventDefault() {} });
+      back.dispatchEvent({ type: 'click', pointerType: 'touch' });
+      assert.equal(st.isDrawing, true);
+      assert.equal(st.activePointerId, 7);
       assert.equal(page.strokes.length, count + 1, 'Le trait en cours est conservé');
       assert.equal(st.panX, 144);
+      api.handlePointerMove({ pointerType: 'pen', pointerId: 7, buttons: 1, clientX: 550, clientY: 400, pressure: 0.6, preventDefault() {} });
+      assert.ok(st.currentStroke?.points.length, 'Le même stylet continue sans être relevé');
+      api.handlePointerUpOrCancel({ pointerType: 'pen', pointerId: 7, buttons: 0, clientX: 550, clientY: 400, preventDefault() {} });
+      penEvent('pointerup');
       return 'Trois déplacements, commandes avant et pendant le tracé, seuils de contact, de survol et de sortie de portée vérifiés.';
     } finally {
       api.setAutoAdvanceSpeed('normal');
