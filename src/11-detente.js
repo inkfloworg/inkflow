@@ -3198,10 +3198,20 @@
         setFullscreenMode(Boolean(e.target.checked));
       }
     });
-    document.getElementById('chkSettingsAutoAdvance')?.addEventListener('change', (e) => {
-      if (typeof setAutoAdvanceWriting === 'function') {
-        setAutoAdvanceWriting(Boolean(e.target.checked), { silent: false });
-      }
+    const writingControls = document.getElementById('manualWritingControls');
+    const header = document.querySelector('.floating-header');
+    if (writingControls && header && typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(() => {
+        writingControls.style.setProperty('--writing-header-height', header.offsetHeight + 'px');
+      }).observe(header);
+    }
+    syncAutoAdvanceSwitchesUi();
+    writingControls?.addEventListener('pointerdown', (event) => event.stopPropagation());
+    document.getElementById('btnWritingSpace')?.addEventListener('click', () => moveWritingPage(false));
+    document.getElementById('btnWritingNewLine')?.addEventListener('click', () => moveWritingPage(true));
+    document.getElementById('settingsWritingAdvance')?.addEventListener('change', (event) => {
+      const mode = event.target.value;
+      setAutoAdvanceWriting(mode === 'auto', { manualSide: mode });
     });
     document.getElementById('settingsAutoAdvanceDelay')?.addEventListener('input', (e) => {
       setAutoAdvanceDelayMs(Number(e.target.value));

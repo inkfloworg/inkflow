@@ -939,13 +939,17 @@
     return entry.loaded ? entry.img : null;
   }
 
-  function drawPaperBackground(targetCtx, page, viewportWidth, viewportHeight, isThumbnail = false, skipDeskFill = false) {
-    const palette = getPaperPalette(page.paperTone || 'ivory');
+  function getVisiblePaperSpacing(page, isThumbnail = false) {
     const baseSpacing = Math.max(14, page.gridSize || 28);
     // Adapte le pas de grille en cas de fort dézoom (ex: 13%) pour éviter l'effet de moiré/points gris et garder une grille nette
-    const spacing = (!isThumbnail && baseSpacing * state.zoom < 10)
+    return (!isThumbnail && baseSpacing * state.zoom < 10)
       ? baseSpacing * Math.pow(2, Math.ceil(Math.log2(10 / (baseSpacing * state.zoom))))
       : baseSpacing;
+  }
+
+  function drawPaperBackground(targetCtx, page, viewportWidth, viewportHeight, isThumbnail = false, skipDeskFill = false) {
+    const palette = getPaperPalette(page.paperTone || 'ivory');
+    const spacing = getVisiblePaperSpacing(page, isThumbnail);
     const pbDims = getPageBounds(page);
     const pageW = pbDims.width;
     const pageH = pbDims.height;

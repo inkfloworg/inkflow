@@ -3031,6 +3031,7 @@
     eraserHighlighterOnly: false,
     eraserAutoDeselect: false,
     autoAdvanceWriting: false,
+    manualAdvanceSide: null,
     autoAdvanceSpeed: 'normal',
     autoAdvanceDelayMs: null,
     eraserFilters: { pen: true, pencil: true, highlighter: true, tape: true },
@@ -4847,7 +4848,7 @@
       const scaledW = b.width * zoom;
       let clampedX = panX;
 
-      if (state.autoAdvanceWriting) {
+      if (state.autoAdvanceWriting || state.manualAdvanceSide) {
         // Avance automatique à l'écriture : débattement horizontal confortable quel que soit le zoom
         const marginX = Math.max(160, Math.round(vw * 0.62));
         const minPanX = Math.min(vw - scaledW - marginX, marginX - scaledW);
@@ -4867,8 +4868,8 @@
       const vLimits = getBoundedVerticalScrollLimits(zoom, page);
       let clampedY = panY;
       if (vLimits) {
-        const bottomSlack = state.autoAdvanceWriting ? Math.round(vh * 0.36) : 0;
-        const topSlack = state.autoAdvanceWriting ? Math.round(vh * 0.12) : 0;
+        const bottomSlack = (state.autoAdvanceWriting || state.manualAdvanceSide) ? Math.round(vh * 0.36) : 0;
+        const topSlack = (state.autoAdvanceWriting || state.manualAdvanceSide) ? Math.round(vh * 0.12) : 0;
         clampedY = Math.max(vLimits.minPanY - bottomSlack, Math.min(vLimits.maxPanY + topSlack, panY));
       }
       return { panX: clampedX, panY: clampedY };
@@ -5118,6 +5119,7 @@
           const parsed = JSON.parse(raw);
           if (parsed && typeof parsed === 'object') {
             state.autoAdvanceWriting = Boolean(parsed.enabled);
+            if (!state.autoAdvanceWriting && ['left', 'right'].includes(parsed.manualSide)) state.manualAdvanceSide = parsed.manualSide;
             state.autoAdvanceDelayMs = normalizeAutoAdvanceDelay(parsed.delayMs);
             if (parsed.speed === 'fast' || parsed.speed === 'normal' || parsed.speed === 'slow') {
               state.autoAdvanceSpeed = parsed.speed;
@@ -5134,6 +5136,7 @@
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem(AUTO_ADVANCE_STORAGE_KEY, JSON.stringify({
           enabled: Boolean(state.autoAdvanceWriting),
+          manualSide: state.manualAdvanceSide,
           speed: state.autoAdvanceSpeed || 'normal',
           delayMs: state.autoAdvanceDelayMs
         }));
@@ -5150,7 +5153,10 @@
     return state.autoAdvanceDelayMs ?? AUTO_ADVANCE_DELAY_BY_SPEED[state.autoAdvanceSpeed] ?? AUTO_ADVANCE_DELAY_BY_SPEED.normal;
   }
 
+  let manualWritingLine = null;
+
   function resetAutoAdvanceLineState() {
+    manualWritingLine = null;
     autoAdvanceRuntime.pageId = null;
     autoAdvanceRuntime.anchorScreenX = null;
     autoAdvanceRuntime.lineOriginWorldX = null;
@@ -5207,10 +5213,17 @@
   function syncAutoAdvanceSwitchesUi() {
     if (typeof document === 'undefined') return;
     const enabled = Boolean(state.autoAdvanceWriting);
-    const ids = ['gnAutoAdvanceSwitch', 'gnPencilAutoAdvanceSwitch', 'chkSettingsAutoAdvance', 'chkToolbarAutoAdvance'];
+    const ids = ['gnAutoAdvanceSwitch', 'gnPencilAutoAdvanceSwitch', 'chkToolbarAutoAdvance'];
     for (let i = 0; i < ids.length; i++) {
       const el = document.getElementById(ids[i]);
       if (el) el.checked = enabled;
+    }
+    const mode = document.getElementById('settingsWritingAdvance');
+    if (mode) mode.value = enabled ? 'auto' : state.manualAdvanceSide || 'off';
+    const controls = document.getElementById('manualWritingControls');
+    if (controls) {
+      controls.hidden = !state.manualAdvanceSide;
+      controls.classList.toggle('on-right', state.manualAdvanceSide === 'right');
     }
     const speedRow = document.getElementById('settingsAutoAdvanceSpeedRow');
     if (speedRow && speedRow.classList) {
@@ -5226,9 +5239,10 @@
     if (output) output.textContent = `${getAutoAdvanceDelayMs()} ms`;
   }
 
-  function setAutoAdvanceWriting(enabled, { silent = true } = {}) {
+  function setAutoAdvanceWriting(enabled, { silent = true, manualSide = null } = {}) {
     const next = Boolean(enabled);
     state.autoAdvanceWriting = next;
+    state.manualAdvanceSide = !next && ['left', 'right'].includes(manualSide) ? manualSide : null;
     cancelAutoAdvanceTimer(true);
     saveAutoAdvancePrefs();
     syncAutoAdvanceSwitchesUi();
@@ -5257,9 +5271,9 @@
     return state.autoAdvanceSpeed;
   }
 
-  function getAutoAdvancePageMetrics(page) {
+  function getAutoAdvancePageMetrics(page, visibleSpacing) {
     const targetPage = page || getActivePage();
-    const spacing = Math.max(12, Number(targetPage && targetPage.gridSize) || 32);
+    const spacing = visibleSpacing ?? Math.max(12, Number(targetPage && targetPage.gridSize) || 32);
     const paperType = (targetPage && targetPage.paperType) || 'grid';
     const bounded = isBoundedPage(targetPage);
     const bounds = bounded ? getPageBounds(targetPage) : { width: PAGE_WIDTH, height: PAGE_HEIGHT };
@@ -5430,7 +5444,37 @@
     return { action: 'none' };
   }
 
+  function moveWritingPage(newLine) {
+    const page = getActivePage();
+    if (!page || !state.manualAdvanceSide || state.readOnlyMode || state.isDrawing || state.isPanning || state.isPinching) return;
+    if (!manualWritingLine || manualWritingLine.pageId !== page.id) {
+      showToast('Écrivez un premier trait pour placer le curseur.');
+      return;
+    }
+    const line = manualWritingLine;
+    const spacing = getVisiblePaperSpacing(page);
+    const metrics = getAutoAdvancePageMetrics(page, spacing);
+    const step = metrics.snapGridStep || spacing;
+    const cursorScreenX = line.cursorX * state.zoom + state.panX;
+    const targetX = newLine ? line.originX : line.cursorX + step * 0.45;
+    const anchorX = newLine ? cursorScreenX : Math.min(cursorScreenX, line.anchorX);
+    const panY = newLine ? state.panY - step * state.zoom : state.panY;
+    animateViewportTo(state.zoom, anchorX - targetX * state.zoom, panY, 0);
+    line.cursorX = targetX;
+    if (newLine) line.anchorX = targetX * state.zoom + state.panX;
+    scheduleSaveWorkspaceViewport();
+  }
+
   function scheduleAutoAdvanceAfterStroke(stroke, page) {
+    if (state.manualAdvanceSide && page && !state.readOnlyMode && stroke?.points?.length &&
+        (stroke.tool === 'pen' || stroke.tool === 'pencil')) {
+      const first = stroke.points[0];
+      if (!manualWritingLine || manualWritingLine.pageId !== page.id) {
+        manualWritingLine = { pageId: page.id, originX: first.x, anchorX: first.x * state.zoom + state.panX };
+      }
+      manualWritingLine.cursorX = stroke.points[stroke.points.length - 1].x;
+      return false;
+    }
     if (!state.autoAdvanceWriting || !stroke || !page || state.readOnlyMode) return false;
     if (stroke.tool !== 'pen' && stroke.tool !== 'pencil') return false;
 
@@ -6478,13 +6522,17 @@
     return entry.loaded ? entry.img : null;
   }
 
-  function drawPaperBackground(targetCtx, page, viewportWidth, viewportHeight, isThumbnail = false, skipDeskFill = false) {
-    const palette = getPaperPalette(page.paperTone || 'ivory');
+  function getVisiblePaperSpacing(page, isThumbnail = false) {
     const baseSpacing = Math.max(14, page.gridSize || 28);
     // Adapte le pas de grille en cas de fort dézoom (ex: 13%) pour éviter l'effet de moiré/points gris et garder une grille nette
-    const spacing = (!isThumbnail && baseSpacing * state.zoom < 10)
+    return (!isThumbnail && baseSpacing * state.zoom < 10)
       ? baseSpacing * Math.pow(2, Math.ceil(Math.log2(10 / (baseSpacing * state.zoom))))
       : baseSpacing;
+  }
+
+  function drawPaperBackground(targetCtx, page, viewportWidth, viewportHeight, isThumbnail = false, skipDeskFill = false) {
+    const palette = getPaperPalette(page.paperTone || 'ivory');
+    const spacing = getVisiblePaperSpacing(page, isThumbnail);
     const pbDims = getPageBounds(page);
     const pageW = pbDims.width;
     const pageH = pbDims.height;
@@ -29273,10 +29321,20 @@
         setFullscreenMode(Boolean(e.target.checked));
       }
     });
-    document.getElementById('chkSettingsAutoAdvance')?.addEventListener('change', (e) => {
-      if (typeof setAutoAdvanceWriting === 'function') {
-        setAutoAdvanceWriting(Boolean(e.target.checked), { silent: false });
-      }
+    const writingControls = document.getElementById('manualWritingControls');
+    const header = document.querySelector('.floating-header');
+    if (writingControls && header && typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(() => {
+        writingControls.style.setProperty('--writing-header-height', header.offsetHeight + 'px');
+      }).observe(header);
+    }
+    syncAutoAdvanceSwitchesUi();
+    writingControls?.addEventListener('pointerdown', (event) => event.stopPropagation());
+    document.getElementById('btnWritingSpace')?.addEventListener('click', () => moveWritingPage(false));
+    document.getElementById('btnWritingNewLine')?.addEventListener('click', () => moveWritingPage(true));
+    document.getElementById('settingsWritingAdvance')?.addEventListener('change', (event) => {
+      const mode = event.target.value;
+      setAutoAdvanceWriting(mode === 'auto', { manualSide: mode });
     });
     document.getElementById('settingsAutoAdvanceDelay')?.addEventListener('input', (e) => {
       setAutoAdvanceDelayMs(Number(e.target.value));

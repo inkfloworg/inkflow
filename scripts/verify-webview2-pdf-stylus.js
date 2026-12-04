@@ -1164,7 +1164,7 @@ async function runVerification() {
 
   // Vérification Avance automatique à l'écriture (déplacement droite + retour à la ligne au bord)
   api.setAutoAdvanceWriting(true);
-  if (!state.autoAdvanceWriting || !sandbox.document.getElementById('gnAutoAdvanceSwitch')?.checked || !sandbox.document.getElementById('chkSettingsAutoAdvance')?.checked) {
+  if (!state.autoAdvanceWriting || !sandbox.document.getElementById('gnAutoAdvanceSwitch')?.checked || sandbox.document.getElementById('settingsWritingAdvance')?.value !== 'auto') {
     throw new Error('L\'activation de l\'avance automatique à l\'écriture n\'a pas synchronisé les interrupteurs UI');
   }
   api.setAutoAdvanceWriting(false);

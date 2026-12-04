@@ -1453,6 +1453,31 @@ html, body {
   cursor: none;
 }
 
+#manualWritingControls {
+  position: absolute;
+  top: calc(var(--writing-header-height, 0px) + 8px);
+  left: 8px;
+  z-index: 20;
+  display: flex;
+  gap: 4px;
+  cursor: default;
+}
+.toolbar-pos-bottom #manualWritingControls, .split-workspace #manualWritingControls { top: 8px; }
+#manualWritingControls.on-right { left: auto; right: 8px; }
+#manualWritingControls[hidden], .read-only-mode #manualWritingControls { display: none; }
+#manualWritingControls button {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--surface-panel-solid);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  font-size: 22px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+#manualWritingControls button:active { background: var(--surface-hover); }
+
 .canvas-viewport.pan-cursor {
   cursor: grab;
 }

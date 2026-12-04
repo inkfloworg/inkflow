@@ -1796,6 +1796,10 @@
         </div>
       <!-- CANEVAS INTERACTIF INFINI : CALQUE DE FOND PDF VERROUILLÉ + DOUBLE CANVAS (STATIQUE + ACTIF 120 FPS) -->
       <div class="canvas-viewport drawing-mode-active" id="canvasViewport">
+        <div id="manualWritingControls" role="group" aria-label="Avance à l’écriture" hidden>
+          <button type="button" id="btnWritingSpace" title="Espace" aria-label="Espace">␣</button>
+          <button type="button" id="btnWritingNewLine" title="Retour à la ligne" aria-label="Retour à la ligne">↵</button>
+        </div>
         <canvas id="pdfBgCanvas" aria-hidden="true"></canvas>
         <canvas id="inkCanvas"></canvas>
         <canvas id="activeInkCanvas" aria-hidden="true"></canvas>
@@ -3134,15 +3138,17 @@ npm run build:linux  # Exporter en .AppImage / .deb</pre>
 
         <section class="app-settings-section">
           <h4 class="app-settings-section-title">Stylet &amp; Écriture</h4>
-          <label class="app-settings-row app-settings-toggle-row">
+          <label class="app-settings-row">
             <span class="app-settings-row-info">
-              <span class="app-settings-label">Avance automatique à l'écriture</span>
-              <span class="app-settings-sub">Fait glisser la page après la sortie de portée du stylet et revient à la ligne au bord</span>
+              <span class="app-settings-label">Avance à l’écriture</span>
+              <span class="app-settings-sub">Faites avancer la feuille automatiquement ou avec les boutons Espace et Retour à la ligne.</span>
             </span>
-            <span class="gn-ios-switch">
-              <input type="checkbox" id="chkSettingsAutoAdvance" />
-              <span class="gn-ios-slider"></span>
-            </span>
+            <select id="settingsWritingAdvance" class="app-settings-select">
+              <option value="off">Désactivée</option>
+              <option value="auto">Automatique</option>
+              <option value="left">Boutons en haut à gauche</option>
+              <option value="right">Boutons en haut à droite</option>
+            </select>
           </label>
           <div class="app-settings-row" id="settingsAutoAdvanceSpeedRow">
             <div class="app-settings-row-info">

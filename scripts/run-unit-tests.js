@@ -3259,7 +3259,7 @@ async function runTests() {
 
       assert.equal(api.setAutoAdvanceWriting(true), true);
       assert.equal(api.setAutoAdvanceSpeed('fast'), 'fast');
-      assert.equal(sandbox.document.getElementById('chkSettingsAutoAdvance').checked, true);
+      assert.equal(sandbox.document.getElementById('settingsWritingAdvance').value, 'auto');
       assert.equal(sandbox.document.getElementById('gnAutoAdvanceSwitch').checked, true);
       assert.equal(sandbox.document.getElementById('gnPencilAutoAdvanceSwitch').checked, true);
       assert.equal(sandbox.document.getElementById('chkToolbarAutoAdvance').checked, true);
@@ -3356,7 +3356,27 @@ async function runTests() {
       assert.ok(st.panX > panXAtRightEdge + 200, `Le retour à la ligne doit ramener la vue à la marge gauche (panX ${panXAtRightEdge} -> ${st.panX})`);
       assert.equal(st.panY, panYBeforeWrap - metrics.lineStepWorldY, 'La vue doit descendre exactement d’une ligne Seyès (40 px)');
 
-      return 'Survol sans déplacement, reprise du délai à la sortie de portée et retour à la ligne exact (Seyès 40 px + marge gauche) vérifiés.';
+      const mode = sandbox.document.getElementById('settingsWritingAdvance');
+      const controls = sandbox.document.getElementById('manualWritingControls');
+      for (const side of ['left', 'right']) {
+        mode.value = side;
+        mode.dispatchEvent({ type: 'change', target: mode });
+        assert.equal(controls.hidden, false);
+        assert.equal(controls.classList.contains('on-right'), side === 'right');
+        st.zoom = 2;
+        st.panX = 0;
+        st.panY = 0;
+        const stroke = { tool: 'pen', points: [{ x: 100, y: 120 }, { x: 160, y: 120 }, { x: 130, y: 122 }] };
+        api.scheduleAutoAdvanceAfterStroke(stroke, page);
+        assert.equal(api.getAutoAdvanceState().hasPendingTimer, false);
+        sandbox.document.getElementById('btnWritingSpace').dispatchEvent({ type: 'click' });
+        assert.equal(st.panX, -(30 + 18) * 2, 'Espace doit utiliser la fin du trait, même après un mouvement vers la gauche');
+        assert.equal(st.panY, 0);
+        sandbox.document.getElementById('btnWritingNewLine').dispatchEvent({ type: 'click' });
+        assert.equal(st.panX, 0);
+        assert.equal(st.panY, -80);
+      }
+      return 'Avance automatique, boutons manuels des deux côtés et déplacements à 200 % vérifiés.';
     } finally {
       api.setAutoAdvanceSpeed('normal');
       api.setAutoAdvanceWriting(false);
