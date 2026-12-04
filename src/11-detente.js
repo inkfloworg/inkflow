@@ -3135,12 +3135,15 @@
     closeGnFilesMenus();
     syncAppSettingsModalUi();
     modal.classList.remove('hidden');
+    if (!modal.open) modal.showModal?.();
+    if (modal.querySelector?.('.app-settings-body')) modal.querySelector('.app-settings-body').scrollTop = 0;
     return true;
   }
 
   function closeAppSettingsModal() {
     const modal = document.getElementById('modalAppSettings');
     if (!modal) return false;
+    if (modal.open) modal.close();
     modal.classList.add('hidden');
     return true;
   }
@@ -3160,11 +3163,11 @@
     const settingsModal = document.getElementById('modalAppSettings');
     document.getElementById('btnCloseAppSettings')?.addEventListener('click', closeAppSettingsModal);
     document.getElementById('chkSettingsDetente')?.addEventListener('change', (e) => setDetenteEnabled(e.target.checked));
-    if (settingsModal) {
-      settingsModal.addEventListener('click', (ev) => {
-        if (ev.target === settingsModal) closeAppSettingsModal();
-      });
-    }
+    settingsModal?.addEventListener('cancel', (ev) => {
+      ev.preventDefault();
+      closeAppSettingsModal();
+    });
+    settingsModal?.addEventListener('keydown', (ev) => ev.stopPropagation());
     if (typeof document.querySelectorAll === 'function') {
       document.querySelectorAll('#settingsThemePills [data-settings-theme]').forEach((btn) => {
         btn.addEventListener('click', () => {

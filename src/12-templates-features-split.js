@@ -4902,6 +4902,7 @@
     if (btnOpenSettings) {
       btnOpenSettings.addEventListener('click', () => {
         closeToolbarCustomizePopover();
+        document.getElementById('btnCustomizeToolbar')?.focus?.();
         if (typeof openAppSettingsModal === 'function') openAppSettingsModal();
       });
     }

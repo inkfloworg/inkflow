@@ -3088,9 +3088,9 @@ npm run build:linux  # Exporter en .AppImage / .deb</pre>
     </div>
   </div>
 
-  <!-- MODAL : PARAMÈTRES GÉNÉRAUX INKFLOW -->
-  <div class="modal-backdrop hidden" id="modalAppSettings" role="dialog" aria-modal="true" aria-labelledby="appSettingsTitle">
-    <div class="modal-card app-settings-card">
+  <!-- PAGE : PARAMÈTRES GÉNÉRAUX INKFLOW -->
+  <dialog class="modal-backdrop hidden" id="modalAppSettings" aria-labelledby="appSettingsTitle">
+    <div class="app-settings-card">
       <header class="app-settings-head">
         <div class="app-settings-title-wrap">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -3099,11 +3099,11 @@ npm run build:linux  # Exporter en .AppImage / .deb</pre>
           </svg>
           <h3 id="appSettingsTitle">Paramètres</h3>
         </div>
-        <button class="cloud-close-btn" id="btnCloseAppSettings" type="button" title="Fermer" aria-label="Fermer">
+        <button class="cloud-btn-secondary cloud-btn-compact app-settings-back" id="btnCloseAppSettings" type="button" autofocus>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="18" y1="6" x2="6" y2="18"></line>
-            <line x1="6" y1="6" x2="18" y2="18"></line>
+            <path d="M19 12H5m7 7-7-7 7-7"></path>
           </svg>
+          Retour
         </button>
       </header>
 
@@ -3255,7 +3255,7 @@ npm run build:linux  # Exporter en .AppImage / .deb</pre>
         </section>
       </div>
     </div>
-  </div>
+  </dialog>
 
   <!-- MODAL : SÉLECTEUR DE FICHIERS GOOGLE DRIVE -->
   <div class="modal-backdrop hidden" id="modalDrivePicker" role="dialog" aria-modal="true" aria-labelledby="drivePickerTitle">

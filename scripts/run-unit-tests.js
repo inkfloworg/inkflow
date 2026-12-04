@@ -3117,7 +3117,7 @@ async function runTests() {
     assert.ok(idxSettingsBtn > 0 && idxReturnBtn > 0, 'Les boutons #btnFilesOpenSettings et #btnFilesReturnToCanvas doivent exister dans index.html');
     assert.ok(idxSettingsBtn < idxReturnBtn, 'Le bouton Paramètres doit être placé au-dessus du bouton Retour à la note');
     assert.equal(html.includes('id="btnBackupJson"'), false, 'Le 4e bouton Sauvegarder (#btnBackupJson) doit être retiré du pied de la barre latérale');
-    const modalTagMatch = html.match(/<div\b[^>]*id="modalAppSettings"[^>]*>/);
+    const modalTagMatch = html.match(/<dialog\b[^>]*id="modalAppSettings"[^>]*>/);
     assert.ok(
       modalTagMatch && /\bclass="[^"]*\bhidden\b[^"]*"/.test(modalTagMatch[0]),
       'La modale #modalAppSettings doit être masquée par défaut (classe hidden) dans index.html'
