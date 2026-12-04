@@ -3432,6 +3432,8 @@ npm run build:linux  # Exporter en .AppImage / .deb</pre>
   </div>
 
   <!-- ==================== PAGE DÉTENTE : JEUX ET MONNAIE INTERNE (JETONS FICTIFS) ==================== -->
+  <!-- L'écran n'est instancié qu'à la première ouverture de Détente (src/11-detente.js : mountDetentePage). -->
+  <template id="detentePageTemplate">
   <div class="detente-page hidden" id="detentePage" role="dialog" aria-modal="true" aria-labelledby="detenteTitle">
     <header class="detente-header">
       <div class="detente-title-wrap">
@@ -3897,6 +3899,7 @@ npm run build:linux  # Exporter en .AppImage / .deb</pre>
       </div>
     </main>
   </div>
+  </template>
 
   <!-- ==================== MODAL : JETONS INSUFFISANTS ==================== -->
   <div class="modal-backdrop hidden" id="modalDetenteFunds" role="dialog" aria-modal="true" aria-labelledby="detenteFundsTitle">

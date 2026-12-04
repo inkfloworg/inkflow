@@ -189,7 +189,13 @@ function resolveAppTargetPath(rootDir) {
   return path.resolve(rootDir, rel);
 }
 
-function createAppSandbox(localStorage = { getItem: () => null, setItem: () => {} }) {
+/**
+ * options.templateMode : les ids du <template id="detentePageTemplate"> n'existent pas dans le document tant que
+ *   `template.after(content.cloneNode(true))` n'a pas été appelé (comme dans un vrai navigateur).
+ * options.timers : suivi des setTimeout / setInterval / requestAnimationFrame (voir createTimerTracker).
+ * options.globals : variables globales ajoutées au bac à sable (fetch, crypto…).
+ */
+function createAppSandbox(localStorage = { getItem: () => null, setItem: () => {} }, options = {}) {
   const rootDir = path.resolve(__dirname, '..');
   const appTargetPath = resolveAppTargetPath(rootDir);
   const html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
@@ -236,7 +242,7 @@ function createAppSandbox(localStorage = { getItem: () => null, setItem: () => {
         }
       },
       dataset: {},
-      style: {},
+      style: { setProperty(k, v) { this[k] = v; }, removeProperty(k) { delete this[k]; } },
       files: [],
       children,
       isConnected: true,
@@ -312,8 +318,27 @@ function createAppSandbox(localStorage = { getItem: () => null, setItem: () => {
   }
 
   const elementsById = new Map();
+  const templateIds = new Set();
+  const templateState = { mounted: false };
+  if (options.templateMode) {
+    const tplStart = html.indexOf('<template id="detentePageTemplate">');
+    const tplEnd = html.indexOf('</template>', tplStart);
+    const tplRegex = /id="([^"]+)"/g;
+    const tplHtml = tplStart >= 0 ? html.slice(tplStart, tplEnd) : '';
+    let tm;
+    while ((tm = tplRegex.exec(tplHtml)) !== null) if (tm[1] !== 'detentePageTemplate') templateIds.add(tm[1]);
+  }
   for (const id of ids) {
+    if (templateIds.has(id)) continue;
     elementsById.set(id, makeMockElement(id, id.toLowerCase().includes('canvas') ? 'CANVAS' : 'DIV'));
+  }
+  if (options.templateMode && elementsById.has('detentePageTemplate')) {
+    const tpl = elementsById.get('detentePageTemplate');
+    tpl.content = { cloneNode: () => ({ __fragment: true }) };
+    tpl.after = () => {
+      templateState.mounted = true;
+      templateIds.forEach((id) => elementsById.set(id, makeMockElement(id, id.toLowerCase().includes('canvas') ? 'CANVAS' : 'DIV')));
+    };
   }
 
   const windowListeners = {};
@@ -325,11 +350,11 @@ function createAppSandbox(localStorage = { getItem: () => null, setItem: () => {
 
   const sandbox = {
     console,
-    setTimeout,
-    clearTimeout,
-    setInterval,
-    clearInterval,
-    requestAnimationFrame: (cb) => setTimeout(() => cb(Date.now()), 4),
+    setTimeout: options.timers ? options.timers.setTimeout : setTimeout,
+    clearTimeout: options.timers ? options.timers.clearTimeout : clearTimeout,
+    setInterval: options.timers ? options.timers.setInterval : setInterval,
+    clearInterval: options.timers ? options.timers.clearInterval : clearInterval,
+    requestAnimationFrame: options.timers ? options.timers.requestAnimationFrame : (cb) => setTimeout(() => cb(Date.now()), 4),
     performance: { now: () => Date.now() },
     devicePixelRatio: 2.0,
     indexedDB: createRealisticAsyncIndexedDB(),
@@ -393,6 +418,7 @@ function createAppSandbox(localStorage = { getItem: () => null, setItem: () => {
       body: makeMockElement('body', 'BODY'),
       head: makeMockElement('head', 'HEAD'),
       getElementById: (id) => {
+        if (templateIds.has(id) && !templateState.mounted) return null;
         if (!elementsById.has(id)) elementsById.set(id, makeMockElement(id));
         return elementsById.get(id);
       },
@@ -415,6 +441,7 @@ function createAppSandbox(localStorage = { getItem: () => null, setItem: () => {
   sandbox.window = sandbox;
   sandbox.self = sandbox;
   sandbox.globalThis = sandbox;
+  if (options.globals) Object.assign(sandbox, options.globals);
 
   vm.createContext(sandbox);
   vm.runInContext(pdfMinCode, sandbox);
@@ -423,6 +450,66 @@ function createAppSandbox(localStorage = { getItem: () => null, setItem: () => {
   vm.runInContext(appCode, sandbox);
 
   return sandbox;
+}
+
+/**
+ * Suivi des minuteries du bac à sable : chaque appel est classé « Détente » si une fonction Détente figure dans la
+ * pile d'appels. Les minuteries Détente d'au moins `holdFrom` ms sont retenues (jamais lancées toutes seules) :
+ * le test les déclenche à la main avec fireDetente(), ce qui évite d'attendre 1,5 s puis 4 s en vrai.
+ */
+function createTimerTracker({ holdFrom = 1000 } = {}) {
+  const DETENTE_FRAME = /Detente|Roulette|Blackjack|^tick$|^(bj|rl|dj|wf|pl|sc|dc)[A-Z]/;
+  const tracker = { timeouts: [], intervals: [], rafs: [], held: new Map(), detente: { timeouts: [], intervals: [], rafs: [] } };
+  let fakeHandle = 1e9;
+  const frames = () => {
+    const limit = Error.stackTraceLimit;
+    Error.stackTraceLimit = 40;
+    const list = String(new Error().stack).split(String.fromCharCode(10)).slice(3).map((l) => ((l.match(/at (?:async )?(?:new )?(?:Object\.)?([^\s(]+)/) || [])[1] || ''));
+    Error.stackTraceLimit = limit;
+    return list;
+  };
+  const detenteFrame = (list) => list.find((f) => DETENTE_FRAME.test(f)) || null;
+  tracker.setTimeout = (fn, ms, ...args) => {
+    const origin = detenteFrame(frames());
+    const rec = { delay: ms || 0, origin };
+    tracker.timeouts.push(rec);
+    if (origin) {
+      tracker.detente.timeouts.push(rec);
+      if ((ms || 0) >= holdFrom) {
+        const handle = ++fakeHandle;
+        tracker.held.set(handle, { fn: () => fn(...args), rec });
+        return handle;
+      }
+    }
+    return setTimeout(fn, ms, ...args);
+  };
+  tracker.clearTimeout = (handle) => {
+    if (tracker.held.delete(handle)) return;
+    clearTimeout(handle);
+  };
+  tracker.setInterval = (fn, ms, ...args) => {
+    const origin = detenteFrame(frames());
+    const rec = { delay: ms || 0, origin };
+    tracker.intervals.push(rec);
+    if (origin) tracker.detente.intervals.push(rec);
+    return setInterval(fn, ms, ...args);
+  };
+  tracker.clearInterval = (handle) => clearInterval(handle);
+  tracker.requestAnimationFrame = (cb) => {
+    const origin = detenteFrame(frames());
+    const rec = { origin };
+    tracker.rafs.push(rec);
+    if (origin) tracker.detente.rafs.push(rec);
+    return setTimeout(() => cb(Date.now()), 4);
+  };
+  tracker.pendingDetente = () => [...tracker.held.values()].map((h) => h.rec);
+  tracker.fireDetente = () => {
+    const batch = [...tracker.held.entries()];
+    batch.forEach(([handle]) => tracker.held.delete(handle));
+    batch.forEach(([, h]) => h.fn());
+    return batch.length;
+  };
+  return tracker;
 }
 
 /**
@@ -3424,6 +3511,133 @@ async function runTests() {
     }
 
     return 'Position sous Révision / avant Corbeille, rendu de l’Atelier (thème, accentuation, barre d’outils, modèles, roue radiale) et réinitialisation vérifiés.';
+  });
+
+  // ------------------------------------------------------------------------
+  // TEST feat/detente-differee : Détente ne coûte rien tant qu'on ne l'ouvre pas
+  // ------------------------------------------------------------------------
+  await runStep('Test feat/detente-differee : Détente différée (rien au démarrage, achats appliqués sans ouvrir, tout à la première ouverture)', async () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const tplStart = html.indexOf('<template id="detentePageTemplate">');
+    const tplEnd = html.indexOf('</template>', tplStart);
+    assert.ok(tplStart > 0 && tplEnd > tplStart, 'L’écran Détente doit vivre dans un <template id="detentePageTemplate">');
+    assert.equal(html.split('id="detentePage"').length - 1, 1, 'id="detentePage" ne doit apparaître qu’une fois');
+    const pageAt = html.indexOf('id="detentePage"');
+    assert.ok(pageAt > tplStart && pageAt < tplEnd, 'L’écran Détente doit se trouver dans le <template>');
+    ['btnOpenDetente', 'modalDetenteFunds', 'chkSettingsDetente', 'newNotebookCostHint', 'detenteNbPresets'].forEach((id) => {
+      const at = html.indexOf(`id="${id}"`);
+      assert.ok(at > 0 && (at < tplStart || at > tplEnd), `#${id} doit rester dans le document (hors du <template>)`);
+    });
+
+    const unlocked = ['theme-sauge', 'bar-papier', 'tone-mint', 'paper-hexagonal', 'nb-chimie', 'cover-bordeaux', 'font-palatin', 'ink-nuit'];
+    const makeStore = (extra = {}) => {
+      const store = new Map(Object.entries({
+        'inkflow.detente.compte.v1': JSON.stringify({ code: 'ABCDEFGH23', creeLe: 1, ancien: false }),
+        'inkflow.detente.v1': JSON.stringify({ compte: true, balance: 777, debt: 0, borrowed: 0, unlocked, stock: { notebook: 2, page: 20, pdf: 1 }, theme: 'theme-sauge', bar: 'bar-papier', seeded: [], tab: 'slot' }),
+        ...extra
+      }));
+      return { store, ls: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => { store.set(k, String(v)); } } };
+    };
+    const githubCalls = [];
+    const globals = {
+      crypto: globalThis.crypto,
+      fetch: async (url) => { githubCalls.push(String(url)); return { ok: false, status: 404, json: async () => ({}) }; }
+    };
+
+    // ---- Démarrage avec des achats déjà faits : appliqués sans ouvrir Détente ----
+    const { store, ls } = makeStore();
+    const tracker = createTimerTracker();
+    const app = createAppSandbox(ls, { templateMode: true, timers: tracker, globals });
+    const api2 = app.__plumeStudioApi;
+    await api2.waitForInitialDbLoad();
+    const doc = app.document;
+
+    assert.equal(doc.getElementById('detentePage'), null, 'Au démarrage, l’écran Détente n’est pas dans le document');
+    assert.equal(doc.getElementById('btnDetenteSpin'), null, 'Aucun bouton de jeu n’existe avant la première ouverture');
+    assert.equal(doc.getElementById('btnRlSpin'), null);
+    assert.ok(doc.getElementById('detentePageTemplate'), 'Le <template> reste disponible');
+    assert.equal(api2.getState().detentePageOpen, false);
+    assert.equal((doc.getElementById('btnOpenDetente').__listeners.click || []).length, 1, 'Le bouton Détente de la barre latérale est actif dès le démarrage');
+
+    assert.equal(tracker.detente.rafs.length, 0, 'Aucun requestAnimationFrame Détente au démarrage');
+    assert.equal(tracker.detente.intervals.length, 0, 'Aucun setInterval Détente au démarrage');
+    assert.equal(tracker.detente.timeouts.length, 1, 'Une seule minuterie Détente au démarrage : le départ différé des bons du banquier');
+    assert.match(tracker.detente.timeouts[0].origin, /scheduleDetenteBonsStart/);
+    assert.equal(githubCalls.length, 0, 'Aucune requête réseau au démarrage');
+
+    // Achats : appliqués sans ouvrir Détente
+    assert.equal(app.document.documentElement.dataset.detenteSkin, 'papier', 'Habillage de barre appliqué au démarrage');
+    assert.ok(doc.getElementById('detenteThemeStyle').textContent.includes('#3d7a5a'), 'Thème de couleur acheté appliqué au démarrage');
+    const presets = doc.getElementById('detenteNbPresets').children;
+    assert.deepEqual(presets.map((b) => b.dataset.detenteNb), ['nb-chimie'], 'Cahier prêt à l’emploi acheté disponible dans Nouveau cahier');
+    const saved = JSON.parse(store.get('inkflow.detente.v1'));
+    assert.ok(saved.seeded.includes('ink-nuit'), 'Série d’encres achetée ajoutée aux palettes au démarrage');
+    assert.ok(doc.getElementById('newNotebookCostHint').textContent.includes('777'), 'Le solde s’affiche dans Nouveau cahier au démarrage');
+    assert.equal(api2.getDetenteWallet().balance, 777);
+    assert.ok(api2.getDetenteAccount().code, 'Le code client existe dès le démarrage');
+
+    // Les bons du banquier : toujours reçus, mais plus tard et en tâche de fond
+    assert.equal(tracker.fireDetente(), 1, 'Premier déclenchement : le départ différé');
+    assert.equal(githubCalls.length, 0, 'Le départ différé ne télécharge rien immédiatement');
+    assert.deepEqual(tracker.pendingDetente().map((r) => r.delay), [4000], 'Le premier sondage est programmé 4 s plus tard');
+    assert.equal(tracker.fireDetente(), 1);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(githubCalls.length, 1, 'Le sondage lit bien credits/bons.json sur GitHub');
+    assert.ok(githubCalls[0].includes('credits/bons.json'));
+    assert.deepEqual(tracker.pendingDetente().map((r) => r.delay), [10 * 60 * 1000], 'Ensuite, un sondage toutes les 10 minutes');
+    assert.equal(doc.getElementById('detentePage'), null, 'La réception des bons ne construit pas l’écran');
+
+    // ---- Première ouverture : l’écran se construit, le solde et un jeu fonctionnent ----
+    assert.equal(api2.openDetentePage(), true);
+    assert.ok(doc.getElementById('detentePage'), 'L’écran est instancié à la première ouverture');
+    assert.equal(api2.getState().detentePageOpen, true);
+    assert.ok((doc.getElementById('btnDetenteSpin').__listeners.click || []).length >= 1, 'Les écouteurs de la machine sont posés');
+    assert.ok((doc.getElementById('btnDcRoll').__listeners.click || []).length >= 1, 'Les jeux (roue, Plinko, grattage, dés) sont initialisés');
+    assert.equal(doc.getElementById('detenteBalance').textContent, '777', 'Le solde est affiché à l’ouverture');
+    const buildListeners = (doc.getElementById('btnDetenteSpin').__listeners.click || []).length;
+    api2.closeDetentePage({ immediate: true });
+    assert.equal(api2.openDetentePage(), true);
+    assert.equal((doc.getElementById('btnDetenteSpin').__listeners.click || []).length, buildListeners, 'Une seconde ouverture ne reconstruit rien');
+    assert.equal(tracker.pendingDetente().filter((r) => r.delay === 4000).length, 0, 'Le sondage des bons n’est pas relancé en double');
+    const before = api2.getDetenteWallet();
+    doc.getElementById('btnDcRoll').dispatchEvent({ type: 'click' });
+    assert.ok(api2.getDetenteWallet().balance < before.balance, 'Un jeu s’initialise et engage une mise à la première ouverture');
+    // Achat depuis la boutique : le solde baisse et l’effet est immédiat, écran déjà construit
+    api2.closeDetentePage({ immediate: true });
+    const setting = doc.getElementById('chkSettingsDetente');
+    setting.checked = false;
+    setting.dispatchEvent({ type: 'change', target: setting });
+    assert.equal(tracker.pendingDetente().length, 0, 'En pause, plus aucune minuterie Détente en attente');
+
+    // ---- Détente en pause : rien ne se construit, mais les achats restent appliqués ----
+    const paused = makeStore({ 'inkflow.detente.enabled': 'false' });
+    const pausedTracker = createTimerTracker();
+    const pausedApp = createAppSandbox(paused.ls, { templateMode: true, timers: pausedTracker, globals });
+    await pausedApp.__plumeStudioApi.waitForInitialDbLoad();
+    assert.equal(pausedTracker.detente.timeouts.length + pausedTracker.detente.intervals.length + pausedTracker.detente.rafs.length, 0, 'En pause, aucune minuterie Détente');
+    assert.equal(pausedApp.document.getElementById('detentePage'), null);
+    assert.equal(pausedApp.__plumeStudioApi.openDetentePage(), false, 'En pause, Détente ne s’ouvre pas');
+    assert.equal(pausedApp.document.getElementById('detentePage'), null, 'En pause, l’écran n’est jamais construit');
+    assert.ok(pausedApp.document.getElementById('btnOpenDetente').classList.contains('hidden'));
+    assert.equal(pausedApp.document.documentElement.dataset.detenteSkin, 'papier', 'En pause, les achats restent appliqués');
+    assert.equal(githubCalls.length, 1, 'En pause, aucune requête vers les bons');
+
+    // ---- Ouverture avant le départ différé des bons : un seul sondage, tout de suite ----
+    const early = makeStore();
+    const earlyTracker = createTimerTracker();
+    githubCalls.length = 0;
+    const earlyApp = createAppSandbox(early.ls, { templateMode: true, timers: earlyTracker, globals });
+    await earlyApp.__plumeStudioApi.waitForInitialDbLoad();
+    assert.equal(earlyApp.__plumeStudioApi.openDetentePage(), true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(githubCalls.length, 1, 'Ouvrir Détente avant le départ différé lit les bons aussitôt');
+    earlyTracker.fireDetente();
+    earlyTracker.fireDetente();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(githubCalls.length, 2, 'Le départ différé tardif ne double pas les sondages programmés');
+    earlyApp.__plumeStudioApi.closeDetentePage({ immediate: true });
+
+    return 'Écran dans un <template> (aucun id Détente dans le document au démarrage), 0 rAF/intervalle/requête au démarrage, bons différés (départ puis sondage à 4 s puis 10 min), achats (barre, thème, cahier prêt, encres, solde) appliqués sans ouvrir, première ouverture (écouteurs, solde, dés), pause sans construction, ouverture précoce.';
   });
 
   console.log('======================================================================');
