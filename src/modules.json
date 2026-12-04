@@ -10,6 +10,7 @@
     "07-ink-pdf-render.js",
     "07b-spatial-index.js",
     "07c-pdf-outline-links.js",
+    "07d-page-links.js",
     "08-input-lasso-pdf.js",
     "09-sidebar-ui-popovers.js",
     "09b-async-offscreen-render.js",

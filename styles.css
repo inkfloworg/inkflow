@@ -17261,3 +17261,79 @@ html[data-toolbar-finish="material-expressive"] :is(
 html[data-toolbar-layout="bubbles"][data-toolbar-finish="material-expressive"] :is(.unified-top-bar, .perso-toolbar-preview) .tool-btn {
   border-radius: 999px;
 }
+
+/* ==================== LIENS ENTRE PAGES ET CAHIERS ==================== */
+.world-links-layer {
+  --ink-link-inv-zoom: 1;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+  backface-visibility: hidden;
+  pointer-events: none;
+  z-index: 9;
+}
+
+.world-page-link {
+  position: absolute;
+  box-sizing: border-box;
+  border: calc(1.2px * var(--ink-link-inv-zoom)) dashed var(--accent-primary, #0072ce);
+  border-radius: calc(5px * var(--ink-link-inv-zoom));
+  opacity: 0.8;
+  pointer-events: none;
+}
+
+.world-page-link-ico {
+  position: absolute;
+  top: calc(3px * var(--ink-link-inv-zoom));
+  right: calc(3px * var(--ink-link-inv-zoom));
+  width: calc(13px * var(--ink-link-inv-zoom));
+  height: calc(13px * var(--ink-link-inv-zoom));
+  color: var(--accent-primary, #0072ce);
+  display: block;
+}
+
+.world-page-link-ico svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.world-page-link.broken {
+  border-color: var(--text-secondary, #64748b);
+  opacity: 0.45;
+}
+
+.world-page-link.broken .world-page-link-ico {
+  color: var(--text-secondary, #64748b);
+}
+
+.gn-lasso-act-btn.gn-lasso-text-act {
+  width: auto;
+  padding: 0 9px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.lasso-fab-btn.lasso-fab-text {
+  width: auto;
+  padding: 0 10px;
+  border-radius: 14px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+#btnGnLassoUnlink.hidden,
+#btnQuickUnlinkLasso.hidden {
+  display: none !important;
+}
+
+.split-nb-link-hint {
+  padding: 4px 10px 8px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}

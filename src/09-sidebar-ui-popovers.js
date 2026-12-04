@@ -388,9 +388,14 @@
         texts: cloned.texts,
         tapes: cloned.tapes,
         images: cloned.images,
+        links: [],
         createdAt: now,
         updatedAt: now
       };
+    });
+    // Les liens de la copie visent ses propres pages quand la cible était dans l'original
+    copiedPages.forEach((cp, idx) => {
+      cp.links = remapPageLinksForNotebookCopy(srcPages[idx].links, srcNb.id, copyNb.id, pageIdMap);
     });
     // Le plan de la copie pointe vers ses propres pages (et non vers celles de l'original)
     copyNb.outline = Array.isArray(srcNb.outline)
@@ -1159,6 +1164,7 @@
     }
     updateUndoRedoButtons();
     renderWorldTextCards();
+    updatePdfLinkBackPillUi();
     requestRender();
     // Mémorise le cahier ouvert et la vue associée pour les rouvrir à l'identique au prochain lancement
     Promise.resolve(db.saveWorkspaceState(getWorkspaceSnapshotForSave())).catch(() => {});
@@ -1191,6 +1197,7 @@
     renderPagesSidebar();
     updateUndoRedoButtons();
     renderWorldTextCards();
+    updatePdfLinkBackPillUi();
     requestRender();
   }
 
@@ -3772,6 +3779,7 @@
           page.texts = [];
           page.tapes = [];
           page.images = [];
+          page.links = [];
           state.gnEraserAdvPopoverOpen = false;
           invalidateStaticInkCache();
           renderWorldTextCards();
@@ -4556,6 +4564,10 @@
     setDisabled('btnGnLassoColor', !hasSel);
     setDisabled('btnGnLassoAlign', !hasStrokes);
     setDisabled('btnGnLassoScreenshot', !hasSel);
+    setDisabled('btnGnLassoCopyImage', !hasSel);
+    setDisabled('btnGnLassoLink', !hasSel);
+    const btnUnlink = document.getElementById('btnGnLassoUnlink');
+    if (btnUnlink) btnUnlink.classList.toggle('hidden', !(hasSel && getPageLinksCoveredBySelection().length > 0));
     setDisabled('btnGnLassoSaveElement', !hasSel);
     setDisabled('btnGnLassoFlashcard', !hasSel);
     setDisabled('btnGnLassoDup', !hasSel);
@@ -4668,6 +4680,20 @@
 
     const btnQuickShot = document.getElementById('btnQuickScreenshotLasso');
     if (btnQuickShot) btnQuickShot.addEventListener('click', (e) => { e.stopPropagation(); captureLassoSelectionScreenshot(); });
+
+    const btnCopyImage = document.getElementById('btnGnLassoCopyImage');
+    if (btnCopyImage) btnCopyImage.addEventListener('click', (e) => { e.stopPropagation(); copyLassoSelectionAsImage(); });
+    const btnQuickCopyImage = document.getElementById('btnQuickCopyImageLasso');
+    if (btnQuickCopyImage) btnQuickCopyImage.addEventListener('click', (e) => { e.stopPropagation(); copyLassoSelectionAsImage(); });
+
+    const btnLink = document.getElementById('btnGnLassoLink');
+    if (btnLink) btnLink.addEventListener('click', (e) => { e.stopPropagation(); openPageLinkPicker('btnGnLassoLink'); });
+    const btnQuickLink = document.getElementById('btnQuickLinkLasso');
+    if (btnQuickLink) btnQuickLink.addEventListener('click', (e) => { e.stopPropagation(); openPageLinkPicker('btnQuickLinkLasso'); });
+    const btnUnlinkSel = document.getElementById('btnGnLassoUnlink');
+    if (btnUnlinkSel) btnUnlinkSel.addEventListener('click', (e) => { e.stopPropagation(); removePageLinksInLassoSelection(); });
+    const btnQuickUnlink = document.getElementById('btnQuickUnlinkLasso');
+    if (btnQuickUnlink) btnQuickUnlink.addEventListener('click', (e) => { e.stopPropagation(); removePageLinksInLassoSelection(); });
 
     const btnQuickCopy = document.getElementById('btnQuickCopyLasso');
     if (btnQuickCopy) btnQuickCopy.addEventListener('click', (e) => { e.stopPropagation(); copyLassoSelection(); });
@@ -5191,7 +5217,7 @@
       const page = getActivePage();
       if (!page) return;
       pushHistorySnapshot();
-      page.strokes = []; page.shapes = []; page.texts = []; page.tapes = []; page.images = [];
+      page.strokes = []; page.shapes = []; page.texts = []; page.tapes = []; page.images = []; page.links = [];
       invalidateStaticInkCache();
       renderWorldTextCards();
       requestRender();
@@ -5918,6 +5944,7 @@
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) performRedo(); else performUndo(); return; }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); performRedo(); return; }
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'c' && hasAnyLassoSelection()) { e.preventDefault(); copyLassoSelectionAsImage(); return; }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c' && hasAnyLassoSelection()) { e.preventDefault(); copyLassoSelection(); return; }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v' && state.lassoClipboard) { e.preventDefault(); pasteLassoSelection(); return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedShapeId) { e.preventDefault(); deleteSelectedShape(); return; }
