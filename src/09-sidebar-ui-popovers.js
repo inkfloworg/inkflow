@@ -29,9 +29,9 @@
     return (cached && cached.complete && cached.naturalWidth > 0) ? cached : null;
   }
 
-  function generatePageThumbnail(page) {
+  function generatePageThumbnail(page, scale = 0.16) {
     const tc = document.createElement('canvas');
-    const sc = 0.16;
+    const sc = (Number.isFinite(scale) && scale > 0) ? scale : 0.16;
     const bounds = getPageBounds(page);
     const pw = bounds.width;
     const ph = bounds.height;
@@ -115,6 +115,8 @@
         if (typeof notifyLocalNotebookMutatedForDriveSync === 'function' && targetPage.notebookId) {
           notifyLocalNotebookMutatedForDriveSync(targetPage.notebookId);
         }
+        // Historique des versions : instantané en tâche de fond si la page a changé et que le dernier date de plus de 10 min
+        try { if (typeof notePageSavedForHistory === 'function') notePageSavedForHistory(targetPage); } catch (_) {}
         if (pageSaveTimers.size === 0 && inFlightPageSaves.size <= 1) {
           if (dom.dbStatusDot) dom.dbStatusDot.classList.remove('saving');
           if (dom.dbStatusText) dom.dbStatusText.textContent = 'IndexedDB synchronisé';
@@ -152,6 +154,7 @@
     const targetPage = explicitPage || getActivePage();
     if (!targetPage || !targetPage.id) return;
     const pageId = targetPage.id;
+    try { if (typeof markPageHistoryDirty === 'function') markPageHistoryDirty(pageId); } catch (_) {}
 
     if (dom.dbStatusDot) dom.dbStatusDot.classList.add('saving');
     if (dom.dbStatusText) dom.dbStatusText.textContent = 'Sauvegarde IndexedDB...';
@@ -1030,6 +1033,7 @@
           <div class="page-thumb-actions">
             <button class="icon-btn-tiny${p.bookmarked ? ' starred' : ''}" data-page-action="bookmark" title="Signet">${p.bookmarked ? '🔖' : '☆'}</button>
             <button class="icon-btn-tiny" data-page-action="rotate" title="Pivoter de 90°">↻</button>
+            <button class="icon-btn-tiny" data-page-action="history" title="Historique de la page" aria-label="Historique de la page"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg></button>
             <button class="icon-btn-tiny" data-page-action="rename" title="Renommer">✎</button>
             <button class="icon-btn-tiny" data-page-action="dup" title="Dupliquer">⧉</button>
             ${allPages.length > 1 ? `<button class="icon-btn-tiny danger" data-page-action="del" title="Supprimer">✕</button>` : ''}
@@ -1082,6 +1086,8 @@
               renderPagesSidebar();
               scheduleSaveActivePage(p);
             });
+          } else if (ab.dataset.pageAction === 'history') {
+            if (typeof openPageHistoryModal === 'function') openPageHistoryModal(p.id);
           } else if (ab.dataset.pageAction === 'dup') {
             paidDuplicatePage(p.id);
           } else if (ab.dataset.pageAction === 'del') {
@@ -1119,6 +1125,7 @@
     // Finalise tout trait en cours sur la page précédente et force l'écriture IndexedDB avant de changer de cahier
     finalizeActiveDrawingOnCurrentPage();
     flushPendingPageSaves();
+    try { if (typeof requestPageHistorySnapshot === 'function') requestPageHistorySnapshot(getActivePage(), 'close'); } catch (_) {}
     cleanupTransientInteractionState(false);
     invalidateStaticInkCache();
 
@@ -1171,6 +1178,7 @@
       // Finalise immédiatement le trait en cours sur l'ancienne page et lance sa sauvegarde isolée
       finalizeActiveDrawingOnCurrentPage();
       flushPendingPageSaves();
+      try { if (typeof requestPageHistorySnapshot === 'function') requestPageHistorySnapshot(getActivePage(), 'close'); } catch (_) {}
       cleanupTransientInteractionState(false);
       invalidateStaticInkCache();
     }
@@ -1410,6 +1418,7 @@
     }
     cancelPendingPageSave(pageId);
     state.historyByPage.delete(pageId);
+    try { if (typeof discardPageHistoryRuntime === 'function') discardPageHistoryRuntime(pageId); } catch (_) {}
 
     const deletedPage = pages.find((p) => p.id === pageId);
     pages = pages.filter((p) => p.id !== pageId);
@@ -1450,6 +1459,7 @@
     for (const p of deletedPages) {
       cancelPendingPageSave(p.id);
       state.historyByPage.delete(p.id);
+      try { if (typeof discardPageHistoryRuntime === 'function') discardPageHistoryRuntime(p.id); } catch (_) {}
       if (p.pdfId) pdfIdsToCheck.add(p.pdfId);
     }
 
@@ -5951,6 +5961,7 @@
     });
     window.addEventListener('pagehide', () => {
       finalizeActiveDrawingOnCurrentPage();
+      try { if (typeof snapshotPagesHistoryOnExit === 'function') snapshotPagesHistoryOnExit(); } catch (_) {}
       flushPendingPageSaves();
       Promise.resolve(db.saveWorkspaceState(getWorkspaceSnapshotForSave())).catch(() => {});
       cleanupAppResources();

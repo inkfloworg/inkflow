@@ -3,7 +3,8 @@
   // ============================================================================
 
   const DB_NAME = 'PlumeStudioDB';
-  const DB_VERSION = 3;
+  // v4 : historique des versions de page (stores `pageVersions` et `pageVersionData`)
+  const DB_VERSION = 4;
   class NotebookDatabase {
     constructor() {
       this.db = null;
@@ -13,7 +14,17 @@
       this.memPdfs = new Map();
       this.memWorkspace = null;
       this.memFlashcards = new Map();
+      this.memPageVersions = new Map();
+      this.memPageVersionData = new Map();
+      this._openPromise = null;
       this._writeQueue = Promise.resolve();
+      this._historyQueue = Promise.resolve();
+    }
+    _enqueueHistoryWrite(taskFn) {
+      // File distincte de celle des pages : un instantané ne retarde jamais l'écriture d'une page
+      const next = this._historyQueue.then(() => taskFn(), () => taskFn());
+      this._historyQueue = next.catch(() => {});
+      return next;
     }
     _enqueueWrite(taskFn) {
       const next = this._writeQueue.then(() => taskFn(), () => taskFn());
@@ -26,13 +37,59 @@
         this.memPdfs.delete(pdfId);
       }
     }
+    _createStores(db) {
+      if (!db.objectStoreNames.contains('notebooks')) db.createObjectStore('notebooks', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('pages')) {
+        const ps = db.createObjectStore('pages', { keyPath: 'id' });
+        ps.createIndex('notebookId', 'notebookId', { unique: false });
+      }
+      if (!db.objectStoreNames.contains('pdfs')) {
+        const pdfStore = db.createObjectStore('pdfs', { keyPath: 'id' });
+        pdfStore.createIndex('notebookId', 'notebookId', { unique: false });
+      }
+      if (!db.objectStoreNames.contains('workspace')) db.createObjectStore('workspace', { keyPath: 'id' });
+      // v3 : fiches de révision (image recto/verso + planification de répétition espacée)
+      if (!db.objectStoreNames.contains('flashcards')) {
+        const fcStore = db.createObjectStore('flashcards', { keyPath: 'id' });
+        fcStore.createIndex('notebookId', 'notebookId', { unique: false });
+      }
+      // v4 : historique des versions de page. Les stores existants ne sont jamais touchés ; si cette création échoue,
+      // la mise à niveau continue quand même (l'historique est alors indisponible, aucune donnée n'est perdue)
+      try {
+        if (!db.objectStoreNames.contains('pageVersions')) {
+          const pvStore = db.createObjectStore('pageVersions', { keyPath: 'id' });
+          pvStore.createIndex('pageId', 'pageId', { unique: false });
+          pvStore.createIndex('notebookId', 'notebookId', { unique: false });
+        }
+        if (!db.objectStoreNames.contains('pageVersionData')) db.createObjectStore('pageVersionData', { keyPath: 'id' });
+      } catch (histErr) {
+        try { console.warn('[InkFlow] Stores de l’historique non créés :', histErr); } catch (_) {}
+      }
+    }
+    _watchConnection(conn) {
+      // Laisse un autre onglet mettre la base à niveau sans rester bloqué sur l'ancienne version
+      try {
+        conn.onversionchange = () => {
+          try { conn.close(); } catch (_) {}
+          if (this.db === conn) this.db = null;
+        };
+      } catch (_) {}
+    }
+    hasHistoryStores() {
+      return Boolean(!this.fallbackMode && this.db && this.db.objectStoreNames.contains('pageVersions') && this.db.objectStoreNames.contains('pageVersionData'));
+    }
     async open() {
       if (this.fallbackMode) return null;
       if (this.db) return this.db;
+      if (this._openPromise) return this._openPromise;
       if (typeof indexedDB === 'undefined') {
         this.fallbackMode = true;
         return null;
       }
+      this._openPromise = this._openConnection().finally(() => { this._openPromise = null; });
+      return this._openPromise;
+    }
+    async _openConnection() {
       try {
         return await new Promise((resolve, reject) => {
           let req;
@@ -43,41 +100,28 @@
             return;
           }
           req.onblocked = () => {
-            // Une autre fenêtre InkFlow garde l'ancienne version de la base ouverte : la mise à niveau attend sa fermeture
+            // Une autre fenêtre InkFlow garde l'ancienne version de la base ouverte. Elle reçoit « versionchange » et la ferme
+            // toute seule (voir _watchConnection) : la mise à niveau reprend alors sans rien perdre. IndexedDB impose d'attendre
+            // la fermeture de toutes les connexions ; on prévient seulement l'utilisateur au cas où une fenêtre ne répondrait pas.
             try { if (typeof showToast === 'function') showToast('Ferme les autres fenêtres InkFlow pour terminer la mise à jour des données.', 'error', 'idb-blocked'); } catch (_) {}
           };
           req.onupgradeneeded = (e) => {
-            const db = e.target.result;
-            if (!db.objectStoreNames.contains('notebooks')) db.createObjectStore('notebooks', { keyPath: 'id' });
-            if (!db.objectStoreNames.contains('pages')) {
-              const ps = db.createObjectStore('pages', { keyPath: 'id' });
-              ps.createIndex('notebookId', 'notebookId', { unique: false });
-            }
-            if (!db.objectStoreNames.contains('pdfs')) {
-              const pdfStore = db.createObjectStore('pdfs', { keyPath: 'id' });
-              pdfStore.createIndex('notebookId', 'notebookId', { unique: false });
-            }
-            if (!db.objectStoreNames.contains('workspace')) db.createObjectStore('workspace', { keyPath: 'id' });
-            // v3 : fiches de révision (image recto/verso + planification de répétition espacée)
-            if (!db.objectStoreNames.contains('flashcards')) {
-              const fcStore = db.createObjectStore('flashcards', { keyPath: 'id' });
-              fcStore.createIndex('notebookId', 'notebookId', { unique: false });
-            }
+            this._createStores(e.target.result);
           };
           req.onsuccess = (e) => {
-            this.db = e.target.result;
-            // Laisse un autre onglet mettre la base à niveau sans rester bloqué sur l'ancienne version
-            try {
-              this.db.onversionchange = () => {
-                try { this.db.close(); } catch (_) {}
-                this.db = null;
-              };
-            } catch (_) {}
-            resolve(this.db);
+            const conn = e.target.result;
+            this._watchConnection(conn);
+            this.db = conn;
+            resolve(conn);
           };
-          req.onerror = (e) => reject(e.target.error || new Error('IndexedDB error'));
+          req.onerror = (e) => reject((e && e.target && e.target.error) || new Error('IndexedDB error'));
         });
-      } catch (_) {
+      } catch (openErr) {
+        try {
+          if (openErr && openErr.name === 'VersionError' && typeof showToast === 'function') {
+            showToast('Les données ont été mises à jour par une version plus récente d’InkFlow : recharge l’application.', 'error', 'idb-version');
+          }
+        } catch (_) {}
         this.fallbackMode = true;
         return null;
       }
@@ -281,6 +325,8 @@
     async deletePage(pageId) {
       this.memPages.delete(pageId);
       await this.open();
+      // Les pages n'ont pas de corbeille : l'historique d'une page supprimée disparaît avec elle
+      await this.deletePageVersionsForPage(pageId);
       if (this.fallbackMode || !this.db) return;
       return new Promise((resolve) => {
         try {
@@ -310,6 +356,8 @@
       const isKept = (id) => Boolean(keepPdfIds && keepPdfIds.has(id));
       for (const pdfId of pdfIdsToDelete) { if (!isKept(pdfId)) this.memPdfs.delete(pdfId); }
       await this.open();
+      // Suppression définitive du cahier (la corbeille le garde tant qu'il n'est pas vidé) : son historique part avec lui
+      await this.deletePageVersionsForNotebook(notebookId);
       if (this.fallbackMode || !this.db) return;
       const pages = await this.getPagesForNotebook(notebookId);
       pages.forEach((p) => { if (p.pdfId) pdfIdsToDelete.add(p.pdfId); });
@@ -330,6 +378,122 @@
         } catch (_) {
           resolve();
         }
+      });
+    }
+    // ------------------------------------------------------------------------
+    // Historique des versions de page : `pageVersions` = métadonnées légères (liste, rétention),
+    // `pageVersionData` = contenu de la page (traits, formes, textes, bandes, images). Le binaire PDF n'y figure jamais :
+    // seule la référence (pdfId + numéro de page) est conservée dans les métadonnées.
+    // ------------------------------------------------------------------------
+    async savePageVersion(meta, data) {
+      if (!meta || !meta.id || !data) return false;
+      return this._enqueueHistoryWrite(async () => {
+        await this.open();
+        if (this.fallbackMode || !this.db) {
+          this.memPageVersions.set(meta.id, meta);
+          this.memPageVersionData.set(meta.id, data);
+          return true;
+        }
+        if (!this.hasHistoryStores()) return false;
+        return new Promise((resolve) => {
+          try {
+            const tx = this.db.transaction(['pageVersions', 'pageVersionData'], 'readwrite');
+            tx.objectStore('pageVersionData').put(data);
+            tx.objectStore('pageVersions').put(meta);
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => resolve(false);
+            tx.onabort = () => resolve(false);
+          } catch (_) {
+            resolve(false);
+          }
+        });
+      });
+    }
+    async _readVersionMetas(pageId = null) {
+      await this.open();
+      if (this.fallbackMode || !this.db) {
+        const all = Array.from(this.memPageVersions.values());
+        return pageId ? all.filter((v) => v.pageId === pageId) : all;
+      }
+      if (!this.hasHistoryStores()) return [];
+      return new Promise((resolve) => {
+        try {
+          const store = this.db.transaction('pageVersions', 'readonly').objectStore('pageVersions');
+          const req = pageId ? store.index('pageId').getAll(pageId) : store.getAll();
+          req.onsuccess = () => resolve(req.result || []);
+          req.onerror = () => resolve([]);
+        } catch (_) {
+          resolve([]);
+        }
+      });
+    }
+    async _deleteVersionIdsNow(ids) {
+      ids.forEach((id) => { this.memPageVersions.delete(id); this.memPageVersionData.delete(id); });
+      if (ids.length === 0) return 0;
+      await this.open();
+      if (this.fallbackMode || !this.db || !this.hasHistoryStores()) return ids.length;
+      return new Promise((resolve) => {
+        try {
+          const tx = this.db.transaction(['pageVersions', 'pageVersionData'], 'readwrite');
+          const metaOs = tx.objectStore('pageVersions');
+          const dataOs = tx.objectStore('pageVersionData');
+          ids.forEach((id) => { metaOs.delete(id); dataOs.delete(id); });
+          tx.oncomplete = () => resolve(ids.length);
+          tx.onerror = () => resolve(0);
+          tx.onabort = () => resolve(0);
+        } catch (_) {
+          resolve(0);
+        }
+      });
+    }
+    async getPageVersions(pageId) {
+      if (!pageId) return [];
+      const list = await this._readVersionMetas(pageId);
+      return list.slice().sort((x, y) => y.createdAt - x.createdAt);
+    }
+    async getAllPageVersionMetas() {
+      return this._readVersionMetas(null);
+    }
+    async getPageVersionData(versionId) {
+      if (!versionId) return null;
+      await this.open();
+      if (this.fallbackMode || !this.db) return this.memPageVersionData.get(versionId) || null;
+      if (!this.hasHistoryStores()) return null;
+      return new Promise((resolve) => {
+        try {
+          const req = this.db.transaction('pageVersionData', 'readonly').objectStore('pageVersionData').get(versionId);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => resolve(null);
+        } catch (_) {
+          resolve(null);
+        }
+      });
+    }
+    // Les suppressions passent par la même file que les écritures d'instantanés : un instantané déjà en vol
+    // est écrit avant la suppression, il ne ressuscite donc jamais une page ou un cahier supprimé.
+    async deletePageVersions(versionIds) {
+      const ids = Array.from(new Set(versionIds || [])).filter(Boolean);
+      if (ids.length === 0) return 0;
+      return this._enqueueHistoryWrite(() => this._deleteVersionIdsNow(ids));
+    }
+    async deletePageVersionsForPage(pageId) {
+      if (!pageId) return 0;
+      return this._enqueueHistoryWrite(async () => {
+        const metas = await this._readVersionMetas(pageId);
+        return this._deleteVersionIdsNow(metas.map((m) => m.id));
+      });
+    }
+    async deletePageVersionsForNotebook(notebookId) {
+      if (!notebookId) return 0;
+      return this._enqueueHistoryWrite(async () => {
+        const metas = (await this._readVersionMetas(null)).filter((m) => m.notebookId === notebookId);
+        return this._deleteVersionIdsNow(metas.map((m) => m.id));
+      });
+    }
+    async clearAllPageVersions() {
+      return this._enqueueHistoryWrite(async () => {
+        const metas = await this._readVersionMetas(null);
+        return this._deleteVersionIdsNow(metas.map((m) => m.id));
       });
     }
     async getAllFlashcards() {

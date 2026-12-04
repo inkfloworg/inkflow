@@ -3102,6 +3102,8 @@
     const chkAutoShape = document.getElementById('chkSettingsAutoShape');
     if (chkAutoShape) chkAutoShape.checked = Boolean(state.autoShapeEnabled);
     if (typeof syncAutoAdvanceSwitchesUi === 'function') syncAutoAdvanceSwitchesUi();
+    // Peut être appelé pendant l'initialisation, avant l'évaluation du module 14 : on ignore alors l'erreur
+    try { if (typeof syncPageHistorySettingsUi === 'function') syncPageHistorySettingsUi(); } catch (_) {}
     const chkScribble = document.getElementById('chkSettingsScribbleErase');
     if (chkScribble) chkScribble.checked = Boolean(state.scribbleToErase);
     const chkEraserAuto = document.getElementById('chkSettingsEraserAutoDeselect');
