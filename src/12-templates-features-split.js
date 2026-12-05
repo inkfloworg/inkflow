@@ -1769,6 +1769,7 @@
       ctx.textAlign = 'center';
       ctx.fillText('Choisir une autre page ou un autre cahier', rect.width * 0.5, rect.height * 0.5, rect.width - 16);
       ctx.restore();
+      syncRevealMasksLayer('split');
       return;
     }
 
@@ -1809,6 +1810,7 @@
       (page.tapes || []).forEach((tp) => { if (!tp.revealed) drawTapeItem(ctx, tp, false); });
       drawTextBlocksOnCanvas(ctx, page.texts);
       ctx.restore();
+      syncRevealMasksLayer('split');
       return;
     }
 
@@ -1829,6 +1831,7 @@
     ctx.restore();
 
     ctx.restore();
+    syncRevealMasksLayer('split');
   }
 
   function syncPrimaryCanvasesNow() {
@@ -4504,6 +4507,7 @@
     { id: 'toolEraser', label: 'Gomme' },
     { id: 'toolLasso', label: 'Lasso' },
     { id: 'toolShape', label: 'Formes' },
+    { id: 'toolFill', label: 'Remplissage' },
     { id: 'toolText', label: 'Zone de texte' },
     { id: 'btnInsertImage', label: 'Image' },
     { id: 'btnElementsLibrary', label: 'Éléments' },

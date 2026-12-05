@@ -276,6 +276,7 @@
           simulatePressure: s.simulatePressure,
           recognizedSymbol: s.recognizedSymbol,
           recognizedGroup: s.recognizedGroup,
+          fill: s.fill ? { color: s.fill.color, opacity: s.fill.opacity } : undefined,
           points: Array.isArray(s.points)
             ? s.points.map((pt) => ({
               x: pt.x,
@@ -301,7 +302,9 @@
           points: Array.isArray(tp.points) ? tp.points.map((p) => ({ x: p.x, y: p.y })) : undefined
         })),
         images: (page.images || []).map((im) => ({ ...im })),
-        links: (page.links || []).map((lk) => ({
+        // Caches à révéler (révision) : rectangles en coordonnées monde
+        masks: (page.masks || []).map((m) => ({ ...m, rect: m.rect ? { ...m.rect } : m.rect })),
+        links: sanitizePageLinks(page.links).map((lk) => ({
           id: lk.id,
           rect: { x: lk.rect.x, y: lk.rect.y, w: lk.rect.w, h: lk.rect.h },
           target: { notebookId: lk.target.notebookId, pageId: lk.target.pageId }

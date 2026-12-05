@@ -25,6 +25,7 @@
 - Préserver `cloneStrokeFast()` dans `clonePageContent()` pour garder le cache `WeakMap` (`strokePathCache`) intact à travers l'historique Undo/Redo.
 - Sauvegarde IndexedDB différée (`SAVE_DEBOUNCE_DELAY_MS = 500 ms`), annulée pendant l'écriture et purgée (`flushPendingPageSaves()`) avant tout changement de page/cahier.
 - Nettoyage RAM strict : `releaseCanvasMemory`, `destroyPdfDocumentResources`, `cleanupAppResources`.
+- Détente paresseuse : au démarrage, seul `initDetenteStartup()` s'exécute (achats de la boutique appliqués, solde dans « Nouveau cahier », bouton latéral, départ différé des bons du banquier). L'écran est dans `<template id="detentePageTemplate">` et se construit à la première ouverture (`initDetentePage()` : écouteurs, roulette, jeux). Aucun timer, intervalle ni `requestAnimationFrame` Détente avant cette ouverture ; ne pas y remettre de travail de démarrage.
 
 ## Bons du banquier (Détente)
 - Envoyer des jetons : `node scripts/bons-banquier.js emettre <montant> (--pour <nom|code client> | --tous) [--pret | --retrait] [--message "…"]` (`--retrait` enlève des jetons) ; corriger un envoi : `annuler <id>`. Publié directement sur `main` via `gh api`. Détails et sécurité : `docs/BONS-BANQUIER.md`.

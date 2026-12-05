@@ -2578,7 +2578,7 @@
         })),
         images: (page.images || []).map((im) => ({ ...im })),
         // Caches à révéler (révision) : rectangles en coordonnées monde
-        masks: (page.masks || []).map((m) => ({ ...m, rect: m.rect ? { ...m.rect } : m.rect })),
+        masks: sanitizePageMasks(page.masks),
         links: sanitizePageLinks(page.links).map((lk) => ({
           id: lk.id,
           rect: { x: lk.rect.x, y: lk.rect.y, w: lk.rect.w, h: lk.rect.h },
@@ -4073,7 +4073,7 @@
         points: Array.isArray(tp.points) ? tp.points.map((p) => ({ x: p.x, y: p.y })) : undefined
       })),
       images: (page.images || []).map((img) => ({ ...img })),
-      masks: (page.masks || []).map((m) => ({ ...m, rect: m.rect ? { ...m.rect } : m.rect })),
+      masks: sanitizePageMasks(page.masks),
       links: (page.links || []).map((lk) => ({ ...lk, rect: { ...lk.rect }, target: { ...lk.target } }))
     };
   }
@@ -12895,7 +12895,11 @@
         // Ne supprime une forme que si le griffonnage croise RÉELLEMENT son contour (jamais en griffonnant à l'intérieur d'un cadre)
         let borderHits = 0;
         for (let k = 0; k < scribGeomPts.length; k++) {
-          if (isPointNearShape(sh, scribGeomPts[k].x, scribGeomPts[k].y, shapeHitRadius)) {
+          // Zone remplie : seul son contour compte (griffonner à l'intérieur ne l'efface pas)
+          const near = sh.regionFill
+            ? getRegionFillEraserHit(sh, scribGeomPts[k].x, scribGeomPts[k].y, shapeHitRadius) === 'edge'
+            : isPointNearShape(sh, scribGeomPts[k].x, scribGeomPts[k].y, shapeHitRadius);
+          if (near) {
             borderHits++;
             if (borderHits >= 3) break;
           }
@@ -12956,6 +12960,10 @@
         ? queryPageShapesInRect(page, minX, minY, maxX, maxY, false)
         : (page.shapes || []);
       candidateShapes.forEach((sh) => {
+        if (sh.regionFill) {
+          if (isRegionFillFullyInsidePolygon(sh, poly)) selShapes.add(sh.id);
+          return;
+        }
         const sb = getShapeBoundingBox(sh);
         if (sb && pointInPolygon((sb.minX + sb.maxX) * 0.5, (sb.minY + sb.maxY) * 0.5, poly)) {
           selShapes.add(sh.id);
@@ -13175,6 +13183,7 @@
           state.currentStrokeSnappedFromAutoShape = false;
           state.eraserGestureActive = false;
           state.eraserHistoryPushed = false;
+          resetEraserRegionGesture();
           state.lastEraserWorldPt = null;
           state.activePointerId = null;
           clearActiveCanvas();
@@ -13590,6 +13599,7 @@
       // Snapshot Undo paresseux : aucun clonage de page tant que la gomme n'a pas réellement touché un trait/forme/tape
       state.eraserGestureActive = true;
       state.eraserHistoryPushed = false;
+      resetEraserRegionGesture();
       state.lastEraserWorldPt = { x: worldPt.x, y: worldPt.y };
       updateEraserCursor(e.clientX, e.clientY, true);
       updateColorDotCursor(e.clientX, e.clientY, false);
@@ -14442,6 +14452,7 @@
           mergedDirectlyIntoStatic = true;
         }
       } else if (state.tool === 'eraser') {
+        finalizeEraserRegionGesture();
         const didErase = Boolean(state.eraserHistoryPushed);
         state.eraserGestureActive = false;
         state.eraserHistoryPushed = false;
@@ -14554,6 +14565,50 @@
     const f = state.eraserFilters || { pen: true, pencil: true, highlighter: true, tape: true };
     if (sh.isHighlighter) return f.highlighter !== false;
     return f.pen !== false;
+  }
+
+  // Geste de gomme objet en cours : zones remplies (regionFill) touchées uniquement à l'intérieur, en attente de
+  // la fin du geste. Elles ne partent que si le geste n'a touché aucun autre objet (trait, forme, ruban).
+  var eraserRegionGesture = { pending: new Map(), touchedOther: false };
+
+  function resetEraserRegionGesture() {
+    eraserRegionGesture.pending.clear();
+    eraserRegionGesture.touchedOther = false;
+  }
+
+  // 'edge' : la gomme touche le contour ; 'inside' : seulement l'intérieur ; null : hors de la zone
+  function getRegionFillEraserHit(sh, wx, wy, radius) {
+    const verts = getShapeOutlineVertices(sh, getShapeVertices(sh), true);
+    if (!verts || verts.length < 3) return null;
+    const thr = radius + (sh.size || 1) * 0.5;
+    const pt = { x: wx, y: wy };
+    for (let i = 0; i < verts.length; i++) {
+      if (pointToSegmentDist(pt, verts[i], verts[(i + 1) % verts.length]) <= thr) return 'edge';
+    }
+    return pointInPolygon(wx, wy, verts) ? 'inside' : null;
+  }
+
+  // Fin du geste : supprime les zones touchées à l'intérieur si rien d'autre n'a été gommé pendant le geste
+  function finalizeEraserRegionGesture() {
+    const g = eraserRegionGesture;
+    let removed = false;
+    if (g.pending.size > 0 && !g.touchedOther) {
+      const byPage = new Map();
+      g.pending.forEach((pg, id) => {
+        if (!byPage.has(pg)) byPage.set(pg, new Set());
+        byPage.get(pg).add(id);
+      });
+      byPage.forEach((ids, pg) => {
+        if (!pg || !Array.isArray(pg.shapes)) return;
+        ensureEraserHistorySnapshot(pg);
+        pg.shapes = pg.shapes.filter((sh) => !ids.has(sh.id));
+        removed = true;
+        if (typeof updateConnectedShapesForPage === 'function') updateConnectedShapesForPage(pg);
+      });
+      if (removed) invalidateStaticInkCache();
+    }
+    resetEraserRegionGesture();
+    return removed;
   }
 
   function ensureEraserHistorySnapshot(page) {
@@ -14706,18 +14761,25 @@
     }
 
     const shapesArr = page.shapes || [];
+    let regionEdgeHits = null;
+    let regionInsideHits = null;
     if (shapesArr.length > 0) {
       let hitShape = false;
       for (let i = 0; i < shapesArr.length; i++) {
         const sh = shapesArr[i];
-        if (canEraserEraseShape(sh) && isPointNearShape(sh, wx, wy, radius)) {
+        if (!canEraserEraseShape(sh)) continue;
+        if (sh.regionFill) {
+          // Zone remplie : le contour part tout de suite ; l'intérieur seul est traité après les autres objets
+          const kind = getRegionFillEraserHit(sh, wx, wy, radius);
+          if (kind === 'edge') (regionEdgeHits || (regionEdgeHits = new Set())).add(sh);
+          else if (kind === 'inside') (regionInsideHits || (regionInsideHits = [])).push(sh);
+        } else if (isPointNearShape(sh, wx, wy, radius)) {
           hitShape = true;
-          break;
         }
       }
       if (hitShape) {
         ensureEraserHistorySnapshot(page);
-        page.shapes = shapesArr.filter((sh) => !canEraserEraseShape(sh) || !isPointNearShape(sh, wx, wy, radius));
+        page.shapes = shapesArr.filter((sh) => !canEraserEraseShape(sh) || sh.regionFill || !isPointNearShape(sh, wx, wy, radius));
         changed = true;
         updateConnectedShapesForPage(page);
       }
@@ -14736,6 +14798,26 @@
         ensureEraserHistorySnapshot(page);
         page.tapes = page.tapes.filter((tp) => !isPointOnTape(tp, wx, wy, radius));
         changed = true;
+      }
+    }
+
+    // Zones remplies (regionFill) : un autre objet touché par la gomme protège les zones touchées à l'intérieur
+    if (changed && state.eraserGestureActive) eraserRegionGesture.touchedOther = true;
+    if (regionEdgeHits) {
+      ensureEraserHistorySnapshot(page);
+      page.shapes = (page.shapes || []).filter((sh) => !regionEdgeHits.has(sh));
+      changed = true;
+      updateConnectedShapesForPage(page);
+    }
+    if (regionInsideHits) {
+      if (state.eraserGestureActive) {
+        // Décidé à la fin du geste (rien d'autre gommé) : voir finalizeEraserRegionGesture()
+        regionInsideHits.forEach((sh) => { if (!regionEdgeHits || !regionEdgeHits.has(sh)) eraserRegionGesture.pending.set(sh.id, page); });
+      } else if (!changed) {
+        const ids = new Set(regionInsideHits.map((sh) => sh.id));
+        page.shapes = (page.shapes || []).filter((sh) => !ids.has(sh.id));
+        changed = true;
+        updateConnectedShapesForPage(page);
       }
     }
 
@@ -14788,6 +14870,15 @@
   // ============================================================================
   // 13. LASSO DE SÉLECTION & CONVERSION MANUSCRIT -> TEXTE / LATEX
   // ============================================================================
+
+  function isRegionFillFullyInsidePolygon(sh, polygon) {
+    const verts = sh && Array.isArray(sh.vertices) ? sh.vertices : null;
+    if (!verts || verts.length < 3 || !Array.isArray(polygon) || polygon.length < 3) return false;
+    for (let i = 0; i < verts.length; i++) {
+      if (!pointInPolygon(verts[i].x, verts[i].y, polygon)) return false;
+    }
+    return true;
+  }
 
   function hasAnyLassoSelection() {
     return (
@@ -15265,6 +15356,11 @@
             ? queryPageShapesInRect(page, lMinX, lMinY, lMaxX, lMaxY, false)
             : (page.shapes || []);
           candidateShapes.forEach((sh) => {
+            // Zone remplie : sélectionnée seulement si le lasso l'entoure entièrement (sinon un coin suffirait à l'emporter)
+            if (sh.regionFill) {
+              if (isRegionFillFullyInsidePolygon(sh, state.lassoPolygon)) state.selectedIds.shapes.add(sh.id);
+              return;
+            }
             const verts = getShapeVertices(sh);
             const samples = verts ? [...verts, { x: (sh.x1 + sh.x2) / 2, y: (sh.y1 + sh.y2) / 2 }] : [
               { x: (sh.x1 + sh.x2) / 2, y: (sh.y1 + sh.y2) / 2 },
@@ -15623,8 +15719,18 @@
     const page = getActivePage();
     if (!page || !hasAnyLassoSelection()) return;
     pushHistorySnapshot();
-    page.strokes.forEach((s) => { if (state.selectedIds.strokes.has(s.id)) { s.color = newColor; invalidateStrokeCache(s); } });
-    page.shapes.forEach((sh) => { if (state.selectedIds.shapes.has(sh.id)) sh.color = newColor; });
+    page.strokes.forEach((s) => {
+      if (!state.selectedIds.strokes.has(s.id)) return;
+      s.color = newColor;
+      // Le remplissage d'un trait fermé suit la couleur (l'opacité est conservée)
+      if (s.fill && s.fill.color) s.fill = { ...s.fill, color: newColor };
+      invalidateStrokeCache(s);
+    });
+    page.shapes.forEach((sh) => {
+      if (!state.selectedIds.shapes.has(sh.id)) return;
+      sh.color = newColor;
+      if (sh.fillColor) sh.fillColor = newColor;
+    });
     page.texts.forEach((tb) => { if (state.selectedIds.texts.has(tb.id)) tb.color = newColor; });
     invalidateStaticInkCache();
     renderWorldTextCards();
@@ -17291,7 +17397,8 @@
         texts: cloned.texts,
         tapes: cloned.tapes,
         images: cloned.images,
-        masks: cloned.masks,
+        // La copie n'hérite pas des fiches de révision de l'original (cardId) : elle crée les siennes
+        masks: sanitizePageMasks(cloned.masks, { keepCardId: false }),
         links: [],
         createdAt: now,
         updatedAt: now
@@ -18293,6 +18400,8 @@
     const orig = pages.find((p) => p.id === pageId);
     if (!orig) return null;
     const copy = { ...JSON.parse(JSON.stringify(orig)), id: createUid('page'), title: `${orig.title} (Copie)`, order: pages.length };
+    // La copie crée ses propres fiches de révision (pas de cardId partagé avec l'original)
+    if (Array.isArray(copy.masks)) copy.masks = sanitizePageMasks(copy.masks, { keepCardId: false });
     copy.thumbnail = generatePageThumbnail(copy);
     pages.push(copy);
     state.pagesByNotebook.set(state.activeNotebookId, pages);
@@ -22158,8 +22267,7 @@
       const page = getActivePage();
       if (!page) return;
       pushHistorySnapshot();
-      page.strokes = []; page.shapes = []; page.texts = []; page.tapes = []; page.images = []; page.masks = [];
-      page.strokes = []; page.shapes = []; page.texts = []; page.tapes = []; page.images = []; page.links = [];
+      page.strokes = []; page.shapes = []; page.texts = []; page.tapes = []; page.images = []; page.masks = []; page.links = [];
       invalidateStaticInkCache();
       renderWorldTextCards();
       requestRender();
@@ -22293,7 +22401,8 @@
       (p.strokes || []).forEach((s) => {
         if (s.fill && s.points && s.points.length >= 3) {
           const strokeFillD = paintFillBuildSvgPath(s.points, 1, 1);
-          if (strokeFillD) svg += `<path d="${strokeFillD}" fill="${s.fill.color}" fill-opacity="${paintFillClampOpacity(s.fill.opacity)}" stroke="none"/>`;
+          const strokeFillHex = normalizeHexColor(s.fill.color);
+          if (strokeFillD && strokeFillHex) svg += `<path d="${strokeFillD}" fill="${strokeFillHex}" fill-opacity="${paintFillClampOpacity(s.fill.opacity)}" stroke="none"/>`;
         }
         const svgPath = getCachedStrokeSvgPath(s);
         if (svgPath) svg += `<path d="${svgPath}" fill="${s.color}" fill-opacity="${s.tool === 'highlighter' ? 0.35 : 1}"/>`;
@@ -26317,7 +26426,7 @@
         shapes: (p.shapes || []).map((sh) => ({ ...sh })),
         texts: (p.texts || []).map((tx) => ({ ...tx })),
         tapes: (p.tapes || []).map((tp) => ({ ...tp })),
-        masks: (p.masks || []).map((m) => ({ ...m, rect: m.rect ? { ...m.rect } : m.rect })),
+        masks: sanitizePageMasks(p.masks),
         images: (p.images || []).map((im) => ({
           id: im.id, x: im.x, y: im.y, width: im.width, height: im.height, src: im.src
         })),
@@ -26411,6 +26520,11 @@
         feedStr(s.lineStyle || 'solid');
         feedStr(s.color);
         feedInt(Math.round((s.size || 0) * 100));
+        // Seulement si rempli : les notebooks sans remplissage gardent leur empreinte (pas de resynchro inutile)
+        if (s.fill && s.fill.color) {
+          feedStr(String(s.fill.color));
+          feedInt(Math.round((Number(s.fill.opacity) || 0) * 1000));
+        }
         const pts = s.points || [];
         feedInt(pts.length);
         for (let k = 0; k < pts.length; k++) {
@@ -26654,7 +26768,9 @@
       id: asConflictCopy ? createUid('pg') : (p.id || createUid('pg')),
       notebookId: targetNbId,
       order: typeof p.order === 'number' ? p.order : idx,
-      updatedAt: p.updatedAt || Date.now()
+      updatedAt: p.updatedAt || Date.now(),
+      // Un fichier Drive peut venir d'une autre version : on revalide les caches (rect, id unique, textes)
+      masks: sanitizePageMasks(p.masks, { keepCardId: !asConflictCopy })
     }));
 
     state.pagesByNotebook.set(targetNbId, mappedPages);
@@ -27331,7 +27447,8 @@
     cellH: DETENTE_CELL_H,
     audioCtx: null,
     leverDrag: null,
-    eventsBound: false,
+    startupDone: false, // démarrage léger fait (achats appliqués, bouton, bons)
+    eventsBound: false, // écran construit (première ouverture)
     codeBusy: false,
     funds: null // { cost, label, action } : création en attente faute de jetons
   };
@@ -29926,21 +30043,52 @@
     }).observe(grid, { childList: true });
   }
 
-  function initDetentePage() {
-    if (detenteState.eventsBound) return;
-    const pageEl = document.getElementById('detentePage');
+  // Démarrage léger : seul ce qui doit exister avant la première ouverture de Détente.
+  // Achats de la boutique appliqués (thèmes, papiers, encres, polices, barre, cahiers prêts à
+  // l'emploi), solde dans « Nouveau cahier », bouton de la barre latérale, réception des bons.
+  // L'écran lui-même (HTML, jeux, écouteurs) ne se construit qu'à la première ouverture.
+  function initDetenteStartup() {
+    if (detenteState.startupDone) return;
+    detenteState.startupDone = true;
     syncDetenteAvailabilityUi();
     loadDetenteState();
     applyDetenteUnlocks();
     initDetenteMotion();
     refreshDetenteWalletUi();
     bindDetenteFundsModal();
-    if (!pageEl) return;
+    document.getElementById('btnOpenDetente')?.addEventListener('click', () => toggleDetentePage());
+    scheduleDetenteBonsStart();
+  }
+
+  // Les bons du banquier restent reçus au démarrage (pastille du bouton, retraits et annulations),
+  // mais après le premier rendu et en tâche de fond : à l'inactivité du navigateur, puis premier
+  // sondage 4 s plus tard (startDetenteBonsPolling), ensuite toutes les 10 minutes.
+  function scheduleDetenteBonsStart() {
+    if (!detenteEnabled) return;
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(() => startDetenteBonsPolling(), { timeout: 2000 });
+    else setTimeout(() => startDetenteBonsPolling(), 1500);
+  }
+
+  // Le HTML de l'écran vit dans un <template> inerte : il n'entre dans la page qu'à la première ouverture
+  function mountDetentePage() {
+    const existing = document.getElementById('detentePage');
+    if (existing) return existing;
+    const tpl = document.getElementById('detentePageTemplate');
+    if (!tpl || !tpl.content || typeof tpl.after !== 'function') return null;
+    tpl.after(tpl.content.cloneNode(true));
+    return document.getElementById('detentePage');
+  }
+
+  // Construit l'écran Détente (idempotent). Appelé par openDetentePage uniquement.
+  function initDetentePage() {
+    initDetenteStartup();
+    if (detenteState.eventsBound) return true;
+    const pageEl = mountDetentePage();
+    if (!pageEl) return false;
     detenteState.eventsBound = true;
     detenteState.strip = buildDetenteStrip();
     detenteState.positions = [detenteRandomInt(detenteState.strip.length), detenteRandomInt(detenteState.strip.length), detenteRandomInt(detenteState.strip.length)];
 
-    document.getElementById('btnOpenDetente')?.addEventListener('click', () => toggleDetentePage());
     document.getElementById('btnCloseDetentePage')?.addEventListener('click', closeDetentePage);
     document.getElementById('btnDetenteSpin')?.addEventListener('click', () => pullDetenteLever());
     document.getElementById('btnDetenteBetDown')?.addEventListener('click', () => changeDetenteBet(-1));
@@ -30030,7 +30178,6 @@
       const btn = e.target.closest('[data-bon-claim]');
       if (btn && !btn.disabled) claimDetenteBon(btn.dataset.bonClaim);
     });
-    startDetenteBonsPolling();
 
     window.addEventListener('resize', () => { if (state.detentePageOpen && detenteState.tab === 'slot' && !detenteState.spinning) renderDetenteReels(); });
     // La page capte tous ses gestes : rien ne doit atteindre la toile en dessous
@@ -30038,6 +30185,7 @@
       if (type === 'wheel' && e.ctrlKey) e.preventDefault();
       e.stopPropagation();
     }, { passive: false }));
+    return true;
   }
 
   function bindDetenteFundsModal() {
@@ -30087,9 +30235,8 @@
 
   function openDetentePage() {
     if (!detenteEnabled) return false;
+    if (!initDetentePage()) return false;
     const pageEl = document.getElementById('detentePage');
-    if (!pageEl) return false;
-    initDetentePage();
     finalizeActiveDrawingOnCurrentPage();
     flushPendingPageSaves();
     if (state.filesPageOpen) closeFilesPage();
@@ -30102,6 +30249,7 @@
     document.getElementById('btnOpenDetente')?.classList.add('active');
     setDetenteTab(detenteState.tab);
     renderDetenteBons();
+    startDetenteBonsPolling(); // sans effet s'il tourne déjà ; garantit un premier sondage si l'ouverture précède le démarrage différé
     if (detenteBons.started && Date.now() - detenteBons.lastFetch > DETENTE_BONS_MIN_REFRESH_MS) refreshDetenteBons();
     // Retire le focus de la toile ou de la barre d'outils : Espace et Entrée lancent la machine
     if (document.activeElement && typeof document.activeElement.blur === 'function') document.activeElement.blur();
@@ -30607,7 +30755,7 @@
   let gdriveAutoBackupInterval = null;
   function initGoodnotesExtensions() {
     initGnFilesPageEvents();
-    initDetentePage();
+    initDetenteStartup();
     initRadialWheelEditor();
     // 1. Dossiers, Recherche, Tri, Vue Grille/Liste, Corbeille & Favoris Goodnotes
     const btnNewFolder = document.getElementById('btnNewFolder');
@@ -31214,6 +31362,7 @@
         const list = Array.isArray(pages) ? pages : [];
         list.forEach((p) => {
           if (!p.viewMode) p.viewMode = 'infinite';
+          if (Array.isArray(p.masks) && p.masks.length > 0) p.masks = sanitizePageMasks(p.masks);
           if (repairLegacyBoundedPageDimensionsIfNeeded(p)) {
             healedPages.push(p);
           }
@@ -39914,6 +40063,7 @@
     pages: new Map(),
     tap: null,
     blockedPointerId: null,
+    blockedEvent: null,
     grading: new Set(),
     surfaces: {
       primary: { key: 'primary', nodes: new Map(), bar: null, barSig: '', layerEl: null },
@@ -39951,6 +40101,34 @@
     return page && Array.isArray(page.masks) ? page.masks : [];
   }
 
+  // Validation de `page.masks` (sauvegarde, historique, Drive, chargement) : rect fini et non vide, id chaîne unique,
+  // label chaîne tronquée à 60 caractères, cardId chaîne. Un cache sans rect valide est écarté.
+  // `keepCardId: false` (copie de cahier, copie de conflit) : la fiche d'origine ne doit pas être partagée.
+  function sanitizePageMasks(rawMasks, { keepCardId = true } = {}) {
+    if (!Array.isArray(rawMasks)) return [];
+    const seen = new Set();
+    const out = [];
+    for (let i = 0; i < rawMasks.length; i++) {
+      const m = rawMasks[i];
+      if (!m || typeof m !== 'object' || !isValidRevealRect(m.rect)) continue;
+      let id = typeof m.id === 'string' ? m.id : '';
+      if (!id || seen.has(id)) id = createUid('mask');
+      seen.add(id);
+      const mask = {
+        ...m,
+        id,
+        rect: { minX: m.rect.minX, minY: m.rect.minY, maxX: m.rect.maxX, maxY: m.rect.maxY }
+      };
+      if (typeof m.label === 'string' && m.label) mask.label = m.label.slice(0, 60);
+      else delete mask.label;
+      if (keepCardId && typeof m.cardId === 'string' && m.cardId) mask.cardId = m.cardId;
+      else delete mask.cardId;
+      if (!Number.isFinite(mask.createdAt)) delete mask.createdAt;
+      out.push(mask);
+    }
+    return out;
+  }
+
   function isValidRevealRect(r) {
     return Boolean(r && Number.isFinite(r.minX) && Number.isFinite(r.minY) && Number.isFinite(r.maxX) && Number.isFinite(r.maxY) &&
       r.maxX > r.minX && r.maxY > r.minY);
@@ -39974,6 +40152,70 @@
     return isValidRevealRect(rect) ? rect : null;
   }
 
+  // Carte (texte ou image) affichée dans le calque monde de la page active : taille réelle en unités monde
+  // (offsetWidth/offsetHeight ignorent la transformation du calque). Null si la carte n'est pas dans le DOM.
+  function findWorldCardElement(attr, id) {
+    const layer = dom.worldObjectsLayer;
+    if (!layer || typeof layer.querySelectorAll !== 'function' || id == null) return null;
+    try {
+      const list = layer.querySelectorAll(`[${attr}]`);
+      for (let i = 0; i < list.length; i++) {
+        const el = list[i];
+        const v = el.getAttribute ? el.getAttribute(attr) : (el.dataset && el.dataset[attr === 'data-text-id' ? 'textId' : 'imageId']);
+        if (v === id) return el;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function readElementWorldSize(el) {
+    const w = el && Number(el.offsetWidth);
+    const h = el && Number(el.offsetHeight);
+    return w > 0 && h > 0 ? { width: w, height: h } : null;
+  }
+
+  // Taille d'une carte de texte : mesurée dans le DOM, sinon estimée d'après le texte, la police et le cadre
+  function measureRevealTextCard(tb) {
+    const measured = readElementWorldSize(findWorldCardElement('data-text-id', tb && tb.id));
+    if (measured) return measured;
+    const width = Math.max(72, (tb && tb.width) || 260);
+    let height = 60;
+    if (tb && typeof getTextBoxEffectiveTypography === 'function') {
+      try {
+        const typo = getTextBoxEffectiveTypography(tb);
+        const fs = typo.frameStyle || {};
+        const pad = Number(fs.padding) || 0;
+        const border = Number(fs.borderWidth) || 0;
+        const lineH = typo.lineHeightMode === 'fixed' ? typo.lineHeightFixed : typo.fontSize * 1.35;
+        const perLine = Math.max(1, Math.floor((width - 2 * pad - 2 * border) / Math.max(1, typo.fontSize * 0.55)));
+        const lines = String(tb.text || '').split('\n').reduce((n, line) => n + Math.max(1, Math.ceil(line.length / perLine)), 0);
+        height = Math.max(44, Math.ceil(lines * lineH + 2 * pad + 2 * border));
+      } catch (_) {}
+    }
+    return { width, height };
+  }
+
+  // Taille d'une image : carte du DOM, sinon dimensions enregistrées, sinon dimensions naturelles de l'image
+  function measureRevealImageCard(img) {
+    const measured = readElementWorldSize(findWorldCardElement('data-image-id', img && img.id));
+    if (measured) return measured;
+    let width = img && Number(img.width) > 0 ? Number(img.width) : 0;
+    let height = img && Number(img.height) > 0 ? Number(img.height) : 0;
+    if ((!width || !height) && img && img.src && typeof Image !== 'undefined') {
+      try {
+        const el = typeof getCachedThumbnailImage === 'function' ? getCachedThumbnailImage(img) : null;
+        const nw = el && el.naturalWidth;
+        const nh = el && el.naturalHeight;
+        if (nw > 0 && nh > 0) {
+          if (width) height = Math.round(width * nh / nw);
+          else if (height) width = Math.round(height * nw / nh);
+          else { width = nw; height = nh; }
+        }
+      } catch (_) {}
+    }
+    return { width: width || 240, height: height || 180 };
+  }
+
   // Rectangle englobant le contenu sélectionné au lasso (sans les caches déjà sélectionnés)
   function computeSelectedContentBounds(page) {
     if (!page) return null;
@@ -39995,11 +40237,13 @@
     });
     (page.texts || []).forEach((tb) => {
       if (!has(ids.texts, tb.id)) return;
-      grow(tb.x || 0, tb.y || 0, (tb.x || 0) + (tb.width || 240), (tb.y || 0) + 60);
+      const size = measureRevealTextCard(tb);
+      grow(tb.x || 0, tb.y || 0, (tb.x || 0) + size.width, (tb.y || 0) + size.height);
     });
     (page.images || []).forEach((img) => {
       if (!has(ids.images, img.id)) return;
-      grow(img.x || 0, img.y || 0, (img.x || 0) + (img.width || 240), (img.y || 0) + (img.height || 180));
+      const size = measureRevealImageCard(img);
+      grow(img.x || 0, img.y || 0, (img.x || 0) + size.width, (img.y || 0) + size.height);
     });
     const clip = state.lassoPdfClip;
     if (clip && Number.isFinite(clip.x)) grow(clip.x, clip.y, clip.x + (clip.width || 120), clip.y + (clip.height || 90));
@@ -40276,6 +40520,14 @@
       const now = Date.now();
       let card = mask.cardId ? flashcardStore.cards.find((c) => c.id === mask.cardId) : null;
       let created = false;
+      // Un Undo peut avoir restauré un cache sans cardId : on retrouve la fiche déjà créée pour ce cache
+      if (!card) {
+        card = flashcardStore.cards.find((c) => c && c.kind === 'occlusion' && c.maskId === mask.id && c.pageId === page.id) || null;
+        if (card) {
+          mask.cardId = card.id;
+          created = true; // le lien cache -> fiche doit être enregistré avec la page
+        }
+      }
       if (!card) {
         card = await buildFlashcardFromRevealMask(page, mask, now);
         if (!card) {
@@ -40383,14 +40635,31 @@
     return `#${toHex(mix(a.r, b.r))}${toHex(mix(a.g, b.g))}${toHex(mix(a.b, b.b))}`;
   }
 
+  // Couleur d'accent : lue une fois puis gardée (getComputedStyle force un recalcul de style à chaque rendu).
+  // La signature (thème, accent personnalisé, feuille de thème Détente) change dès que l'accent peut changer.
+  var revealAccentCache = { sig: null, value: '#0072ce' };
+
+  function getRevealAccentSignature() {
+    const root = typeof document !== 'undefined' ? document.documentElement : null;
+    if (!root) return '';
+    const attr = (name) => (typeof root.getAttribute === 'function' ? root.getAttribute(name) || '' : '');
+    const inline = root.style && typeof root.style.getPropertyValue === 'function' ? root.style.getPropertyValue('--accent-primary') : '';
+    const themeStyle = typeof document.getElementById === 'function' ? document.getElementById('detenteThemeStyle') : null;
+    return `${attr('data-theme')}|${attr('data-custom-accent')}|${inline}|${themeStyle ? themeStyle.textContent : ''}`;
+  }
+
   function getRevealAccentColor() {
+    const sig = getRevealAccentSignature();
+    if (revealAccentCache.sig === sig) return revealAccentCache.value;
+    let value = REVEAL_FALLBACK_ACCENT;
     try {
       if (typeof getComputedStyle === 'function' && document.documentElement) {
         const v = String(getComputedStyle(document.documentElement).getPropertyValue('--accent-primary') || '').trim();
-        if (hexToRgb(v)) return v;
+        if (hexToRgb(v)) value = v;
       }
     } catch (_) {}
-    return REVEAL_FALLBACK_ACCENT;
+    revealAccentCache = { sig, value };
+    return value;
   }
 
   // Couleur opaque d'un cache : papier de la page légèrement teinté d'accent
@@ -40471,7 +40740,7 @@
       if (review && getRevealMasks(page).length > 0) reviewActive = true;
       const fill = getRevealMaskFill(page, accent);
       getRevealMasks(page).forEach((m) => {
-        if (!isValidRevealRect(m.rect)) return;
+        if (!m || !isValidRevealRect(m.rect)) return;
         const nodeKey = `${page.id}:${m.id}`;
         alive.add(nodeKey);
         const node = ensureRevealNode(surface, nodeKey, layer);
@@ -40666,7 +40935,7 @@
   }
 
   function onRevealWindowPointerUp(e) {
-    if (revealUi.blockedPointerId === e.pointerId) revealUi.blockedPointerId = null;
+    if (revealUi.blockedPointerId === e.pointerId) { revealUi.blockedPointerId = null; revealUi.blockedEvent = null; }
     const tap = revealUi.tap;
     if (!tap || e.pointerId !== tap.pointerId) return;
     revealUi.tap = null;
@@ -40680,11 +40949,18 @@
   // Appelé par handlePointerDown (vue principale) : en Révision, aucun tracé ne démarre sur un cache.
   function revealMasksShouldBlockPointerDown(e, page, worldPt) {
     if (!e || !revealUi) return false;
-    if (revealUi.blockedPointerId != null && e.pointerId === revealUi.blockedPointerId) return true;
+    if (revealUi.blockedPointerId != null) {
+      // Même événement distribué deux fois : toujours bloqué. Nouvel appui : un pointerup perdu ne doit pas
+      // bloquer ce geste (l'identifiant d'un pointeur souris est réutilisé à chaque appui).
+      if (e === revealUi.blockedEvent) return true;
+      revealUi.blockedPointerId = null;
+      revealUi.blockedEvent = null;
+    }
     if (!page || !worldPt || !notebookHasRevealMasks()) return false;
     const hit = hitTestRevealMask('primary', worldPt.x, worldPt.y);
     if (!hit) return false;
     revealUi.blockedPointerId = e.pointerId;
+    revealUi.blockedEvent = e;
     if (!revealUi.tap || revealUi.tap.pointerId !== e.pointerId) {
       revealUi.tap = {
         pointerId: e.pointerId,
@@ -40740,6 +41016,11 @@
       createRevealMaskFromBounds,
       createRevealMaskFromLassoSelection,
       removeSelectedRevealMasks,
+      sanitizePageMasks,
+      revealMasksShouldBlockPointerDown,
+      measureRevealTextCard,
+      measureRevealImageCard,
+      getRevealAccentColor,
       setRevealMode,
       toggleRevealMode,
       isRevealReviewMode,
@@ -41637,6 +41918,8 @@
       paintFillGetShapePolygon,
       paintFillDrawRegionShape,
       paintFillDrawStrokeUnderlay,
+      recolorLassoSelection,
+      applyRemoteNotebookPayloadLocally,
       PAINT_FILL_RASTER_MAX_SIDE
     });
   }

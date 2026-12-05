@@ -1992,6 +1992,10 @@
   }
 
   function drawGeometricShape(targetCtx, shape, isSelected = false, isPaperDark = false) {
+    if (shape && shape.regionFill) {
+      paintFillDrawRegionShape(targetCtx, shape, isSelected, isPaperDark);
+      return;
+    }
     targetCtx.save();
     if (shape.isHighlighter) {
       targetCtx.globalAlpha = 0.36;
@@ -2013,7 +2017,7 @@
     }
 
     const { type, x1, y1, x2, y2, filled, angle } = shape;
-    if (filled) targetCtx.fillStyle = hexToRgba(shape.color || '#1d4ed8', 0.12);
+    if (filled) targetCtx.fillStyle = paintFillGetShapeFillStyle(shape);
 
     targetCtx.beginPath();
     if (type === 'line') {

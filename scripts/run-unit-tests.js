@@ -301,7 +301,13 @@ function resolveAppTargetPath(rootDir) {
   return path.resolve(rootDir, rel);
 }
 
-function createAppSandbox(localStorage = { getItem: () => null, setItem: () => {} }, overrides = {}) {
+/**
+ * options.templateMode : les ids du <template id="detentePageTemplate"> n'existent pas dans le document tant que
+ *   `template.after(content.cloneNode(true))` n'a pas été appelé (comme dans un vrai navigateur).
+ * options.timers : suivi des setTimeout / setInterval / requestAnimationFrame (voir createTimerTracker).
+ * options.globals : variables globales ajoutées au bac à sable (fetch, crypto…).
+ */
+function createAppSandbox(localStorage = { getItem: () => null, setItem: () => {} }, options = {}) {
   const rootDir = path.resolve(__dirname, '..');
   const appTargetPath = resolveAppTargetPath(rootDir);
   const html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
@@ -348,7 +354,7 @@ function createAppSandbox(localStorage = { getItem: () => null, setItem: () => {
         }
       },
       dataset: {},
-      style: {},
+      style: { setProperty(k, v) { this[k] = v; }, removeProperty(k) { delete this[k]; } },
       files: [],
       children,
       isConnected: true,
@@ -424,8 +430,27 @@ function createAppSandbox(localStorage = { getItem: () => null, setItem: () => {
   }
 
   const elementsById = new Map();
+  const templateIds = new Set();
+  const templateState = { mounted: false };
+  if (options.templateMode) {
+    const tplStart = html.indexOf('<template id="detentePageTemplate">');
+    const tplEnd = html.indexOf('</template>', tplStart);
+    const tplRegex = /id="([^"]+)"/g;
+    const tplHtml = tplStart >= 0 ? html.slice(tplStart, tplEnd) : '';
+    let tm;
+    while ((tm = tplRegex.exec(tplHtml)) !== null) if (tm[1] !== 'detentePageTemplate') templateIds.add(tm[1]);
+  }
   for (const id of ids) {
+    if (templateIds.has(id)) continue;
     elementsById.set(id, makeMockElement(id, id.toLowerCase().includes('canvas') ? 'CANVAS' : 'DIV'));
+  }
+  if (options.templateMode && elementsById.has('detentePageTemplate')) {
+    const tpl = elementsById.get('detentePageTemplate');
+    tpl.content = { cloneNode: () => ({ __fragment: true }) };
+    tpl.after = () => {
+      templateState.mounted = true;
+      templateIds.forEach((id) => elementsById.set(id, makeMockElement(id, id.toLowerCase().includes('canvas') ? 'CANVAS' : 'DIV')));
+    };
   }
 
   const windowListeners = {};
@@ -437,14 +462,14 @@ function createAppSandbox(localStorage = { getItem: () => null, setItem: () => {
 
   const sandbox = {
     console,
-    setTimeout,
-    clearTimeout,
-    setInterval,
-    clearInterval,
-    requestAnimationFrame: (cb) => setTimeout(() => cb(Date.now()), 4),
+    setTimeout: options.timers ? options.timers.setTimeout : setTimeout,
+    clearTimeout: options.timers ? options.timers.clearTimeout : clearTimeout,
+    setInterval: options.timers ? options.timers.setInterval : setInterval,
+    clearInterval: options.timers ? options.timers.clearInterval : clearInterval,
+    requestAnimationFrame: options.timers ? options.timers.requestAnimationFrame : (cb) => setTimeout(() => cb(Date.now()), 4),
     performance: { now: () => Date.now() },
     devicePixelRatio: 2.0,
-    indexedDB: overrides.indexedDB || createRealisticAsyncIndexedDB(),
+    indexedDB: options.indexedDB || createRealisticAsyncIndexedDB(),
     Path2D: class Path2D {
       constructor(d) { this.d = d || ''; }
       moveTo() {}
@@ -505,6 +530,7 @@ function createAppSandbox(localStorage = { getItem: () => null, setItem: () => {
       body: makeMockElement('body', 'BODY'),
       head: makeMockElement('head', 'HEAD'),
       getElementById: (id) => {
+        if (templateIds.has(id) && !templateState.mounted) return null;
         if (!elementsById.has(id)) elementsById.set(id, makeMockElement(id));
         return elementsById.get(id);
       },
@@ -527,6 +553,7 @@ function createAppSandbox(localStorage = { getItem: () => null, setItem: () => {
   sandbox.window = sandbox;
   sandbox.self = sandbox;
   sandbox.globalThis = sandbox;
+  if (options.globals) Object.assign(sandbox, options.globals);
 
   vm.createContext(sandbox);
   vm.runInContext(pdfMinCode, sandbox);
@@ -535,6 +562,66 @@ function createAppSandbox(localStorage = { getItem: () => null, setItem: () => {
   vm.runInContext(appCode, sandbox);
 
   return sandbox;
+}
+
+/**
+ * Suivi des minuteries du bac à sable : chaque appel est classé « Détente » si une fonction Détente figure dans la
+ * pile d'appels. Les minuteries Détente d'au moins `holdFrom` ms sont retenues (jamais lancées toutes seules) :
+ * le test les déclenche à la main avec fireDetente(), ce qui évite d'attendre 1,5 s puis 4 s en vrai.
+ */
+function createTimerTracker({ holdFrom = 1000 } = {}) {
+  const DETENTE_FRAME = /Detente|Roulette|Blackjack|^tick$|^(bj|rl|dj|wf|pl|sc|dc)[A-Z]/;
+  const tracker = { timeouts: [], intervals: [], rafs: [], held: new Map(), detente: { timeouts: [], intervals: [], rafs: [] } };
+  let fakeHandle = 1e9;
+  const frames = () => {
+    const limit = Error.stackTraceLimit;
+    Error.stackTraceLimit = 40;
+    const list = String(new Error().stack).split(String.fromCharCode(10)).slice(3).map((l) => ((l.match(/at (?:async )?(?:new )?(?:Object\.)?([^\s(]+)/) || [])[1] || ''));
+    Error.stackTraceLimit = limit;
+    return list;
+  };
+  const detenteFrame = (list) => list.find((f) => DETENTE_FRAME.test(f)) || null;
+  tracker.setTimeout = (fn, ms, ...args) => {
+    const origin = detenteFrame(frames());
+    const rec = { delay: ms || 0, origin };
+    tracker.timeouts.push(rec);
+    if (origin) {
+      tracker.detente.timeouts.push(rec);
+      if ((ms || 0) >= holdFrom) {
+        const handle = ++fakeHandle;
+        tracker.held.set(handle, { fn: () => fn(...args), rec });
+        return handle;
+      }
+    }
+    return setTimeout(fn, ms, ...args);
+  };
+  tracker.clearTimeout = (handle) => {
+    if (tracker.held.delete(handle)) return;
+    clearTimeout(handle);
+  };
+  tracker.setInterval = (fn, ms, ...args) => {
+    const origin = detenteFrame(frames());
+    const rec = { delay: ms || 0, origin };
+    tracker.intervals.push(rec);
+    if (origin) tracker.detente.intervals.push(rec);
+    return setInterval(fn, ms, ...args);
+  };
+  tracker.clearInterval = (handle) => clearInterval(handle);
+  tracker.requestAnimationFrame = (cb) => {
+    const origin = detenteFrame(frames());
+    const rec = { origin };
+    tracker.rafs.push(rec);
+    if (origin) tracker.detente.rafs.push(rec);
+    return setTimeout(() => cb(Date.now()), 4);
+  };
+  tracker.pendingDetente = () => [...tracker.held.values()].map((h) => h.rec);
+  tracker.fireDetente = () => {
+    const batch = [...tracker.held.entries()];
+    batch.forEach(([handle]) => tracker.held.delete(handle));
+    batch.forEach(([, h]) => h.fn());
+    return batch.length;
+  };
+  return tracker;
 }
 
 /**
@@ -3997,6 +4084,382 @@ async function runTests() {
   });
 
   // ------------------------------------------------------------------------
+  // TEST : Caches à révéler (révision sur ses notes) + répétition espacée
+  // ------------------------------------------------------------------------
+  await runStep('Test feat/caches-revision : caches à révéler (création, modes Édition/Révision, révélation, lasso, Undo/Redo, persistance, répétition espacée, vue divisée)', async () => {
+    const nbRes = await api.createNotebookProgrammatically('Cahier Caches', 'grid', '#0072ce');
+    const nb = nbRes.notebook;
+    const pg = nbRes.firstPage;
+    const st = api.getState();
+    const doc = sandbox.document;
+    const inkCanvas = doc.getElementById('inkCanvas');
+    const viewport = doc.getElementById('canvasViewport');
+    const eqJson = (actual, expected, msg) => assert.equal(JSON.stringify(actual), JSON.stringify(expected), msg);
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const mouse = (type, x, y, extra = {}) => ({
+      type, pointerId: 11, pointerType: 'mouse', button: 0, buttons: type === 'pointerup' ? 0 : 1,
+      clientX: x, clientY: y, target: inkCanvas, cancelable: true, timeStamp: Date.now(),
+      preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {}, ...extra
+    });
+    // Appui complet (pointerdown sur la vue, pointerup sur la fenêtre) sans bouger
+    const tap = (x, y, extra = {}) => {
+      viewport.dispatchEvent(mouse('pointerdown', x, y, extra));
+      sandbox.dispatchEvent(mouse('pointerup', x, y, extra));
+    };
+    let cardId = null;
+    try {
+      st.zoom = 1; st.panX = 0; st.panY = 0; st.readOnlyMode = false;
+      pg.viewMode = 'infinite';
+      pg.strokes = [
+        { id: 'cr_s1', tool: 'pen', color: '#111827', size: 3, points: [{ x: 300, y: 200, pressure: 0.5 }, { x: 420, y: 230, pressure: 0.5 }] },
+        { id: 'cr_s2', tool: 'pen', color: '#111827', size: 3, points: [{ x: 300, y: 500, pressure: 0.5 }, { x: 420, y: 520, pressure: 0.5 }] }
+      ];
+      pg.masks = [];
+
+      // 1. Création depuis une sélection au lasso : rectangle englobant + marge
+      assert.equal(api.createRevealMaskFromLassoSelection(), null, 'Sans sélection, aucun cache');
+      st.selectedIds.strokes.clear();
+      st.selectedIds.strokes.add('cr_s1');
+      const m1 = api.createRevealMaskFromLassoSelection();
+      assert.ok(m1 && m1.id && m1.rect, 'Le cache est créé');
+      eqJson(m1.rect, { minX: 292, minY: 192, maxX: 428, maxY: 238 }, 'Rectangle englobant + marge de 8 px');
+      assert.equal(pg.masks.length, 1);
+      assert.equal(st.selectedIds.strokes.size, 0, 'La sélection est levée après création');
+      assert.equal(api.isRevealReviewMode(pg.id), false, 'Une page avec cache démarre en Édition');
+      assert.equal(api.isRevealMaskHidden(pg.id, m1.id), false, 'En Édition, le contenu reste visible');
+      assert.equal(pg.strokes.length, 2, 'Le contenu sous le cache est intact');
+      const tiny = api.buildRevealMaskRect({ minX: 100, minY: 100, maxX: 101, maxY: 101 }, pg);
+      assert.ok(tiny.maxX - tiny.minX >= 24 && tiny.maxY - tiny.minY >= 24, 'Taille minimale d’un cache');
+
+      // 2. Undo / Redo
+      assert.equal(api.performUndo(), true);
+      assert.equal(pg.masks.length, 0, 'Annuler retire le cache');
+      assert.equal(api.performRedo(), true);
+      assert.equal(pg.masks.length, 1, 'Rétablir le restaure');
+      eqJson(pg.masks[0].rect, m1.rect);
+      const m = pg.masks[0];
+      const m2 = api.createRevealMaskFromBounds(pg, { minX: 300, minY: 500, maxX: 420, maxY: 520 });
+      assert.equal(pg.masks.length, 2);
+
+      // 3. Persistance IndexedDB
+      await api.flushPendingPageSaves();
+      await wait(80);
+      const stored = (await api.db.getPagesForNotebook(nb.id)).find((p) => p.id === pg.id);
+      assert.equal(stored.masks.length, 2, 'Les caches sont écrits dans IndexedDB');
+      eqJson(stored.masks[0].rect, m.rect);
+      // ... et dans l'export JSON du cahier (sauvegarde) comme dans la synchronisation Drive
+      assert.ok(JSON.stringify({ pages: st.pagesByNotebook.get(nb.id) }).includes('"masks"'), 'Export JSON : les caches suivent la page');
+
+      // 4. Bascule Édition / Révision et barre
+      assert.equal(api.toggleRevealMode(), 'review');
+      assert.equal(api.isRevealReviewMode(pg.id), true);
+      assert.equal(api.isRevealMaskHidden(pg.id, m.id), true, 'En Révision, le cache est opaque');
+      api.syncRevealMasksLayer();
+      assert.equal(viewport.classList.contains('reveal-review-active'), true);
+      const layer = doc.getElementById('revealMasksLayer');
+      assert.ok(layer.children.length >= 2, 'Un élément DOM par cache dans le calque au-dessus de l’encre');
+      assert.equal(layer.children[0].className.includes('is-hidden'), true);
+
+      // 5. Révélation individuelle (appui souris sans tracer), puis re-masquage
+      const strokesBefore = pg.strokes.length;
+      tap(360, 215);
+      assert.equal(api.isRevealMaskHidden(pg.id, m.id), false, 'Un appui révèle le cache');
+      assert.equal(api.isRevealMaskHidden(pg.id, m2.id), true, 'Les autres caches restent masqués');
+      assert.equal(pg.strokes.length, strokesBefore, 'L’appui ne trace rien');
+      assert.equal(api.getRevealPageState(pg.id).gradeable.has(m.id), true, 'Su / À revoir sont proposés');
+      assert.ok(layer.children[0].children.length >= 1, 'Les boutons « À revoir » / « Su » sont affichés sous le cache');
+      tap(360, 215);
+      assert.equal(api.isRevealMaskHidden(pg.id, m.id), true, 'Un second appui re-masque');
+      // Un glissement n'est pas un appui
+      viewport.dispatchEvent(mouse('pointerdown', 360, 215));
+      sandbox.dispatchEvent(mouse('pointermove', 420, 260));
+      sandbox.dispatchEvent(mouse('pointerup', 420, 260));
+      assert.equal(api.isRevealMaskHidden(pg.id, m.id), true, 'Un glissement ne révèle pas');
+      // Un appui hors cache ne change rien
+      tap(900, 700);
+      assert.equal(api.isRevealMaskHidden(pg.id, m.id), true);
+
+      // 6. Le stylet ne trace pas sur un cache, mais écrit ailleurs
+      const pen = (type, x, y, id) => ({
+        type, pointerId: id, pointerType: 'pen', button: 0, buttons: type === 'pointerup' ? 0 : 1, pressure: 0.5,
+        clientX: x, clientY: y, target: inkCanvas, cancelable: true, timeStamp: Date.now(),
+        preventDefault() {}, stopPropagation() {}, getCoalescedEvents: () => [], getPredictedEvents: () => []
+      });
+      st.tool = 'pen';
+      api.handlePointerDown(pen('pointerdown', 360, 215, 21));
+      assert.equal(st.isDrawing, false, 'Aucun tracé ne démarre sur un cache en Révision');
+      api.handlePointerUpOrCancel(pen('pointerup', 360, 215, 21));
+      api.handlePointerDown(pen('pointerdown', 900, 700, 22));
+      assert.equal(st.isDrawing, true, 'Le stylet écrit librement ailleurs');
+      api.handlePointerUpOrCancel(pen('pointerup', 900, 700, 22));
+      api.cleanupTransientInteractionState(false);
+      pg.strokes = pg.strokes.filter((s) => s.id.startsWith('cr_'));
+
+      // 7. Tout révéler / Tout masquer
+      api.revealAllMasks();
+      assert.equal(api.isRevealMaskHidden(pg.id, m.id) || api.isRevealMaskHidden(pg.id, m2.id), false);
+      assert.equal(api.getRevealPageState(pg.id).gradeable.size, 0, 'Tout révéler ne propose pas de jugement en rafale');
+      api.hideAllMasks();
+      assert.equal(api.isRevealMaskHidden(pg.id, m.id) && api.isRevealMaskHidden(pg.id, m2.id), true);
+
+      // 8. Répétition espacée : « Su » crée la fiche, l'algorithme existant planifie, le flux la reprend
+      await api.loadFlashcards();
+      const cardsBefore = api.flashcardStore.cards.length;
+      tap(360, 215);
+      const card = await api.gradeRevealMask(pg.id, m.id, true);
+      cardId = card && card.id;
+      assert.ok(card, 'Une fiche occlusion est créée au premier jugement');
+      assert.equal(card.kind, 'occlusion');
+      assert.equal(card.maskId, m.id);
+      assert.equal(card.pageId, pg.id);
+      assert.equal(m.cardId, card.id, 'Le cache garde le lien avec sa fiche');
+      assert.equal(api.flashcardStore.cards.length, cardsBefore + 1);
+      assert.equal(card.srs.state, 'review');
+      assert.equal(card.srs.interval, 1, 'Su = Bien : prochaine révision demain (même algorithme que les fiches)');
+      assert.equal(api.getRevealPageState(pg.id).gradeable.has(m.id), false, 'Les boutons disparaissent après le jugement');
+      await wait(60);
+      const storedCard = (await api.db.getAllFlashcards()).find((c) => c.id === card.id);
+      assert.ok(storedCard && storedCard.srs.interval === 1, 'La planification est persistée dans le store flashcards');
+      // « À revoir » sur le même cache : même fiche, replanifiée à 1 minute, donc due dans la séance
+      const again = await api.gradeRevealMask(pg.id, m.id, false);
+      assert.equal(again.id, card.id, 'Pas de doublon : la même fiche est replanifiée');
+      assert.equal(again.srs.state, 'learning');
+      assert.equal(api.flashcardStore.cards.length, cardsBefore + 1);
+      assert.equal(api.getDueFlashcards(api.flashcardStore.cards, Date.now() + 2 * 60000, nb.id).some((c) => c.id === card.id), true, 'La fiche due apparaît dans le flux de révision existant');
+      await api.flushPendingPageSaves();
+
+      // 9. Retour en Édition : tout est visible, le contenu est intact
+      assert.equal(api.toggleRevealMode(), 'edit');
+      assert.equal(api.isRevealMaskHidden(pg.id, m.id), false);
+
+      // 10. Lasso : sélection d'un cache, déplacement avec la sélection, « Retirer le cache »
+      st.tool = 'lasso';
+      st.lassoAction = 'draw';
+      st.lassoPolygon = [{ x: 250, y: 150 }, { x: 480, y: 150 }, { x: 480, y: 260 }, { x: 250, y: 260 }];
+      api.handleLassoPointerUp();
+      assert.equal(st.selectedIds.masks.has(m.id), true, 'Le lasso saisit le cache');
+      assert.equal(st.selectedIds.masks.has(m2.id), false);
+      assert.equal(st.selectedIds.strokes.has('cr_s1'), true);
+      assert.ok(st.selectionBounds.maxX >= m.rect.maxX, 'Les bornes de sélection incluent le cache');
+      const rectBefore = { ...m.rect };
+      api.handleLassoPointerDown({ x: 360, y: 215 });
+      assert.equal(st.lassoAction, 'move');
+      api.handleLassoPointerMove({ x: 410, y: 245 });
+      api.handleLassoPointerUp();
+      eqJson(m.rect, { minX: rectBefore.minX + 50, minY: rectBefore.minY + 30, maxX: rectBefore.maxX + 50, maxY: rectBefore.maxY + 30 }, 'Le cache suit le déplacement de la sélection');
+      assert.equal(pg.strokes.find((s) => s.id === 'cr_s1').points[0].x, 350, 'Le contenu a suivi lui aussi');
+      assert.equal(api.performUndo(), true, 'Le déplacement s’annule');
+      eqJson(pg.masks.find((x) => x.id === m.id).rect, rectBefore);
+      const mNow = pg.masks.find((x) => x.id === m.id);
+      st.selectedIds.strokes.clear();
+      st.selectedIds.masks.clear();
+      st.selectedIds.masks.add(mNow.id);
+      assert.equal(api.removeSelectedRevealMasks(), 1, 'Retirer le cache');
+      assert.equal(pg.masks.some((x) => x.id === mNow.id), false);
+      assert.equal(pg.strokes.length, 2, 'Retirer le cache ne supprime pas le contenu');
+      assert.equal(api.performUndo(), true);
+      assert.equal(pg.masks.some((x) => x.id === mNow.id), true, 'Annuler remet le cache');
+      // Suppression de la sélection au lasso : le cache suit
+      st.selectedIds.masks.clear();
+      st.selectedIds.masks.add(m2.id);
+      api.deleteLassoSelection();
+      assert.equal(pg.masks.some((x) => x.id === m2.id), false);
+      st.selectedIds.masks.clear();
+
+      // 11. Lecture seule : on peut réviser, pas créer
+      st.readOnlyMode = true;
+      st.selectedIds.strokes.add('cr_s2');
+      assert.equal(api.createRevealMaskFromLassoSelection(), null, 'Pas de création en lecture seule');
+      st.selectedIds.strokes.clear();
+      api.setRevealMode('review');
+      assert.equal(api.isRevealMaskHidden(pg.id, mNow.id), true);
+      tap(Math.round(mNow.rect.minX + 20), Math.round(mNow.rect.minY + 10), { pointerType: 'touch', pointerId: 31 });
+      assert.equal(api.isRevealMaskHidden(pg.id, mNow.id), true, 'Un doigt posé juste après le stylet (paume) est ignoré');
+      await wait(420);
+      tap(Math.round(mNow.rect.minX + 20), Math.round(mNow.rect.minY + 10), { pointerType: 'touch', pointerId: 31 });
+      assert.equal(api.isRevealMaskHidden(pg.id, mNow.id), false, 'En lecture seule, un appui du doigt révèle le cache');
+      st.readOnlyMode = false;
+      api.setRevealMode('edit');
+
+      // 12. Vue divisée : le volet secondaire affiche et révèle les caches de sa page
+      const pg2 = (await api.addNewPageToActiveNotebook()) || null;
+      const secondPage = pg2 && pg2.id ? pg2 : (st.pagesByNotebook.get(nb.id) || []).find((p) => p.id !== pg.id);
+      assert.ok(secondPage, 'Une seconde page existe');
+      secondPage.masks = [{ id: 'cr_m_split', rect: { minX: 100, minY: 100, maxX: 260, maxY: 160 }, createdAt: Date.now() }];
+      api.selectPage(pg.id);
+      assert.equal(api.openSplitView(nb.id, secondPage.id), true);
+      st.splitView.zoom = 1; st.splitView.panX = 0; st.splitView.panY = 0;
+      api.syncRevealMasksLayer();
+      const splitLayer = doc.getElementById('splitRevealMasksLayer');
+      assert.equal(splitLayer.children.length, 1, 'Le volet secondaire affiche ses propres caches');
+      assert.equal(splitLayer.children[0].className.includes('is-edit'), true);
+      api.setRevealMode('review', secondPage.id);
+      assert.equal(api.isRevealMaskHidden(secondPage.id, 'cr_m_split'), true);
+      const splitVp = doc.getElementById('splitViewport');
+      const splitCanvas = doc.getElementById('splitCanvas');
+      // Le mock n'imite pas l'ordre capture puis bulle : on appelle directement l'écouteur en capture (le dernier enregistré)
+      let stopped = 0;
+      const splitDown = splitVp.__listeners.pointerdown[splitVp.__listeners.pointerdown.length - 1];
+      splitDown(mouse('pointerdown', 150, 120, { target: splitCanvas, pointerId: 41, pointerType: 'pen', stopImmediatePropagation() { stopped += 1; } }));
+      assert.equal(stopped, 1, 'Le stylet sur un cache du volet secondaire ne déclenche ni écriture ni déplacement');
+      sandbox.dispatchEvent(mouse('pointerup', 150, 120, { target: splitCanvas, pointerId: 41, pointerType: 'pen' }));
+      assert.equal(api.isRevealMaskHidden(secondPage.id, 'cr_m_split'), false, 'Un appui dans le volet secondaire révèle son cache');
+      api.closeSplitView();
+
+      // 13. Jamais dans l'export PDF ni dans les captures de page
+      const exportSources = [api.exportAnnotatedPdfWithPdfLib, api.buildPdfBytesForPages, api.generatePageThumbnail].filter(Boolean).map((fn) => fn.toString());
+      assert.ok(exportSources.length >= 2 && exportSources.every((src) => !/\.masks\b|revealMask/.test(src)), 'Le code d’export PDF ne dessine pas les caches');
+    } finally {
+      st.readOnlyMode = false;
+      st.tool = 'pen';
+      st.selectedIds.masks.clear();
+      st.selectedIds.strokes.clear();
+      api.cleanupTransientInteractionState(false);
+      if (cardId) await api.deleteFlashcardById(cardId);
+      await api.deleteNotebookById(nb.id);
+    }
+
+    return 'Création au lasso (marge, taille mini), Édition/Révision, révélation individuelle/globale, stylet bloqué sur un cache, Undo/Redo, IndexedDB, lasso (déplacement, retrait, suppression), lecture seule, vue divisée, Su/À revoir branchés sur l’algorithme des fiches vérifiés.';
+  });
+
+  // ------------------------------------------------------------------------
+  // TEST feat/detente-differee : Détente ne coûte rien tant qu'on ne l'ouvre pas
+  // ------------------------------------------------------------------------
+  await runStep('Test feat/detente-differee : Détente différée (rien au démarrage, achats appliqués sans ouvrir, tout à la première ouverture)', async () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const tplStart = html.indexOf('<template id="detentePageTemplate">');
+    const tplEnd = html.indexOf('</template>', tplStart);
+    assert.ok(tplStart > 0 && tplEnd > tplStart, 'L’écran Détente doit vivre dans un <template id="detentePageTemplate">');
+    assert.equal(html.split('id="detentePage"').length - 1, 1, 'id="detentePage" ne doit apparaître qu’une fois');
+    const pageAt = html.indexOf('id="detentePage"');
+    assert.ok(pageAt > tplStart && pageAt < tplEnd, 'L’écran Détente doit se trouver dans le <template>');
+    ['btnOpenDetente', 'modalDetenteFunds', 'chkSettingsDetente', 'newNotebookCostHint', 'detenteNbPresets'].forEach((id) => {
+      const at = html.indexOf(`id="${id}"`);
+      assert.ok(at > 0 && (at < tplStart || at > tplEnd), `#${id} doit rester dans le document (hors du <template>)`);
+    });
+
+    const unlocked = ['theme-sauge', 'bar-papier', 'tone-mint', 'paper-hexagonal', 'nb-chimie', 'cover-bordeaux', 'font-palatin', 'ink-nuit'];
+    const makeStore = (extra = {}) => {
+      const store = new Map(Object.entries({
+        'inkflow.detente.compte.v1': JSON.stringify({ code: 'ABCDEFGH23', creeLe: 1, ancien: false }),
+        'inkflow.detente.v1': JSON.stringify({ compte: true, balance: 777, debt: 0, borrowed: 0, unlocked, stock: { notebook: 2, page: 20, pdf: 1 }, theme: 'theme-sauge', bar: 'bar-papier', seeded: [], tab: 'slot' }),
+        ...extra
+      }));
+      return { store, ls: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => { store.set(k, String(v)); } } };
+    };
+    const githubCalls = [];
+    const globals = {
+      crypto: globalThis.crypto,
+      fetch: async (url) => { githubCalls.push(String(url)); return { ok: false, status: 404, json: async () => ({}) }; }
+    };
+
+    // ---- Démarrage avec des achats déjà faits : appliqués sans ouvrir Détente ----
+    const { store, ls } = makeStore();
+    const tracker = createTimerTracker();
+    const app = createAppSandbox(ls, { templateMode: true, timers: tracker, globals });
+    const api2 = app.__plumeStudioApi;
+    await api2.waitForInitialDbLoad();
+    const doc = app.document;
+
+    assert.equal(doc.getElementById('detentePage'), null, 'Au démarrage, l’écran Détente n’est pas dans le document');
+    assert.equal(doc.getElementById('btnDetenteSpin'), null, 'Aucun bouton de jeu n’existe avant la première ouverture');
+    assert.equal(doc.getElementById('btnRlSpin'), null);
+    assert.ok(doc.getElementById('detentePageTemplate'), 'Le <template> reste disponible');
+    assert.equal(api2.getState().detentePageOpen, false);
+    assert.equal((doc.getElementById('btnOpenDetente').__listeners.click || []).length, 1, 'Le bouton Détente de la barre latérale est actif dès le démarrage');
+
+    assert.equal(tracker.detente.rafs.length, 0, 'Aucun requestAnimationFrame Détente au démarrage');
+    assert.equal(tracker.detente.intervals.length, 0, 'Aucun setInterval Détente au démarrage');
+    assert.equal(tracker.detente.timeouts.length, 1, 'Une seule minuterie Détente au démarrage : le départ différé des bons du banquier');
+    assert.match(tracker.detente.timeouts[0].origin, /scheduleDetenteBonsStart/);
+    assert.equal(githubCalls.length, 0, 'Aucune requête réseau au démarrage');
+
+    // Achats : appliqués sans ouvrir Détente
+    assert.equal(app.document.documentElement.dataset.detenteSkin, 'papier', 'Habillage de barre appliqué au démarrage');
+    assert.ok(doc.getElementById('detenteThemeStyle').textContent.includes('#3d7a5a'), 'Thème de couleur acheté appliqué au démarrage');
+    const presets = doc.getElementById('detenteNbPresets').children;
+    assert.deepEqual(presets.map((b) => b.dataset.detenteNb), ['nb-chimie'], 'Cahier prêt à l’emploi acheté disponible dans Nouveau cahier');
+    const saved = JSON.parse(store.get('inkflow.detente.v1'));
+    assert.ok(saved.seeded.includes('ink-nuit'), 'Série d’encres achetée ajoutée aux palettes au démarrage');
+    assert.ok(doc.getElementById('newNotebookCostHint').textContent.includes('777'), 'Le solde s’affiche dans Nouveau cahier au démarrage');
+    assert.equal(api2.getDetenteWallet().balance, 777);
+    assert.ok(api2.getDetenteAccount().code, 'Le code client existe dès le démarrage');
+
+    // Créations payantes (ex. « Ouvrir avec InkFlow » → paidImportPdf) : fonctionnent sans jamais ouvrir Détente
+    assert.equal(await api2.runDetentePaidCreation(10, 'Importer un PDF', async () => 'ok', 'pdf'), 'ok', 'Le stock paie la création sans écran Détente');
+    assert.equal(api2.getDetenteWallet().stock.pdf, 0);
+    assert.equal(await api2.runDetentePaidCreation(5000, 'Importer un PDF', async () => 'ok', 'pdf'), null, 'Solde insuffisant : la création attend');
+    assert.equal(doc.getElementById('modalDetenteFunds').classList.contains('hidden'), false, 'La fenêtre « Jetons insuffisants » s’ouvre sans écran Détente');
+    assert.ok(/Importer un PDF coûte/.test(doc.getElementById('detenteFundsText').textContent), 'Le message de la fenêtre est rempli');
+    doc.getElementById('btnCancelDetenteFunds').dispatchEvent({ type: 'click' });
+    assert.equal(doc.getElementById('modalDetenteFunds').classList.contains('hidden'), true);
+    assert.equal(doc.getElementById('detentePage'), null, 'Les créations payantes ne construisent pas l’écran');
+
+    // Les bons du banquier : toujours reçus, mais plus tard et en tâche de fond
+    assert.equal(tracker.fireDetente(), 1, 'Premier déclenchement : le départ différé');
+    assert.equal(githubCalls.length, 0, 'Le départ différé ne télécharge rien immédiatement');
+    assert.deepEqual(tracker.pendingDetente().map((r) => r.delay), [4000], 'Le premier sondage est programmé 4 s plus tard');
+    assert.equal(tracker.fireDetente(), 1);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(githubCalls.length, 1, 'Le sondage lit bien credits/bons.json sur GitHub');
+    assert.ok(githubCalls[0].includes('credits/bons.json'));
+    assert.deepEqual(tracker.pendingDetente().map((r) => r.delay), [10 * 60 * 1000], 'Ensuite, un sondage toutes les 10 minutes');
+    assert.equal(doc.getElementById('detentePage'), null, 'La réception des bons ne construit pas l’écran');
+
+    // ---- Première ouverture : l’écran se construit, le solde et un jeu fonctionnent ----
+    assert.equal(api2.openDetentePage(), true);
+    assert.ok(doc.getElementById('detentePage'), 'L’écran est instancié à la première ouverture');
+    assert.equal(api2.getState().detentePageOpen, true);
+    assert.ok((doc.getElementById('btnDetenteSpin').__listeners.click || []).length >= 1, 'Les écouteurs de la machine sont posés');
+    assert.ok((doc.getElementById('btnDcRoll').__listeners.click || []).length >= 1, 'Les jeux (roue, Plinko, grattage, dés) sont initialisés');
+    assert.equal(doc.getElementById('detenteBalance').textContent, '777', 'Le solde est affiché à l’ouverture');
+    const buildListeners = (doc.getElementById('btnDetenteSpin').__listeners.click || []).length;
+    api2.closeDetentePage({ immediate: true });
+    assert.equal(api2.openDetentePage(), true);
+    assert.equal((doc.getElementById('btnDetenteSpin').__listeners.click || []).length, buildListeners, 'Une seconde ouverture ne reconstruit rien');
+    assert.equal(tracker.pendingDetente().filter((r) => r.delay === 4000).length, 0, 'Le sondage des bons n’est pas relancé en double');
+    const before = api2.getDetenteWallet();
+    doc.getElementById('btnDcRoll').dispatchEvent({ type: 'click' });
+    assert.ok(api2.getDetenteWallet().balance < before.balance, 'Un jeu s’initialise et engage une mise à la première ouverture');
+    // Achat depuis la boutique : le solde baisse et l’effet est immédiat, écran déjà construit
+    api2.closeDetentePage({ immediate: true });
+    const setting = doc.getElementById('chkSettingsDetente');
+    setting.checked = false;
+    setting.dispatchEvent({ type: 'change', target: setting });
+    assert.equal(tracker.pendingDetente().length, 0, 'En pause, plus aucune minuterie Détente en attente');
+
+    // ---- Détente en pause : rien ne se construit, mais les achats restent appliqués ----
+    const paused = makeStore({ 'inkflow.detente.enabled': 'false' });
+    const pausedTracker = createTimerTracker();
+    const pausedApp = createAppSandbox(paused.ls, { templateMode: true, timers: pausedTracker, globals });
+    await pausedApp.__plumeStudioApi.waitForInitialDbLoad();
+    assert.equal(pausedTracker.detente.timeouts.length + pausedTracker.detente.intervals.length + pausedTracker.detente.rafs.length, 0, 'En pause, aucune minuterie Détente');
+    assert.equal(pausedApp.document.getElementById('detentePage'), null);
+    assert.equal(pausedApp.__plumeStudioApi.openDetentePage(), false, 'En pause, Détente ne s’ouvre pas');
+    assert.equal(pausedApp.document.getElementById('detentePage'), null, 'En pause, l’écran n’est jamais construit');
+    assert.ok(pausedApp.document.getElementById('btnOpenDetente').classList.contains('hidden'));
+    assert.equal(pausedApp.document.documentElement.dataset.detenteSkin, 'papier', 'En pause, les achats restent appliqués');
+    assert.equal(githubCalls.length, 1, 'En pause, aucune requête vers les bons');
+
+    // ---- Ouverture avant le départ différé des bons : un seul sondage, tout de suite ----
+    const early = makeStore();
+    const earlyTracker = createTimerTracker();
+    githubCalls.length = 0;
+    const earlyApp = createAppSandbox(early.ls, { templateMode: true, timers: earlyTracker, globals });
+    await earlyApp.__plumeStudioApi.waitForInitialDbLoad();
+    assert.equal(earlyApp.__plumeStudioApi.openDetentePage(), true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(githubCalls.length, 1, 'Ouvrir Détente avant le départ différé lit les bons aussitôt');
+    earlyTracker.fireDetente();
+    earlyTracker.fireDetente();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(githubCalls.length, 2, 'Le départ différé tardif ne double pas les sondages programmés');
+    earlyApp.__plumeStudioApi.closeDetentePage({ immediate: true });
+
+    return 'Écran dans un <template> (aucun id Détente dans le document au démarrage), 0 rAF/intervalle/requête au démarrage, bons différés (départ puis sondage à 4 s puis 10 min), achats (barre, thème, cahier prêt, encres, solde) appliqués sans ouvrir, première ouverture (écouteurs, solde, dés), pause sans construction, ouverture précoce.';
+  });
+
+  // ------------------------------------------------------------------------
   // TEST : « Ouvrir avec InkFlow » (PDF transmis par le système, avec __TAURI__ simulé)
   // ------------------------------------------------------------------------
   await runStep('Test feat/ouvrir-avec : PDF reçu au lancement / par événement → nouveau cahier, non-PDF refusé', async () => {
@@ -4260,7 +4723,15 @@ async function runTests() {
       api.performUndo();
       assert.equal(pageA1.strokes.length, strokesBeforePen);
 
-      // Clic souris bref : ouvre le lien sans laisser de point d'encre ni de point d'annulation parasite
+      // Souris avec un outil d'écriture : écrit, n'ouvre pas le lien
+      api.handlePointerDown(evt('pointerdown', 'mouse'));
+      api.handlePointerUpOrCancel(evt('pointerup', 'mouse'));
+      assert.equal(st.activeNotebookId, A.notebook.id, 'La souris en mode stylo ne doit pas ouvrir le lien');
+      if (pageA1.strokes.length > strokesBeforePen) api.performUndo();
+      assert.equal(pageA1.strokes.length, strokesBeforePen);
+
+      // Clic souris bref avec l'outil Main : ouvre le lien sans point d'encre ni entrée d'historique
+      st.tool = 'pan';
       const undoLen = api.getState().historyByPage.get(pageA1.id).undoStack.length;
       api.handlePointerDown(evt('pointerdown', 'mouse'));
       api.handlePointerUpOrCancel(evt('pointerup', 'mouse'));
@@ -4387,6 +4858,402 @@ async function runTests() {
       for (const id of [A.notebook.id, B.notebook.id, dupId]) {
         if (id) { try { await api.deleteNotebookById(id); } catch (_) {} }
       }
+    }
+  });
+
+  // ------------------------------------------------------------------------
+  // Remplissage (pot de peinture) : formes fermées, traits fermés, zones multi-traits, zone ouverte,
+  // Undo/Redo, persistance, lasso, gomme, export PDF, performance, vue divisée, lecture seule
+  // ------------------------------------------------------------------------
+  const fillPen = (pointerId, x, y, extra = {}) => ({ pointerId, pointerType: 'pen', button: 0, buttons: 1, clientX: x, clientY: y, pressure: 0.5, preventDefault() {}, ...extra });
+  const fillPenUp = (pointerId, x, y) => ({ pointerId, pointerType: 'pen', button: 0, buttons: 0, clientX: x, clientY: y, pressure: 0, preventDefault() {} });
+  const fillTap = (id, x, y) => {
+    api.handlePointerDown(fillPen(id, x, y));
+    api.handlePointerUpOrCancel(fillPenUp(id, x, y));
+  };
+  const fillInside = (poly, x, y) => {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      if ((poly[i].y > y) !== (poly[j].y > y) && x < ((poly[j].x - poly[i].x) * (y - poly[i].y)) / (poly[j].y - poly[i].y) + poly[i].x) inside = !inside;
+    }
+    return inside;
+  };
+  const fillLine = (id, x1, y1, x2, y2, size = 4) => {
+    const pts = [];
+    const n = 12;
+    for (let i = 0; i <= n; i++) pts.push({ x: x1 + ((x2 - x1) * i) / n, y: y1 + ((y2 - y1) * i) / n, pressure: 0.5 });
+    return { id, tool: 'pen', color: '#111827', size, smoothing: 0.5, pressureMode: 'uniform', points: pts };
+  };
+  // Carré de côté 200 dont les quatre côtés laissent un petit trou (~3 px) à chaque coin
+  const fillBrokenSquare = (prefix, x, y, side = 200, gap = 2) => ([
+    fillLine(`${prefix}_t`, x + gap, y, x + side - gap, y),
+    fillLine(`${prefix}_r`, x + side, y + gap, x + side, y + side - gap),
+    fillLine(`${prefix}_b`, x + side - gap, y + side, x + gap, y + side),
+    fillLine(`${prefix}_l`, x, y + side - gap, x, y + gap)
+  ]);
+
+  await runStep('Test feat/pot-peinture : Remplissage d’une forme fermée et d’un trait fermé (re-tap = retrait, couleur, opacité, plus petit objet gagnant)', async () => {
+    const nbRes = await api.createNotebookProgrammatically('Test Remplissage vectoriel', 'grid', '#0072ce');
+    const nb = nbRes.notebook;
+    const pg = nbRes.firstPage;
+    try {
+      const st = api.getState();
+      st.zoom = 1; st.panX = 0; st.panY = 0;
+      st.tool = 'fill';
+      assert.equal(st.fillOpacity, 0.35, 'L’opacité par défaut du remplissage est de 35 %');
+      assert.deepEqual(api.getToolColorPresets('fill'), api.getToolColorPresets('pen'), 'Le remplissage reprend les mêmes pastilles que le stylo');
+      st.fillColor = '#dc2626';
+      st.fillOpacity = 0.35;
+
+      // Forme fermée : rectangle
+      pg.shapes.push({ id: 'sh_fill_rect', type: 'rect', x1: 100, y1: 100, x2: 300, y2: 260, color: '#111827', size: 3, filled: false });
+      const undoBefore = api.getState().historyByPage.get(pg.id)?.undoStack.length || 0;
+      fillTap(2001, 200, 180);
+      const rect = pg.shapes.find((s) => s.id === 'sh_fill_rect');
+      assert.equal(rect.filled, true, 'Un appui dans un rectangle doit le remplir');
+      assert.equal(rect.fillColor, '#dc2626');
+      assert.equal(rect.fillOpacity, 0.35);
+      assert.equal(api.getState().historyByPage.get(pg.id).undoStack.length, undoBefore + 1, 'Le remplissage doit pousser un snapshot Undo');
+      // Re-tap avec la même couleur : retire le remplissage
+      fillTap(2002, 200, 180);
+      assert.equal(rect.filled, false, 'Re-tap avec la même couleur : le remplissage est retiré');
+      assert.equal(rect.fillColor, undefined);
+      // Couleur différente : recolore
+      fillTap(2003, 200, 180);
+      st.fillColor = '#007aff';
+      st.fillOpacity = 0.6;
+      fillTap(2004, 200, 180);
+      assert.equal(rect.fillColor, '#007aff', 'Une autre couleur remplace la couleur du remplissage');
+      assert.equal(rect.fillOpacity, 0.6);
+
+      // Ellipse, triangle, polygone
+      pg.shapes.push({ id: 'sh_fill_ell', type: 'ellipse', x1: 400, y1: 100, x2: 560, y2: 220, color: '#111827', size: 3, filled: false });
+      pg.shapes.push({ id: 'sh_fill_tri', type: 'triangle', x1: 600, y1: 100, x2: 760, y2: 240, color: '#111827', size: 3, filled: false });
+      pg.shapes.push({ id: 'sh_fill_poly', type: 'polygon', x1: 800, y1: 100, x2: 940, y2: 240, vertices: [{ x: 800, y: 100 }, { x: 940, y: 120 }, { x: 900, y: 240 }, { x: 820, y: 200 }], color: '#111827', size: 3, filled: false });
+      st.fillColor = '#16a34a'; st.fillOpacity = 0.5;
+      fillTap(2005, 480, 160);
+      fillTap(2006, 680, 200);
+      fillTap(2007, 860, 160);
+      for (const id of ['sh_fill_ell', 'sh_fill_tri', 'sh_fill_poly']) {
+        const sh = pg.shapes.find((s) => s.id === id);
+        assert.equal(sh.filled && sh.fillColor === '#16a34a', true, `Le remplissage doit s’appliquer à ${id}`);
+      }
+      // En dehors de la ellipse mais dans sa boîte englobante : pas de remplissage
+      st.fillColor = '#dc2626';
+      st.fillOpacity = 0.35;
+      const strokesBefore = pg.strokes.length;
+      assert.equal(api.paintFillFindClosedObjectAt(pg, 404, 104), null, 'Le coin de la boîte englobante d’une ellipse est hors de la forme');
+      assert.equal(pg.strokes.length, strokesBefore);
+
+      // Trait à main levée fermé (cercle dont les extrémités sont à moins de 2 % de la diagonale)
+      const circle = [];
+      for (let i = 0; i <= 48; i++) {
+        const a = (i / 48) * Math.PI * 2;
+        circle.push({ x: 300 + Math.cos(a) * 90, y: 500 + Math.sin(a) * 90, pressure: 0.5 });
+      }
+      circle[circle.length - 1] = { x: circle[0].x + 1.5, y: circle[0].y + 1, pressure: 0.5 };
+      pg.strokes.push({ id: 'st_fill_circle', tool: 'pen', color: '#111827', size: 4, smoothing: 0.5, pressureMode: 'uniform', points: circle });
+      assert.equal(api.paintFillIsClosedStroke(pg.strokes.find((s) => s.id === 'st_fill_circle')), true);
+      fillTap(2008, 300, 500);
+      const circleStroke = pg.strokes.find((s) => s.id === 'st_fill_circle');
+      assert.ok(circleStroke.fill && circleStroke.fill.color === '#dc2626' && circleStroke.fill.opacity === 0.35, 'Un trait fermé reçoit un remplissage');
+      assert.equal(api.clonePageContent(pg).strokes.find((s) => s.id === 'st_fill_circle').fill.color, '#dc2626', 'Le remplissage du trait survit au clone (Undo/Redo)');
+      fillTap(2009, 300, 500);
+      assert.equal(circleStroke.fill, undefined, 'Re-tap avec la même couleur : le remplissage du trait est retiré');
+
+      // Trait ouvert : pas fermé
+      const openC = [];
+      for (let i = 0; i <= 30; i++) {
+        const a = (i / 30) * Math.PI * 1.5;
+        openC.push({ x: 700 + Math.cos(a) * 90, y: 500 + Math.sin(a) * 90, pressure: 0.5 });
+      }
+      const openStroke = { id: 'st_fill_open', tool: 'pen', color: '#111827', size: 4, smoothing: 0.5, pressureMode: 'uniform', points: openC };
+      assert.equal(api.paintFillIsClosedStroke(openStroke), false, 'Un trait dont le début et la fin sont éloignés n’est pas fermé');
+
+      // Le plus petit objet gagne : cercle dessiné dans le rectangle
+      pg.shapes.push({ id: 'sh_fill_big', type: 'rect', x1: 100, y1: 900, x2: 500, y2: 1200, color: '#111827', size: 3, filled: false });
+      pg.shapes.push({ id: 'sh_fill_small', type: 'ellipse', x1: 200, y1: 950, x2: 300, y2: 1050, color: '#111827', size: 3, filled: false });
+      assert.equal(api.paintFillFindClosedObjectAt(pg, 250, 1000).obj.id, 'sh_fill_small', 'Le plus petit objet contenant le point gagne');
+      assert.equal(api.paintFillFindClosedObjectAt(pg, 450, 1150).obj.id, 'sh_fill_big');
+
+      // Rotation (poignée de rotation) : le remplissage suit l’angle d’un rectangle et d’une ellipse
+      pg.shapes.push({ id: 'sh_fill_rot', type: 'rect', x1: 600, y1: 1300, x2: 800, y2: 1340, angle: Math.PI / 4, color: '#111827', size: 3, filled: false });
+      // Centre (700,1320) : le long de la diagonale à 45°, (700+50,1320+50) est dedans ; (790,1320) est dans la boîte non pivotée mais hors du rectangle pivoté
+      assert.equal(api.paintFillFindClosedObjectAt(pg, 750, 1370)?.obj.id, 'sh_fill_rot', 'Le rectangle pivoté contient les points sur sa diagonale');
+      assert.equal(api.paintFillFindClosedObjectAt(pg, 790, 1320), null, 'Le rectangle pivoté ne contient plus le coin de sa boîte d’origine');
+      pg.shapes.push({ id: 'sh_fill_rotell', type: 'ellipse', x1: 1000, y1: 1300, x2: 1160, y2: 1340, angle: Math.PI / 2, color: '#111827', size: 3, filled: false });
+      assert.equal(api.paintFillFindClosedObjectAt(pg, 1080, 1370)?.obj.id, 'sh_fill_rotell', 'L’ellipse pivotée à 90° est remplissable le long de son nouvel axe');
+      assert.equal(api.paintFillFindClosedObjectAt(pg, 1150, 1320), null);
+
+      // Mode lecture seule : aucun remplissage
+      const fillBefore = JSON.stringify(pg.shapes);
+      api.setReadOnlyMode(true, true);
+      fillTap(2010, 450, 1150);
+      api.setReadOnlyMode(false, true);
+      assert.equal(JSON.stringify(pg.shapes), fillBefore, 'Pas de remplissage en lecture seule');
+      return 'Rectangle, ellipse, triangle, polygone, trait fermé : remplissage, re-tap (retrait), recoloration, opacité, plus petit objet, trait ouvert refusé, lecture seule.';
+    } finally {
+      api.setReadOnlyMode(false, true);
+      api.getState().tool = 'pen';
+      await api.deleteNotebookById(nb.id);
+    }
+  });
+
+  await runStep('Test feat/pot-peinture : Remplissage d’une zone fermée par plusieurs traits (trous tolérés, îlot, zone ouverte refusée, performance < 100 ms)', async () => {
+    const nbRes = await api.createNotebookProgrammatically('Test Remplissage zone', 'grid', '#0072ce');
+    const nb = nbRes.notebook;
+    const pg = nbRes.firstPage;
+    try {
+      const st = api.getState();
+      st.zoom = 1; st.panX = 0; st.panY = 0;
+      st.tool = 'fill';
+      st.fillColor = '#dc2626';
+      st.fillOpacity = 0.35;
+
+      // Zone fermée par 4 traits séparés (trous de ~3 px aux coins)
+      fillBrokenSquare('sq', 400, 600).forEach((s) => pg.strokes.push(s));
+      const region = api.paintFillComputeRegion(pg, 500, 700);
+      assert.equal(region.status, 'ok', 'La zone délimitée par plusieurs traits doit être remplie');
+      assert.ok(region.vertices.length >= 4 && region.vertices.length <= 400, `Contour vectorisé raisonnable (${region.vertices.length} sommets)`);
+      const xs = region.vertices.map((v) => v.x), ys = region.vertices.map((v) => v.y);
+      assert.ok(Math.min(...xs) > 380 && Math.max(...xs) < 620 && Math.min(...ys) > 580 && Math.max(...ys) < 820, 'Le contour reste autour du carré');
+      assert.ok(Math.max(...xs) - Math.min(...xs) > 190 && Math.max(...ys) - Math.min(...ys) > 190, 'Le contour couvre toute la zone');
+      assert.equal(fillInside(region.vertices, 500, 700), true);
+      assert.equal(fillInside(region.vertices, 300, 700), false);
+      assert.equal(region.gridW <= api.PAINT_FILL_RASTER_MAX_SIDE && region.gridH <= api.PAINT_FILL_RASTER_MAX_SIDE, true, 'Raster borné');
+
+      // Application : objet rempli SOUS les traits (forme `regionFill` insérée en tête des formes)
+      pg.shapes.push({ id: 'sh_other', type: 'line', x1: 50, y1: 50, x2: 120, y2: 60, color: '#111827', size: 3 });
+      const res = api.paintFillApplyAt(500, 700, pg);
+      assert.equal(res.action, 'region');
+      assert.equal(pg.shapes[0].regionFill, true, 'Le remplissage de zone passe sous les autres formes');
+      assert.equal(pg.shapes[0].fillColor, '#dc2626');
+      assert.equal(pg.shapes[0].fillOpacity, 0.35);
+      assert.equal(pg.strokes.length, 4, 'Les traits ne sont pas modifiés');
+      // Re-tap même couleur : le retire
+      const res2 = api.paintFillApplyAt(500, 700, pg);
+      assert.equal(res2.action, 'removed');
+      assert.equal(pg.shapes.some((s) => s.regionFill), false);
+      api.paintFillApplyAt(500, 700, pg);
+      assert.equal(pg.shapes.filter((s) => s.regionFill).length, 1);
+
+      // Undo / Redo (pose, retrait, nouvelle pose)
+      const hasRegion = () => pg.shapes.some((s) => s.regionFill);
+      assert.equal(api.performUndo(), true);
+      assert.equal(hasRegion(), false, 'Undo de la 2e pose : retour à l’état « retiré »');
+      assert.equal(api.performUndo(), true);
+      assert.equal(hasRegion(), true, 'Undo du retrait : le remplissage revient');
+      assert.equal(api.performUndo(), true);
+      assert.equal(hasRegion(), false, 'Undo de la 1re pose : le remplissage disparaît');
+      assert.equal(api.performRedo(), true);
+      assert.equal(hasRegion(), true, 'Redo : le remplissage est rétabli');
+      assert.equal(pg.shapes.find((s) => s.regionFill).vertices.length >= 4, true, 'Les sommets survivent à Undo/Redo');
+      assert.equal(api.performRedo(), true);
+      assert.equal(api.performRedo(), true);
+      assert.equal(hasRegion(), true, 'Redo jusqu’à l’état final : le remplissage est présent');
+
+      // Îlot : un carré fermé dans la zone laisse un trou dans le remplissage
+      const nb2 = await api.createNotebookProgrammatically('Test Remplissage îlot', 'grid', '#0072ce');
+      const pg2 = nb2.firstPage;
+      try {
+        api.selectPage(pg2.id);
+        fillBrokenSquare('outer', 200, 200, 400, 1).forEach((s) => pg2.strokes.push(s));
+        fillBrokenSquare('inner', 330, 330, 140, 1).forEach((s) => pg2.strokes.push(s));
+        const ring = api.paintFillComputeRegion(pg2, 220, 220);
+        assert.equal(ring.status, 'ok');
+        assert.equal(fillInside(ring.vertices, 230, 300), true, 'La bande entre les deux carrés est remplie');
+        assert.equal(fillInside(ring.vertices, 400, 400), false, 'L’îlot central reste vide (trou dans le polygone)');
+        // Zone ouverte : trois côtés seulement
+        const nb3 = await api.createNotebookProgrammatically('Test Remplissage ouvert', 'grid', '#0072ce');
+        const pg3 = nb3.firstPage;
+        try {
+          api.selectPage(pg3.id);
+          const sides = fillBrokenSquare('open', 400, 600).slice(0, 3);
+          sides.forEach((s) => pg3.strokes.push(s));
+          const open = api.paintFillComputeRegion(pg3, 500, 700);
+          assert.equal(open.status, 'open', 'Une zone non fermée est refusée');
+          const shapesBefore = pg3.shapes.length;
+          const undoBefore = api.getState().historyByPage.get(pg3.id)?.undoStack.length || 0;
+          const refused = api.paintFillApplyAt(500, 700, pg3);
+          assert.equal(refused.action, 'open');
+          assert.equal(pg3.shapes.length, shapesBefore, 'Aucun objet créé pour une zone ouverte');
+          assert.equal(api.getState().historyByPage.get(pg3.id)?.undoStack.length || 0, undoBefore, 'Aucun snapshot Undo pour une zone ouverte');
+          const toastTexts = Array.from(sandbox.document.getElementById('toastContainer').children || []).map((c) => c.textContent);
+          assert.ok(toastTexts.some((t) => t === 'Zone non fermée'), `La notification « Zone non fermée » doit s’afficher (reçu : ${toastTexts.join(' | ')})`);
+          // Appui à l'extérieur de toute zone : aussi non fermé
+          assert.equal(api.paintFillComputeRegion(pg3, 900, 1200).status, 'open');
+        } finally {
+          await api.deleteNotebookById(nb3.notebook.id);
+        }
+      } finally {
+        api.selectPage(pg.id);
+        await api.deleteNotebookById(nb2.notebook.id);
+      }
+
+      // Performance : page chargée (300 traits d’écriture + zone) < 100 ms
+      for (let k = 0; k < 300; k++) {
+        const sx = 40 + (k % 20) * 55, sy = 1250 + Math.floor(k / 20) * 22;
+        pg.strokes.push(fillLine(`st_noise_${k}`, sx, sy, sx + 40, sy + (k % 5) * 3, 3));
+      }
+      api.invalidatePageSpatialIndex(pg);
+      api.paintFillComputeRegion(pg, 500, 700);
+      const runs = [];
+      let last = null;
+      for (let i = 0; i < 5; i++) {
+        last = api.paintFillComputeRegion(pg, 500, 700);
+        runs.push(last.ms);
+      }
+      assert.equal(last.status, 'ok');
+      const best = Math.min(...runs);
+      assert.ok(best < 100, `Le calcul d’une zone courante doit rester < 100 ms (meilleur : ${best.toFixed(1)} ms, essais : ${runs.map((r) => r.toFixed(1)).join(', ')})`);
+      return `Zone à trous de ~3 px remplie (${last.vertices.length} sommets, grille ${last.gridW}×${last.gridH}), îlot évidé, zone ouverte refusée avec notification, Undo/Redo ; calcul ${best.toFixed(1)} ms.`;
+    } finally {
+      api.selectPage(pg.id);
+      api.getState().tool = 'pen';
+      await api.deleteNotebookById(nb.id);
+    }
+  });
+
+  await runStep('Test feat/pot-peinture : Remplissage et persistance IndexedDB, lasso (déplacement, copier-coller), gomme objet, export PDF, vue divisée et barre d’outils', async () => {
+    const nbRes = await api.createNotebookProgrammatically('Test Remplissage intégration', 'grid', '#0072ce');
+    const nb = nbRes.notebook;
+    const pg = nbRes.firstPage;
+    try {
+      const st = api.getState();
+      st.zoom = 1; st.panX = 0; st.panY = 0;
+      st.tool = 'fill';
+      st.fillColor = '#dc2626';
+      st.fillOpacity = 0.35;
+      fillBrokenSquare('sq', 400, 600).forEach((s) => pg.strokes.push(s));
+      pg.shapes.push({ id: 'sh_i_rect', type: 'rect', x1: 100, y1: 100, x2: 300, y2: 260, color: '#111827', size: 3, filled: false });
+      const circle = [];
+      for (let i = 0; i <= 48; i++) {
+        const a = (i / 48) * Math.PI * 2;
+        circle.push({ x: 700 + Math.cos(a) * 90, y: 300 + Math.sin(a) * 90, pressure: 0.5 });
+      }
+      circle[48] = { x: circle[0].x, y: circle[0].y + 1, pressure: 0.5 };
+      pg.strokes.push({ id: 'st_i_circle', tool: 'pen', color: '#111827', size: 4, smoothing: 0.5, pressureMode: 'uniform', points: circle });
+      fillTap(3001, 500, 700);
+      fillTap(3002, 200, 180);
+      fillTap(3003, 700, 300);
+      const region = pg.shapes.find((s) => s.regionFill);
+      assert.ok(region, 'Le remplissage de zone existe');
+      assert.equal(pg.shapes.find((s) => s.id === 'sh_i_rect').fillColor, '#dc2626');
+      assert.ok(pg.strokes.find((s) => s.id === 'st_i_circle').fill);
+
+      // Persistance IndexedDB
+      await api.flushPendingPageSaves();
+      const saved = (await api.db.getPagesForNotebook(nb.id)).find((p) => p.id === pg.id);
+      assert.ok(saved, 'La page doit être sauvegardée');
+      const savedRegion = saved.shapes.find((s) => s.regionFill);
+      assert.ok(savedRegion && savedRegion.vertices.length === region.vertices.length && savedRegion.fillColor === '#dc2626' && savedRegion.fillOpacity === 0.35, 'Le remplissage de zone est persisté');
+      assert.equal(saved.shapes.find((s) => s.id === 'sh_i_rect').fillColor, '#dc2626', 'Le remplissage de forme est persisté');
+      assert.deepEqual(saved.strokes.find((s) => s.id === 'st_i_circle').fill, { color: '#dc2626', opacity: 0.35 }, 'Le remplissage de trait est persisté');
+
+      // Lasso : déplacement du remplissage et des traits
+      st.tool = 'lasso';
+      st.lassoMode = 'rect';
+      st.selectedIds.strokes = new Set(['sq_t', 'sq_r', 'sq_b', 'sq_l']);
+      st.selectedIds.shapes = new Set([region.id]);
+      st.selectedIds.texts = new Set();
+      st.selectedIds.images = new Set();
+      api.computeSelectionBounds();
+      const v0 = { ...region.vertices[0] };
+      api.handlePointerDown(fillPen(3010, 500, 700));
+      api.handlePointerMove({ ...fillPen(3010, 560, 730), getCoalescedEvents: () => [] });
+      api.handlePointerUpOrCancel(fillPenUp(3010, 560, 730));
+      const movedRegion = pg.shapes.find((s) => s.regionFill);
+      assert.ok(Math.abs(movedRegion.vertices[0].x - (v0.x + 60)) < 2 && Math.abs(movedRegion.vertices[0].y - (v0.y + 30)) < 2, `Le lasso doit déplacer le remplissage avec les traits (${v0.x},${v0.y}) -> (${movedRegion.vertices[0].x},${movedRegion.vertices[0].y})`);
+      assert.ok(Math.abs(pg.strokes.find((s) => s.id === 'sq_t').points[0].x - (402 + 60)) < 2, 'Les traits se déplacent aussi');
+
+      // Copier / coller
+      api.computeSelectionBounds();
+      assert.equal(api.copyLassoSelection(), true);
+      const regionsBefore = pg.shapes.filter((s) => s.regionFill).length;
+      assert.equal(api.pasteLassoSelection(), true);
+      assert.equal(pg.shapes.filter((s) => s.regionFill).length, regionsBefore + 1, 'Le remplissage est collé avec la sélection');
+      const pasted = pg.shapes.filter((s) => s.regionFill).pop();
+      assert.equal(pasted.fillColor, '#dc2626');
+      assert.ok(pasted.id !== movedRegion.id);
+      api.clearLassoSelection();
+      // Coller un trait rempli
+      st.selectedIds.strokes = new Set(['st_i_circle']);
+      st.selectedIds.shapes = new Set();
+      api.computeSelectionBounds();
+      api.copyLassoSelection();
+      api.pasteLassoSelection();
+      assert.ok(pg.strokes.filter((s) => s.fill && s.fill.color === '#dc2626').length >= 2, 'Le trait rempli collé garde son remplissage');
+      api.clearLassoSelection();
+
+      // Gomme objet : supprime un remplissage autonome ; les autres modes (découpe) le laissent
+      const standalone = pg.shapes.filter((s) => s.regionFill).pop();
+      const probe = { x: (standalone.x1 + standalone.x2) / 2, y: (standalone.y1 + standalone.y2) / 2 };
+      assert.equal(fillInside(standalone.vertices, probe.x, probe.y), true);
+      st.tool = 'eraser';
+      st.eraserMode = 'partial';
+      const countBeforeErase = pg.shapes.filter((s) => s.regionFill).length;
+      api.applyEraserAtPoint(probe.x, probe.y);
+      assert.equal(pg.shapes.filter((s) => s.regionFill).length, countBeforeErase, 'La gomme de précision ne détruit pas un remplissage de zone');
+      st.eraserMode = 'stroke';
+      assert.equal(api.applyEraserAtPoint(probe.x, probe.y), true);
+      assert.equal(pg.shapes.some((s) => s.id === standalone.id), false, 'La gomme objet supprime le remplissage autonome');
+      st.tool = 'pen';
+
+      // Export PDF : les remplissages sont émis
+      await api.flushPendingPageSaves();
+      const pdfBytes = await api.exportAnnotatedPdfWithPdfLib('notebook', false);
+      const loaded = await sandbox.PDFLib.PDFDocument.load(pdfBytes);
+      const pdfPage = loaded.getPages()[0];
+      let contents = pdfPage.node.Contents();
+      const streams = contents && contents.asArray ? contents.asArray().map((ref) => loaded.context.lookup(ref)) : [contents];
+      let opText = '';
+      for (const stm of streams) {
+        const bytes = stm.getUnencodedContents ? stm.getUnencodedContents() : sandbox.PDFLib.decodePDFRawStream(stm).decode();
+        opText += Buffer.from(bytes).toString('latin1') + '\n';
+      }
+      const redFills = (opText.match(/0\.86\d* 0\.14\d* 0\.14\d* rg/g) || []).length;
+      assert.ok(redFills >= 3, `Le PDF doit émettre au moins 3 remplissages rouges (zone, forme, trait) — trouvés : ${redFills}`);
+
+      // Vue divisée : le volet secondaire dessine les remplissages (mêmes routines) et accepte l'outil
+      const nbPg = await api.addNewPageToActiveNotebook();
+      const otherPage = (nbPg && nbPg.page) || (api.getActiveNotebookPages().find((p) => p.id !== pg.id));
+      assert.ok(otherPage, 'Une 2e page est nécessaire pour la vue divisée');
+      otherPage.shapes.push({ id: 'sh_split_rect', type: 'rect', x1: 10, y1: 10, x2: 1100, y2: 1600, color: '#111827', size: 3, filled: false });
+      api.selectPage(pg.id);
+      assert.equal(api.openSplitView(nb.id, otherPage.id), true);
+      st.tool = 'fill';
+      st.fillColor = '#16a34a';
+      const splitVp = sandbox.document.getElementById('splitViewport');
+      splitVp.dispatchEvent({ type: 'pointerdown', ...fillPen(3050, 300, 300), timeStamp: 1, target: splitVp, cancelable: true });
+      api.handlePointerUpOrCancel(fillPenUp(3050, 300, 300));
+      const splitRect = otherPage.shapes.find((s) => s.id === 'sh_split_rect');
+      const splitFilled = splitRect.filled && splitRect.fillColor === '#16a34a';
+      // Le volet secondaire se redessine avec ces remplissages sans erreur
+      api.renderSplitPane();
+      api.closeSplitView();
+      api.selectPage(pg.id);
+      assert.equal(splitFilled, true, 'L’outil Remplissage fonctionne depuis le volet secondaire de la vue divisée');
+
+      // Barre d'outils : bouton Feather « droplet », personnalisation (ordre, visibilité), options masquées
+      const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+      assert.ok(/data-tool="fill" id="toolFill"/.test(html) && html.includes('M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z'), 'Le bouton Remplissage utilise l’icône Feather droplet');
+      assert.ok(html.indexOf('id="fillControlGroup"') > html.indexOf('id="toolOptionsDock"'), 'Les options (opacité) sont dans la sous-barre d’options');
+      const cfg = api.getToolbarCustomizationConfig();
+      assert.ok(cfg.centerOrder.indexOf('toolFill') === cfg.centerOrder.indexOf('toolShape') + 1, 'toolFill suit toolShape dans l’ordre par défaut');
+      api.setToolbarItemVisibility('toolFill', false);
+      assert.ok(api.getToolbarCustomizationConfig().hiddenIds.includes('toolFill'), 'Le bouton Remplissage peut être masqué');
+      api.setToolbarItemVisibility('toolFill', true);
+      api.moveToolbarItemByDelta('center', 'toolFill', 1);
+      assert.ok(api.getToolbarCustomizationConfig().centerOrder.indexOf('toolFill') > api.getToolbarCustomizationConfig().centerOrder.indexOf('toolShape') + 1, 'Le bouton Remplissage peut être réordonné');
+      api.resetToolbarCustomization();
+      return `Persistance (zone, forme, trait), lasso déplacer/copier-coller, gomme objet, export PDF (${redFills} aplats rouges émis), vue divisée, barre d’outils (Feather droplet, ordre, visibilité).`;
+    } finally {
+      api.setReadOnlyMode(false, true);
+      api.clearLassoSelection();
+      api.getState().tool = 'pen';
+      api.getState().toolOptionsOpen = false;
+      api.closeSplitView();
+      await api.deleteNotebookById(nb.id);
     }
   });
 
