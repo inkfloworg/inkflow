@@ -17376,7 +17376,7 @@ html[data-toolbar-layout="bubbles"][data-toolbar-finish="material-expressive"] :
 /* Barre Édition / Révision (visible seulement si la page a des caches) */
 .reveal-bar {
   position: absolute;
-  top: calc(var(--writing-header-height, 0px) + 8px);
+  top: calc(var(--reveal-header-height, 0px) + 10px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 21;
@@ -17435,8 +17435,9 @@ html[data-toolbar-layout="bubbles"][data-toolbar-finish="material-expressive"] :
   font-variant-numeric: tabular-nums;
 }
 
-.reveal-bar-split {
-  top: 8px;
+.reveal-bar-split,
+.toolbar-pos-bottom .reveal-bar {
+  top: 10px;
 }
 
 @media (max-width: 720px) {

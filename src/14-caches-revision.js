@@ -840,6 +840,13 @@
       window.addEventListener('pointerup', onRevealWindowPointerUp, true);
       window.addEventListener('pointercancel', onRevealWindowPointerUp, true);
     }
+    // La barre se place sous l'en-tête flottant (barre d'outils + onglets), comme les boutons d'écriture
+    const header = typeof document.querySelector === 'function' ? document.querySelector('.floating-header') : null;
+    if (header && typeof ResizeObserver !== 'undefined' && document.documentElement && document.documentElement.style && typeof document.documentElement.style.setProperty === 'function') {
+      new ResizeObserver(() => {
+        document.documentElement.style.setProperty('--reveal-header-height', `${header.offsetHeight}px`);
+      }).observe(header);
+    }
     syncRevealMasksLassoUi();
   }
 
