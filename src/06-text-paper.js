@@ -197,6 +197,7 @@
     activeTextEditorCommitFn = null;
     const page = getActivePage();
     dom.worldObjectsLayer.innerHTML = '';
+    renderPageLinksOverlay();
     if (!page) {
       updateTextEditFloatingBar();
       return;

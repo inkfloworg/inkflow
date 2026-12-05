@@ -3614,6 +3614,300 @@ async function runTests() {
     return "Fichier en attente au démarrage, événement reçu, non-PDF et PDF corrompu refusés, sans effet hors Tauri (" + calls.length + ' appels IPC simulés).';
   });
 
+  // ------------------------------------------------------------------------
+  // TEST : Copie de la sélection Lasso en image PNG et liens entre pages / cahiers
+  // ------------------------------------------------------------------------
+  await runStep('Test feat/liens-presse-papier : copie de la sélection en image PNG (presse-papiers simulé, repli) et liens entre pages et cahiers (création, persistance, navigation, Annuler/Rétablir)', async () => {
+    const st = api.getState();
+    const doc = sandbox.document;
+    const lastToast = () => {
+      const kids = doc.getElementById('toastContainer').children;
+      return kids.length ? kids[kids.length - 1].textContent : '';
+    };
+    const same = (a, b, msg) => assert.equal(JSON.stringify(a), JSON.stringify(b), msg);
+    const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
+    const origCreate = doc.createElement;
+    const downloads = [];
+    const canvasCalls = [];
+    doc.createElement = (tag) => {
+      const el = origCreate(tag);
+      const t = String(tag).toLowerCase();
+      if (t === 'a') el.click = () => downloads.push(el.download);
+      if (t === 'canvas') {
+        const getCtx = el.getContext;
+        el.getContext = (...args) => {
+          const c = getCtx(...args);
+          const calls = [];
+          for (const k of ['fillRect', 'drawImage']) {
+            const f = c[k];
+            c[k] = (...a) => { calls.push(k); return f(...a); };
+          }
+          canvasCalls.push(calls);
+          return c;
+        };
+      }
+      return el;
+    };
+    const origClipboard = sandbox.navigator.clipboard;
+    const origClipboardItem = sandbox.ClipboardItem;
+    const writes = [];
+    sandbox.ClipboardItem = class ClipboardItem { constructor(items) { this.items = items; } };
+    sandbox.navigator.clipboard = { writeText: async () => {}, write: async (items) => { writes.push(items); } };
+
+    const A = await api.createNotebookProgrammatically('Cahier Liens A', 'grid', '#0072ce');
+    const B = await api.createNotebookProgrammatically('Cahier Liens B', 'grid', '#7c3aed');
+    let dupId = null;
+    try {
+      api.selectNotebook(B.notebook.id, B.firstPage.id);
+      await api.addNewPageToActiveNotebook();
+      const pagesB = st.pagesByNotebook.get(B.notebook.id);
+      assert.equal(pagesB.length, 2);
+      const B1 = pagesB[0];
+      const B2 = pagesB[1];
+      api.selectNotebook(A.notebook.id, A.firstPage.id);
+      const pageA1 = A.firstPage;
+      st.zoom = 1; st.panX = 0; st.panY = 0; st.readOnlyMode = false; st.tool = 'lasso';
+      pageA1.strokes.push({
+        id: 'st_lk_1', tool: 'pen', color: '#111827', size: 3, penStyle: 'fountain',
+        points: [{ x: 200, y: 200, pressure: 0.5 }, { x: 320, y: 260, pressure: 0.5 }]
+      });
+      const selectStroke = () => {
+        api.clearLassoSelection();
+        st.selectedIds.strokes.add('st_lk_1');
+        api.computeSelectionBounds();
+        st.tool = 'lasso';
+      };
+
+      // ---- 1. Copier en image : rendu net, fond transparent, ClipboardItem simulé ----
+      selectStroke();
+      const b = st.selectionBounds;
+      assert.ok(b, 'La sélection doit avoir une zone englobante');
+      const rendered = api.renderLassoSelectionToCanvas({ transparent: true });
+      assert.ok(rendered.scale >= 2, `Rendu HiDPI ×2 minimum (échelle ${rendered.scale})`);
+      assert.ok(rendered.canvas.width >= Math.round(rendered.width * 2) - 1, 'Le canvas doit faire au moins 2× la zone en pixels');
+      assert.ok(rendered.width >= (b.maxX - b.minX) + 20, 'Une marge doit entourer la sélection');
+      assert.equal(canvasCalls[canvasCalls.length - 1].includes('fillRect'), false, 'Fond transparent : aucun aplat de fond de page');
+      api.renderLassoSelectionToCanvas({ transparent: false });
+      assert.equal(canvasCalls[canvasCalls.length - 1].includes('fillRect'), true, 'La capture classique garde le fond de page');
+
+      assert.equal(await api.copyLassoSelectionAsImage(), true);
+      assert.equal(writes.length, 1, 'ClipboardItem doit être écrit une fois');
+      const itemBlob = writes[0][0].items['image/png'];
+      assert.equal(itemBlob.type, 'image/png');
+      assert.equal(lastToast(), 'Image copiée dans le presse-papiers');
+      assert.equal(downloads.length, 0, 'Aucun téléchargement quand la copie réussit');
+
+      // Raccourci Ctrl+Maj+C (et non Ctrl+C, qui copie les éléments)
+      sandbox.dispatchEvent({ type: 'keydown', key: 'C', code: 'KeyC', ctrlKey: true, shiftKey: true, target: { tagName: 'DIV' }, preventDefault() {} });
+      await tick();
+      assert.equal(writes.length, 2, 'Ctrl+Maj+C doit copier la sélection en image');
+      assert.equal(st.lassoClipboard, null, 'Ctrl+Maj+C ne doit pas remplir le presse-papiers interne des éléments');
+
+      // La capture d'écran existante réutilise le même rendu et la même copie
+      assert.equal(await api.captureLassoSelectionScreenshot(), true);
+      assert.equal(writes.length, 3);
+
+      // ---- 2. Replis : refus du système, contexte non sécurisé, API absente ----
+      sandbox.navigator.clipboard.write = async () => { const e = new Error('refusé'); e.name = 'NotAllowedError'; throw e; };
+      assert.equal(await api.copyLassoSelectionAsImage(), true);
+      assert.equal(downloads.length, 1, 'Un refus du presse-papiers doit déclencher le téléchargement du PNG');
+      assert.ok(/^selection-inkflow-\d+\.png$/.test(downloads[0]), `Nom de fichier inattendu : ${downloads[0]}`);
+      assert.ok(lastToast().includes('téléchargée') && lastToast().includes('presse-papiers indisponible'));
+
+      sandbox.navigator.clipboard.write = async (items) => { writes.push(items); };
+      sandbox.isSecureContext = false;
+      const writesBefore = writes.length;
+      await api.copyLassoSelectionAsImage();
+      assert.equal(writes.length, writesBefore, 'Contexte non sécurisé : l’API presse-papiers ne doit pas être appelée');
+      assert.equal(downloads.length, 2);
+      sandbox.isSecureContext = true;
+
+      sandbox.ClipboardItem = undefined;
+      await api.copyLassoSelectionAsImage();
+      assert.equal(downloads.length, 3, 'Sans ClipboardItem, repli sur le téléchargement');
+      sandbox.ClipboardItem = class ClipboardItem { constructor(items) { this.items = items; } };
+
+      api.clearLassoSelection();
+      assert.equal(await api.copyLassoSelectionAsImage(), false, 'Sans sélection, rien n’est copié');
+
+      // ---- 3. Création d'un lien depuis le sélecteur cahier puis page ----
+      selectStroke();
+      assert.equal(pageA1.links, undefined, 'Pas de lien avant la création');
+      assert.equal(api.openPageLinkPicker('btnGnLassoLink'), true);
+      assert.equal(st.splitView.pickerOpen, true);
+      assert.equal(st.splitView.pickerMode, 'link');
+      const listEl = doc.getElementById('splitNbList');
+      const nbBtn = listEl.children.find((c) => c.dataset && c.dataset.splitNbId === B.notebook.id);
+      assert.ok(nbBtn, 'Le sélecteur doit proposer le cahier B');
+      nbBtn.__listeners.click[0]({ stopPropagation() {} });
+      const pageBtn = listEl.children.find((c) => c.dataset && c.dataset.linkPageId === B2.id);
+      assert.ok(pageBtn, 'Après le cahier, ses pages doivent être proposées');
+      const undoBefore = api.getState().historyByPage.get(pageA1.id).undoStack.length;
+      pageBtn.__listeners.click[0]({ stopPropagation() {} });
+      assert.equal(st.splitView.pickerOpen, false, 'Le sélecteur se ferme après le choix de la page');
+      assert.equal(pageA1.links.length, 1);
+      const link = pageA1.links[0];
+      same(link.target, { notebookId: B.notebook.id, pageId: B2.id });
+      assert.ok(Math.abs(link.rect.x - b.minX) < 0.01 && Math.abs(link.rect.w - (b.maxX - b.minX)) < 0.01, 'La zone du lien est la zone englobante de la sélection');
+      assert.equal(api.getState().historyByPage.get(pageA1.id).undoStack.length, undoBefore + 1, 'Un seul point d’annulation pour le lien');
+      assert.equal(doc.getElementById('worldLinksLayer').children.length, 1, 'Le lien est dessiné dans la couche DOM dédiée');
+      assert.equal(doc.getElementById('worldLinksLayer').children[0].dataset.linkId, link.id);
+
+      // Persistance IndexedDB
+      await api.flushPendingPageSaves();
+      const savedA = (await api.db.getPagesForNotebook(A.notebook.id)).find((p) => p.id === pageA1.id);
+      same(savedA.links, [link], 'Le lien doit être persisté dans IndexedDB');
+
+      // ---- 4. Activation : souris, stylet (n'empêche pas d'écrire), doigt, lecture seule ----
+      const cx = link.rect.x + link.rect.w / 2;
+      const cy = link.rect.y + link.rect.h / 2;
+      const evt = (type, pointerType, extra = {}) => ({
+        type, pointerId: 900, pointerType, button: 0, buttons: type === 'pointerup' ? 0 : 1,
+        clientX: cx, clientY: cy, pressure: 0.5, timeStamp: Date.now(), preventDefault() {}, ...extra
+      });
+      api.clearLassoSelection();
+
+      // Stylet en mode stylo : écrit par-dessus le lien, ne navigue pas
+      st.tool = 'pen';
+      const strokesBeforePen = pageA1.strokes.length;
+      api.handlePointerDown(evt('pointerdown', 'pen', { pointerId: 901 }));
+      api.handlePointerMove(evt('pointermove', 'pen', { pointerId: 901, clientX: cx + 30, clientY: cy + 12, getCoalescedEvents: () => [] }));
+      api.handlePointerUpOrCancel(evt('pointerup', 'pen', { pointerId: 901, clientX: cx + 30, clientY: cy + 12 }));
+      assert.equal(st.activeNotebookId, A.notebook.id, 'Le stylet en mode stylo ne doit pas ouvrir le lien');
+      assert.equal(pageA1.strokes.length, strokesBeforePen + 1, 'Le stylet doit écrire normalement sur la zone liée');
+      api.performUndo();
+      assert.equal(pageA1.strokes.length, strokesBeforePen);
+
+      // Clic souris bref : ouvre le lien sans laisser de point d'encre ni de point d'annulation parasite
+      const undoLen = api.getState().historyByPage.get(pageA1.id).undoStack.length;
+      api.handlePointerDown(evt('pointerdown', 'mouse'));
+      api.handlePointerUpOrCancel(evt('pointerup', 'mouse'));
+      assert.equal(st.activeNotebookId, B.notebook.id, 'Un clic souris doit ouvrir le cahier cible');
+      assert.equal(st.activePageId, B2.id, 'Un clic souris doit ouvrir la page cible');
+      assert.equal(pageA1.strokes.length, strokesBeforePen, 'Aucun point d’encre ne doit rester après le clic');
+      assert.equal(api.getState().historyByPage.get(pageA1.id).undoStack.length, undoLen, 'Le clic ne doit pas ajouter d’entrée d’historique');
+
+      // Bouton « Revenir » existant des liens PDF
+      const pill = doc.getElementById('pdfLinkBackPill');
+      assert.equal(pill.classList.contains('hidden'), false, 'Le bouton Revenir doit apparaître');
+      assert.ok(doc.getElementById('pdfLinkBackLabel').textContent.includes('Cahier Liens A'), 'Il doit nommer le cahier d’origine');
+      assert.equal(api.navigateBackFromPdfLink(), true);
+      assert.equal(st.activeNotebookId, A.notebook.id);
+      assert.equal(st.activePageId, pageA1.id);
+      assert.equal(pill.classList.contains('hidden'), true, 'Le bouton Revenir disparaît une fois revenu');
+
+      // Appui doigt : un appui bref ouvre, un glissement déplace la page (hors fenêtre de rejet de paume après le stylet)
+      st.tool = 'pen';
+      st.lastPenSeenTime = 0;
+      api.handlePointerDown(evt('pointerdown', 'touch', { pointerId: 902 }));
+      api.handlePointerMove(evt('pointermove', 'touch', { pointerId: 902, clientX: cx + 60, clientY: cy + 60, getCoalescedEvents: () => [] }));
+      api.handlePointerUpOrCancel(evt('pointerup', 'touch', { pointerId: 902, clientX: cx + 60, clientY: cy + 60 }));
+      assert.equal(st.activeNotebookId, A.notebook.id, 'Un glissement au doigt ne doit pas ouvrir le lien');
+      assert.notEqual(st.panX, 0, 'Le glissement au doigt déplace bien la page');
+      st.panX = 0; st.panY = 0;
+      api.handlePointerDown(evt('pointerdown', 'touch', { pointerId: 903 }));
+      api.handlePointerUpOrCancel(evt('pointerup', 'touch', { pointerId: 903 }));
+      assert.equal(st.activePageId, B2.id, 'Un appui doigt bref doit ouvrir le lien');
+      api.navigateBackFromPdfLink();
+      assert.equal(st.activePageId, pageA1.id);
+
+      // Lecture seule : tout pointeur, stylet compris
+      api.setReadOnlyMode(true, true);
+      api.handlePointerDown(evt('pointerdown', 'pen', { pointerId: 904 }));
+      api.handlePointerUpOrCancel(evt('pointerup', 'pen', { pointerId: 904 }));
+      assert.equal(st.activePageId, B2.id, 'En lecture seule, le stylet doit pouvoir ouvrir le lien');
+      api.setReadOnlyMode(false, true);
+      api.navigateBackFromPdfLink();
+      assert.equal(st.activePageId, pageA1.id);
+
+      // ---- 5. Le lien suit la sélection ; Annuler / Rétablir ----
+      selectStroke();
+      assert.equal(api.getPageLinksCoveredBySelection().length, 1, 'La sélection doit reconnaître son lien');
+      const startRect = { ...link.rect };
+      api.handlePointerDown(evt('pointerdown', 'mouse', { pointerId: 905 }));
+      api.handlePointerMove(evt('pointermove', 'mouse', { pointerId: 905, clientX: cx + 60, clientY: cy + 40, getCoalescedEvents: () => [] }));
+      api.handlePointerUpOrCancel(evt('pointerup', 'mouse', { pointerId: 905, clientX: cx + 60, clientY: cy + 40 }));
+      const moved = pageA1.links[0];
+      assert.ok(Math.abs(moved.rect.x - (startRect.x + 60)) < 0.5 && Math.abs(moved.rect.y - (startRect.y + 40)) < 0.5, `Le lien doit suivre la sélection déplacée (${JSON.stringify(moved.rect)})`);
+      assert.equal(moved.rect.w, startRect.w);
+      assert.equal(st.activeNotebookId, A.notebook.id, 'Déplacer la sélection ne doit pas ouvrir le lien');
+      assert.equal(api.getPageLinksCoveredBySelection().length, 1, 'Le lien reste couvert par la sélection après déplacement');
+      api.performUndo();
+      same(pageA1.links[0].rect, startRect, 'Annuler ramène le lien à sa place');
+      api.performRedo();
+      assert.ok(Math.abs(pageA1.links[0].rect.x - (startRect.x + 60)) < 0.5, 'Rétablir redéplace le lien');
+      api.performUndo();
+
+      // ---- 6. Retirer le lien (Annuler / Rétablir compris) ----
+      selectStroke();
+      assert.equal(api.removePageLinksInLassoSelection(), 1);
+      assert.equal(pageA1.links.length, 0);
+      assert.equal(doc.getElementById('worldLinksLayer').children.length, 0);
+      api.performUndo();
+      assert.equal(pageA1.links.length, 1, 'Annuler restaure le lien retiré');
+      api.performRedo();
+      assert.equal(pageA1.links.length, 0, 'Rétablir retire de nouveau le lien');
+      api.performUndo();
+      assert.equal(pageA1.links.length, 1);
+
+      // ---- 7. Cible supprimée : notification, jamais d'erreur ----
+      api.selectNotebook(B.notebook.id, B1.id);
+      assert.equal(await api.deletePageById(B2.id), true);
+      api.selectNotebook(A.notebook.id, pageA1.id);
+      assert.equal(api.resolvePageLinkTarget(pageA1.links[0]).status, 'missing-page');
+      assert.equal(api.activatePageLink(pageA1.links[0], pageA1), false);
+      assert.equal(lastToast(), 'La page liée n’existe plus');
+      assert.equal(st.activePageId, pageA1.id, 'La navigation ne doit pas bouger');
+      assert.ok(doc.getElementById('worldLinksLayer').children[0].classList.contains('broken'), 'Un lien orphelin est affiché atténué');
+
+      // ---- 8. Export / import JSON du cahier (mêmes champs que la sauvegarde JSON) ----
+      const flat = [];
+      st.pagesByNotebook.forEach((list) => list.forEach((p) => flat.push({ ...p, thumbnail: undefined })));
+      const exported = JSON.parse(JSON.stringify({ notebooks: st.notebooks, pages: flat }));
+      const exportedA = exported.pages.find((p) => p.id === pageA1.id);
+      assert.equal(exportedA.links.length, 1, 'L’export JSON doit contenir les liens');
+      exportedA.links[0].rect.x += 1000;
+      for (const pg of exported.pages) await api.db.savePage(pg);
+      await api.loadFromIndexedDB();
+      const reloadedA = st.pagesByNotebook.get(A.notebook.id).find((p) => p.id === pageA1.id);
+      assert.equal(reloadedA.links.length, 1, 'L’import JSON doit restaurer les liens');
+      assert.equal(reloadedA.links[0].rect.x, exportedA.links[0].rect.x);
+
+      // ---- 9. Cahier supprimé et duplication d'un cahier ----
+      api.selectNotebook(B.notebook.id, B1.id);
+      const B1Now = st.pagesByNotebook.get(B.notebook.id)[0];
+      assert.equal(B1Now.id, B1.id);
+      B1Now.links = [{ id: 'lnk_self', rect: { x: 10, y: 10, w: 80, h: 40 }, target: { notebookId: B.notebook.id, pageId: B1Now.id } }];
+      const dup = await api.duplicateNotebookById(B.notebook.id);
+      dupId = dup.id;
+      const dupPages = st.pagesByNotebook.get(dup.id);
+      assert.equal(dupPages[0].links.length, 1);
+      assert.equal(dupPages[0].links[0].target.notebookId, dup.id, 'Les liens internes d’un cahier dupliqué visent la copie');
+      assert.equal(dupPages[0].links[0].target.pageId, dupPages[0].id);
+      assert.notEqual(dupPages[0].links[0].id, 'lnk_self');
+      B1Now.links = [];
+
+      api.selectNotebook(A.notebook.id, pageA1.id);
+      const pageA1Now = st.pagesByNotebook.get(A.notebook.id).find((p) => p.id === pageA1.id);
+      await api.moveNotebookToTrash(B.notebook.id);
+      assert.equal(api.resolvePageLinkTarget(pageA1Now.links[0]).status, 'missing-notebook');
+      assert.equal(api.activatePageLink(pageA1Now.links[0], pageA1Now), false);
+      assert.equal(lastToast(), 'Le cahier lié n’existe plus');
+
+      return 'Copie PNG ×2 transparente (ClipboardItem simulé, refus, contexte non sécurisé, API absente), lien créé/persisté/ouvert (souris, doigt, lecture seule), stylet inchangé, lien suivant la sélection, Annuler/Rétablir, cible supprimée, export/import JSON et duplication vérifiés.';
+    } finally {
+      doc.createElement = origCreate;
+      sandbox.navigator.clipboard = origClipboard;
+      sandbox.ClipboardItem = origClipboardItem;
+      sandbox.isSecureContext = undefined;
+      api.setReadOnlyMode(false, true);
+      api.clearLassoSelection();
+      for (const id of [A.notebook.id, B.notebook.id, dupId]) {
+        if (id) { try { await api.deleteNotebookById(id); } catch (_) {} }
+      }
+    }
+  });
+
   console.log('======================================================================');
   console.log(`🎉 TOUS LES TESTS UNITAIRES SONT PASSÉS AVEC SUCCÈS (${results.length}/${results.length})`);
   console.log('======================================================================');

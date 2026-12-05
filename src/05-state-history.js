@@ -905,6 +905,7 @@
     inkCanvas: document.getElementById('inkCanvas'),
     activeInkCanvas: document.getElementById('activeInkCanvas'),
     worldObjectsLayer: document.getElementById('worldObjectsLayer'),
+    worldLinksLayer: document.getElementById('worldLinksLayer'),
     eraserCursor: document.getElementById('eraserCursor'),
     colorDotCursor: document.getElementById('colorDotCursor'),
     lassoFloatingActions: document.getElementById('lassoFloatingActions'),
@@ -1054,7 +1055,7 @@
   }
 
   function clonePageContent(page) {
-    if (!page) return { strokes: [], shapes: [], texts: [], tapes: [], images: [] };
+    if (!page) return { strokes: [], shapes: [], texts: [], tapes: [], images: [], links: [] };
     return {
       strokes: (page.strokes || []).map(cloneStrokeFast),
       shapes: (page.shapes || []).map((sh) => ({
@@ -1071,7 +1072,8 @@
         ...tp,
         points: Array.isArray(tp.points) ? tp.points.map((p) => ({ x: p.x, y: p.y })) : undefined
       })),
-      images: (page.images || []).map((img) => ({ ...img }))
+      images: (page.images || []).map((img) => ({ ...img })),
+      links: (page.links || []).map((lk) => ({ ...lk, rect: { ...lk.rect }, target: { ...lk.target } }))
     };
   }
   function getPageHistory(pageId) {
@@ -1280,6 +1282,7 @@
       page.texts = restored.texts;
       page.tapes = restored.tapes;
       page.images = restored.images;
+      page.links = restored.links;
       invalidateStaticInkCache();
       clearLassoSelection();
       updateUndoRedoButtons();
@@ -1323,6 +1326,7 @@
       page.texts = restored.texts;
       page.tapes = restored.tapes;
       page.images = restored.images;
+      page.links = restored.links;
       invalidateStaticInkCache();
       clearLassoSelection();
       updateUndoRedoButtons();
@@ -1391,6 +1395,13 @@
       if (nextTransform !== lastAppliedWorldTransform) {
         lastAppliedWorldTransform = nextTransform;
         dom.worldObjectsLayer.style.transform = nextTransform;
+        if (dom.worldLinksLayer) {
+          dom.worldLinksLayer.style.transform = nextTransform;
+          // Trait et icône des liens gardent une taille constante à l'écran quel que soit le zoom
+          if (dom.worldLinksLayer.style && typeof dom.worldLinksLayer.style.setProperty === 'function') {
+            dom.worldLinksLayer.style.setProperty('--ink-link-inv-zoom', String(Math.round(1000 / Math.max(0.05, state.zoom)) / 1000));
+          }
+        }
       }
     }
   }

@@ -2576,6 +2576,11 @@
           points: Array.isArray(tp.points) ? tp.points.map((p) => ({ x: p.x, y: p.y })) : undefined
         })),
         images: (page.images || []).map((im) => ({ ...im })),
+        links: (page.links || []).map((lk) => ({
+          id: lk.id,
+          rect: { x: lk.rect.x, y: lk.rect.y, w: lk.rect.w, h: lk.rect.h },
+          target: { notebookId: lk.target.notebookId, pageId: lk.target.pageId }
+        })),
         rotation: page.rotation || 0,
         bookmarked: Boolean(page.bookmarked),
         thumbnail: page.thumbnail || null,
@@ -3874,6 +3879,7 @@
     inkCanvas: document.getElementById('inkCanvas'),
     activeInkCanvas: document.getElementById('activeInkCanvas'),
     worldObjectsLayer: document.getElementById('worldObjectsLayer'),
+    worldLinksLayer: document.getElementById('worldLinksLayer'),
     eraserCursor: document.getElementById('eraserCursor'),
     colorDotCursor: document.getElementById('colorDotCursor'),
     lassoFloatingActions: document.getElementById('lassoFloatingActions'),
@@ -4023,7 +4029,7 @@
   }
 
   function clonePageContent(page) {
-    if (!page) return { strokes: [], shapes: [], texts: [], tapes: [], images: [] };
+    if (!page) return { strokes: [], shapes: [], texts: [], tapes: [], images: [], links: [] };
     return {
       strokes: (page.strokes || []).map(cloneStrokeFast),
       shapes: (page.shapes || []).map((sh) => ({
@@ -4040,7 +4046,8 @@
         ...tp,
         points: Array.isArray(tp.points) ? tp.points.map((p) => ({ x: p.x, y: p.y })) : undefined
       })),
-      images: (page.images || []).map((img) => ({ ...img }))
+      images: (page.images || []).map((img) => ({ ...img })),
+      links: (page.links || []).map((lk) => ({ ...lk, rect: { ...lk.rect }, target: { ...lk.target } }))
     };
   }
   function getPageHistory(pageId) {
@@ -4249,6 +4256,7 @@
       page.texts = restored.texts;
       page.tapes = restored.tapes;
       page.images = restored.images;
+      page.links = restored.links;
       invalidateStaticInkCache();
       clearLassoSelection();
       updateUndoRedoButtons();
@@ -4292,6 +4300,7 @@
       page.texts = restored.texts;
       page.tapes = restored.tapes;
       page.images = restored.images;
+      page.links = restored.links;
       invalidateStaticInkCache();
       clearLassoSelection();
       updateUndoRedoButtons();
@@ -4360,6 +4369,13 @@
       if (nextTransform !== lastAppliedWorldTransform) {
         lastAppliedWorldTransform = nextTransform;
         dom.worldObjectsLayer.style.transform = nextTransform;
+        if (dom.worldLinksLayer) {
+          dom.worldLinksLayer.style.transform = nextTransform;
+          // Trait et icône des liens gardent une taille constante à l'écran quel que soit le zoom
+          if (dom.worldLinksLayer.style && typeof dom.worldLinksLayer.style.setProperty === 'function') {
+            dom.worldLinksLayer.style.setProperty('--ink-link-inv-zoom', String(Math.round(1000 / Math.max(0.05, state.zoom)) / 1000));
+          }
+        }
       }
     }
   }
@@ -5856,6 +5872,7 @@
     activeTextEditorCommitFn = null;
     const page = getActivePage();
     dom.worldObjectsLayer.innerHTML = '';
+    renderPageLinksOverlay();
     if (!page) {
       updateTextEditFloatingBar();
       return;
@@ -11623,10 +11640,12 @@
     const label = document.getElementById('pdfLinkBackLabel');
     if (!pill) return;
     const top = pdfNavHistoryStack.length > 0 ? pdfNavHistoryStack[pdfNavHistoryStack.length - 1] : null;
-    const visible = Boolean(top && top.notebookId === state.activeNotebookId && top.pageId !== state.activePageId);
+    const visible = Boolean(top && (top.notebookId !== state.activeNotebookId || top.pageId !== state.activePageId));
     pill.classList.toggle('hidden', !visible);
     if (visible && label) {
-      label.textContent = `Revenir p. ${top.pageNumber}`;
+      label.textContent = top.notebookId === state.activeNotebookId
+        ? `Revenir p. ${top.pageNumber}`
+        : `Revenir à « ${top.notebookTitle || 'Cahier'} » p. ${top.pageNumber}`;
     }
   }
 
@@ -11636,8 +11655,14 @@
       updatePdfLinkBackPillUi();
       return false;
     }
-    if (top.notebookId === state.activeNotebookId) {
+    const srcPages = (state.pagesByNotebook.get(top.notebookId) || []).filter((p) => !p.trashedAt);
+    const srcNotebook = (state.notebooks || []).find((n) => n.id === top.notebookId && !n.trashedAt);
+    if (!srcNotebook || !srcPages.some((p) => p.id === top.pageId)) {
+      showToast('La page d’origine n’existe plus');
+    } else if (top.notebookId === state.activeNotebookId) {
       selectPage(top.pageId);
+    } else {
+      openNotebookInTab(top.notebookId, true, top.pageId);
     }
     updatePdfLinkBackPillUi();
     return true;
@@ -11690,6 +11715,419 @@
       targetCtx.strokeRect(r.x, r.y, r.w, r.h);
     }
     targetCtx.restore();
+  }
+
+  // >>> MODULE: src/07d-page-links.js
+  // ============================================================================
+  // 11E. LIENS ENTRE PAGES ET ENTRE CAHIERS (zone liée depuis une sélection au Lasso)
+  // ============================================================================
+  //
+  // Un lien est stocké dans la page : { id, rect: { x, y, w, h } (coordonnées monde), target: { notebookId, pageId } }.
+  // Il est affiché par une couche DOM (#worldLinksLayer, sans événement de pointeur) : le cache bitmap statique
+  // de #inkCanvas n'est jamais invalidé par un lien. L'activation passe par un appui bref (clic, doigt) détecté
+  // dans les gestionnaires de pointeur ; le stylet en mode stylo n'est jamais détourné de l'écriture.
+
+  const PAGE_LINK_TAP_MAX_MS = 700;
+  const PAGE_LINK_TAP_MAX_TRAVEL_PX = 8;
+  const PAGE_LINK_RECT_TOLERANCE = 2;
+  const PAGE_LINK_ICON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>';
+
+  let pageLinkTapCandidate = null;
+  let pageLinkDraft = null;
+  const pageLinkElementById = new Map();
+
+  function getPageLinks(page) {
+    return page && Array.isArray(page.links) ? page.links : [];
+  }
+
+  function sanitizePageLinks(rawLinks) {
+    if (!Array.isArray(rawLinks)) return [];
+    const out = [];
+    for (const lk of rawLinks) {
+      if (!lk || !lk.rect || !lk.target || !lk.target.notebookId || !lk.target.pageId) continue;
+      const { x, y, w, h } = lk.rect;
+      if (![x, y, w, h].every(Number.isFinite)) continue;
+      out.push({
+        id: lk.id || createUid('lnk'),
+        rect: { x, y, w: Math.max(4, w), h: Math.max(4, h) },
+        target: { notebookId: lk.target.notebookId, pageId: lk.target.pageId }
+      });
+    }
+    return out;
+  }
+
+  /** Liens dont la zone est entièrement contenue dans la sélection Lasso courante (ils suivent la sélection). */
+  function getPageLinksCoveredBySelection(page = getActivePage()) {
+    const b = state.selectionBounds;
+    if (!page || !b || !hasAnyLassoSelection()) return [];
+    const tol = PAGE_LINK_RECT_TOLERANCE;
+    return getPageLinks(page).filter((lk) => {
+      const r = lk.rect;
+      return r.x >= b.minX - tol && r.y >= b.minY - tol && r.x + r.w <= b.maxX + tol && r.y + r.h <= b.maxY + tol;
+    });
+  }
+
+  function isSameLinkRect(a, b) {
+    const tol = PAGE_LINK_RECT_TOLERANCE;
+    return Math.abs(a.x - b.x) <= tol && Math.abs(a.y - b.y) <= tol && Math.abs(a.w - b.w) <= tol && Math.abs(a.h - b.h) <= tol;
+  }
+
+  /** Pages hôtes visibles : la page active seule, ou toute la pile en format feuille empilée (A4, PDF). */
+  function getPageLinkHosts(activePage = getActivePage()) {
+    if (!activePage) return [];
+    const stack = typeof getBoundedStackInfo === 'function' ? getBoundedStackInfo(activePage) : null;
+    if (stack && stack.items.length > 1) {
+      return stack.items.map((it) => ({ page: it.page, relX: it.relX, relY: it.relY }));
+    }
+    return [{ page: activePage, relX: 0, relY: 0 }];
+  }
+
+  function findPageLinkAtWorldPoint(wx, wy, activePage = getActivePage()) {
+    const hosts = getPageLinkHosts(activePage);
+    for (const host of hosts) {
+      const links = getPageLinks(host.page);
+      for (let i = links.length - 1; i >= 0; i--) {
+        const r = links[i].rect;
+        const lx = wx - host.relX;
+        const ly = wy - host.relY;
+        if (lx >= r.x && lx <= r.x + r.w && ly >= r.y && ly <= r.y + r.h) {
+          return { link: links[i], page: host.page };
+        }
+      }
+    }
+    return null;
+  }
+
+  function resolvePageLinkTarget(link) {
+    const target = link && link.target;
+    if (!target) return { status: 'invalid' };
+    const nb = (state.notebooks || []).find((n) => n.id === target.notebookId && !n.trashedAt);
+    if (!nb) return { status: 'missing-notebook' };
+    const pages = (state.pagesByNotebook.get(nb.id) || []).filter((p) => !p.trashedAt);
+    const idx = pages.findIndex((p) => p.id === target.pageId);
+    if (idx < 0) return { status: 'missing-page', notebook: nb };
+    return { status: 'ok', notebook: nb, page: pages[idx], pageNumber: idx + 1 };
+  }
+
+  function describePageLinkTarget(link) {
+    const res = resolvePageLinkTarget(link);
+    if (res.status !== 'ok') return 'Cible supprimée';
+    const sameNb = res.notebook.id === state.activeNotebookId;
+    return sameNb ? `Page ${res.pageNumber}` : `${res.notebook.title || 'Cahier'} — page ${res.pageNumber}`;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Création / retrait
+  // ---------------------------------------------------------------------------
+  function createPageLinkOnPage(page, bounds, target) {
+    if (!page || !bounds || !target || !target.notebookId || !target.pageId) return null;
+    if (target.notebookId === state.activeNotebookId && target.pageId === page.id) {
+      showToast('Choisissez une autre page que celle-ci');
+      return null;
+    }
+    const rect = {
+      x: Math.round(bounds.minX * 100) / 100,
+      y: Math.round(bounds.minY * 100) / 100,
+      w: Math.max(8, Math.round((bounds.maxX - bounds.minX) * 100) / 100),
+      h: Math.max(8, Math.round((bounds.maxY - bounds.minY) * 100) / 100)
+    };
+    if (!Array.isArray(page.links)) page.links = [];
+    pushHistorySnapshot(page);
+    let link = page.links.find((lk) => isSameLinkRect(lk.rect, rect));
+    if (link) {
+      link.target = { notebookId: target.notebookId, pageId: target.pageId };
+    } else {
+      link = { id: createUid('lnk'), rect, target: { notebookId: target.notebookId, pageId: target.pageId } };
+      page.links.push(link);
+    }
+    renderPageLinksOverlay();
+    if (typeof syncGnLassoSubBarUi === 'function') syncGnLassoSubBarUi();
+    updateLassoFloatingBarPosition();
+    scheduleSaveActivePage(page);
+    return link;
+  }
+
+  function removePageLinksInLassoSelection() {
+    const page = getActivePage();
+    const covered = getPageLinksCoveredBySelection(page);
+    if (!page || covered.length === 0) {
+      showToast('Aucun lien dans la sélection');
+      return 0;
+    }
+    pushHistorySnapshot(page);
+    const ids = new Set(covered.map((lk) => lk.id));
+    page.links = getPageLinks(page).filter((lk) => !ids.has(lk.id));
+    renderPageLinksOverlay();
+    if (typeof syncGnLassoSubBarUi === 'function') syncGnLassoSubBarUi();
+    updateLassoFloatingBarPosition();
+    scheduleSaveActivePage(page);
+    showToast(covered.length > 1 ? 'Liens retirés' : 'Lien retiré');
+    return covered.length;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Sélecteur cahier -> page (réutilise le sélecteur de cahiers/dossiers de la vue divisée)
+  // ---------------------------------------------------------------------------
+  function openPageLinkPicker(anchorId = 'btnGnLassoLink') {
+    const page = getActivePage();
+    if (!page || !state.selectionBounds || !hasAnyLassoSelection()) {
+      showToast('Sélectionnez d\'abord une zone au Lasso');
+      return false;
+    }
+    pageLinkDraft = { pageId: page.id, bounds: { ...state.selectionBounds } };
+    state.splitView.pickerAnchorId = anchorId;
+    state.splitView.linkPickNotebookId = null;
+    openSplitNotebookPopover('link');
+    return true;
+  }
+
+  function commitPageLinkFromPicker(notebookId, pageId) {
+    const draft = pageLinkDraft;
+    pageLinkDraft = null;
+    const page = getActivePage();
+    if (!draft || !page || page.id !== draft.pageId) {
+      showToast('La sélection a changé : recommencez');
+      return null;
+    }
+    const link = createPageLinkOnPage(page, draft.bounds, { notebookId, pageId });
+    if (link) showToast('Lien créé');
+    return link;
+  }
+
+  function cancelPageLinkPicker() {
+    pageLinkDraft = null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Activation (appui bref) et navigation
+  // ---------------------------------------------------------------------------
+  function activatePageLink(link, sourcePage = getActivePage()) {
+    if (!link) return false;
+    const res = resolvePageLinkTarget(link);
+    if (res.status !== 'ok') {
+      showToast(res.status === 'missing-notebook'
+        ? 'Le cahier lié n’existe plus'
+        : (res.status === 'missing-page' ? 'La page liée n’existe plus' : 'Lien invalide'));
+      return false;
+    }
+    if (res.notebook.id === state.activeNotebookId && sourcePage && res.page.id === sourcePage.id) {
+      showToast('Ce lien pointe vers la page actuelle');
+      return true;
+    }
+    if (sourcePage) {
+      const srcPages = getActiveNotebookPages();
+      const srcIdx = srcPages.findIndex((p) => p.id === sourcePage.id);
+      const srcNb = getActiveNotebook();
+      pdfNavHistoryStack.push({
+        notebookId: state.activeNotebookId,
+        notebookTitle: (srcNb && srcNb.title) || 'Cahier',
+        pageId: sourcePage.id,
+        pageNumber: sourcePage.pdfPageNumber || (srcIdx >= 0 ? srcIdx + 1 : 1)
+      });
+      if (pdfNavHistoryStack.length > 20) pdfNavHistoryStack.shift();
+    }
+    if (res.notebook.id !== state.activeNotebookId) {
+      openNotebookInTab(res.notebook.id, true, res.page.id);
+    } else {
+      selectPage(res.page.id);
+    }
+    updatePdfLinkBackPillUi();
+    return true;
+  }
+
+  function isPageLinkTapEligible(e) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return false;
+    if (e.pointerType === 'pen' && (e.buttons & ~1) !== 0) return false;
+    if (state.temporaryLassoOverride || state.temporaryEraserOverride || state.colorWheelOpen) return false;
+    if (state.readOnlyMode) return true;
+    // Un doigt déplace toujours la page : un appui bref sur la zone liée l'ouvre
+    if (e.pointerType === 'touch') return true;
+    const tool = state.tool;
+    if (e.pointerType === 'mouse') {
+      return tool === 'pan' || tool === 'pen' || tool === 'pencil' || tool === 'highlighter' ||
+        (tool === 'lasso' && !hasAnyLassoSelection());
+    }
+    // Stylet : l'écriture reste prioritaire, seul l'outil Main (ou le mode lecture seule) ouvre un lien
+    return e.pointerType === 'pen' && tool === 'pan';
+  }
+
+  /** Appelé à l'appui : mémorise un lien potentiellement touché, sans rien modifier du geste en cours. */
+  function beginPageLinkTap(e) {
+    pageLinkTapCandidate = null;
+    const page = getActivePage();
+    if (!page || !isPageLinkTapEligible(e)) return;
+    const hasAnyLink = getPageLinkHosts(page).some((h) => getPageLinks(h.page).length > 0);
+    if (!hasAnyLink) return;
+    const pt = screenToWorld(e.clientX, e.clientY);
+    const hit = findPageLinkAtWorldPoint(pt.x, pt.y, page);
+    if (!hit) return;
+    pageLinkTapCandidate = {
+      pointerId: e.pointerId,
+      linkId: hit.link.id,
+      pageId: hit.page.id,
+      x: e.clientX,
+      y: e.clientY,
+      t: (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()
+    };
+  }
+
+  function cancelPageLinkTap() {
+    pageLinkTapCandidate = null;
+  }
+
+  /**
+   * Appelé au relâchement : si c'était un appui bref immobile sur un lien, annule le geste commencé
+   * (déplacement de page, point d'encre, lasso) et ouvre la cible. Renvoie true si le lien a été activé.
+   */
+  function finishPageLinkTap(e) {
+    const cand = pageLinkTapCandidate;
+    if (!cand) return false;
+    if (e.pointerId !== undefined && e.pointerId !== cand.pointerId) return false;
+    pageLinkTapCandidate = null;
+    if (e.type === 'pointercancel' || state.isPinching) return false;
+    const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    const travel = Math.hypot((e.clientX ?? cand.x) - cand.x, (e.clientY ?? cand.y) - cand.y);
+    if (travel > PAGE_LINK_TAP_MAX_TRAVEL_PX || now - cand.t > PAGE_LINK_TAP_MAX_MS) return false;
+
+    const page = getActivePage();
+    const downPt = screenToWorld(cand.x, cand.y);
+    const hit = page ? findPageLinkAtWorldPoint(downPt.x, downPt.y, page) : null;
+    if (!hit || hit.link.id !== cand.linkId) return false;
+
+    // Défait ce que l'appui avait déjà commencé (le lien prend le pas sur un simple point d'encre)
+    if (state.isPanning && state.panStartOffset) {
+      state.panX = state.panStartOffset.x;
+      state.panY = state.panStartOffset.y;
+      syncWorldLayerTransform();
+      if (dom.canvasViewport) dom.canvasViewport.classList.remove('panning');
+    }
+    if (state.isDrawing && state.currentStroke && (state.tool === 'pen' || state.tool === 'pencil' || state.tool === 'highlighter')) {
+      const hist = getPageHistory(hit.page.id);
+      if (hist && hist.undoStack.length > 0) hist.undoStack.pop();
+      updateUndoRedoButtons();
+    }
+    cleanupTransientInteractionState(false);
+    clearActiveCanvas();
+    setCanvasInteractingClass(false);
+    requestRender();
+    return activatePageLink(hit.link, hit.page);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Affichage (couche DOM, hors cache statique)
+  // ---------------------------------------------------------------------------
+  function applyPageLinkElementRect(el, link, host) {
+    el.style.left = `${(link.rect.x + host.relX)}px`;
+    el.style.top = `${(link.rect.y + host.relY)}px`;
+    el.style.width = `${link.rect.w}px`;
+    el.style.height = `${link.rect.h}px`;
+  }
+
+  function renderPageLinksOverlay() {
+    const layer = dom.worldLinksLayer;
+    if (!layer) return;
+    layer.innerHTML = '';
+    pageLinkElementById.clear();
+    const page = getActivePage();
+    if (!page) return;
+    const hosts = getPageLinkHosts(page);
+    for (const host of hosts) {
+      for (const link of getPageLinks(host.page)) {
+        const el = document.createElement('div');
+        const broken = resolvePageLinkTarget(link).status !== 'ok';
+        el.className = `world-page-link${broken ? ' broken' : ''}`;
+        el.dataset.linkId = link.id;
+        applyPageLinkElementRect(el, link, host);
+        el.innerHTML = `<span class="world-page-link-ico">${PAGE_LINK_ICON_SVG}</span>`;
+        layer.appendChild(el);
+        pageLinkElementById.set(link.id, { el, host });
+      }
+    }
+    syncWorldLayerTransform();
+  }
+
+  /** Repositionne sans reconstruire (déplacement ou redimensionnement Lasso en direct). */
+  function updatePageLinkOverlayRects(page = getActivePage()) {
+    if (!page || pageLinkElementById.size === 0) return;
+    for (const link of getPageLinks(page)) {
+      const rec = pageLinkElementById.get(link.id);
+      if (rec) applyPageLinkElementRect(rec.el, link, rec.host);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Suivi de la sélection : déplacement, redimensionnement, duplication, suppression
+  // ---------------------------------------------------------------------------
+  function beginLassoPageLinkTransform(page) {
+    state.lassoLinkIds = new Set(getPageLinksCoveredBySelection(page).map((lk) => lk.id));
+  }
+
+  function endLassoPageLinkTransform() {
+    state.lassoLinkIds = null;
+  }
+
+  function movePageLinksFromSnapshot(page, snapshot, dx, dy) {
+    if (!state.lassoLinkIds || state.lassoLinkIds.size === 0 || !snapshot || !Array.isArray(snapshot.links)) return;
+    getPageLinks(page).forEach((lk, idx) => {
+      const orig = snapshot.links[idx];
+      if (state.lassoLinkIds.has(lk.id) && orig) {
+        lk.rect = { x: orig.rect.x + dx, y: orig.rect.y + dy, w: orig.rect.w, h: orig.rect.h };
+      }
+    });
+    updatePageLinkOverlayRects(page);
+  }
+
+  function scalePageLinksFromSnapshot(page, snapshot, ox, oy, sx, sy) {
+    if (!state.lassoLinkIds || state.lassoLinkIds.size === 0 || !snapshot || !Array.isArray(snapshot.links)) return;
+    getPageLinks(page).forEach((lk, idx) => {
+      const orig = snapshot.links[idx];
+      if (state.lassoLinkIds.has(lk.id) && orig) {
+        // Le cadre de sélection ajoute une marge fixe de 10 px autour du contenu : seule la zone intérieure est mise à l'échelle
+        const m = (orig.rect.w > 24 && orig.rect.h > 24) ? 10 : 0;
+        const ix = orig.rect.x + m;
+        const iy = orig.rect.y + m;
+        lk.rect = {
+          x: ox + (ix - ox) * sx - m,
+          y: oy + (iy - oy) * sy - m,
+          w: Math.max(8, (orig.rect.w - 2 * m) * sx + 2 * m),
+          h: Math.max(8, (orig.rect.h - 2 * m) * sy + 2 * m)
+        };
+      }
+    });
+    updatePageLinkOverlayRects(page);
+  }
+
+  /** Copie les liens de la sélection avec un décalage (duplication Lasso). Appelé avant que la sélection ne change. */
+  function duplicatePageLinksOfSelection(page, offset) {
+    const covered = getPageLinksCoveredBySelection(page);
+    if (covered.length === 0) return 0;
+    if (!Array.isArray(page.links)) page.links = [];
+    covered.forEach((lk) => {
+      page.links.push({
+        id: createUid('lnk'),
+        rect: { x: lk.rect.x + offset, y: lk.rect.y + offset, w: lk.rect.w, h: lk.rect.h },
+        target: { ...lk.target }
+      });
+    });
+    return covered.length;
+  }
+
+  function removePageLinksOfSelectionSilently(page) {
+    const covered = getPageLinksCoveredBySelection(page);
+    if (covered.length === 0) return 0;
+    const ids = new Set(covered.map((lk) => lk.id));
+    page.links = getPageLinks(page).filter((lk) => !ids.has(lk.id));
+    return covered.length;
+  }
+
+  /** À la duplication d'un cahier : les liens vers ses propres pages pointent vers les pages de la copie. */
+  function remapPageLinksForNotebookCopy(links, srcNotebookId, copyNotebookId, pageIdMap) {
+    return sanitizePageLinks(links).map((lk) => {
+      if (lk.target.notebookId === srcNotebookId && pageIdMap.has(lk.target.pageId)) {
+        return { ...lk, id: createUid('lnk'), target: { notebookId: copyNotebookId, pageId: pageIdMap.get(lk.target.pageId) } };
+      }
+      return { ...lk, id: createUid('lnk') };
+    });
   }
 
   // >>> MODULE: src/08-input-lasso-pdf.js
@@ -12701,6 +13139,7 @@
           state.activePointerId = null;
           dom.canvasViewport.classList.remove('panning');
         }
+        cancelPageLinkTap();
         state.isPinching = true;
         setCanvasInteractingClass(true);
         const pts = Array.from(state.touchPoints.values());
@@ -12718,6 +13157,9 @@
       // Rejet de paume bref juste après le stylet (tout en gardant le zoom 2 doigts)
       return;
     }
+
+    // Lien de page potentiellement touché : l'activation se décide au relâchement (appui bref sans glissement)
+    beginPageLinkTap(e);
 
     // Déplacement (Pan) : 1 doigt tactile automatiquement = bouger, Clic molette, Clic droit souris (hors bouton stylet !), Barre Espace, Outil Main, Mode Lecture seule
     const isMiddleOrMouseRight = (!isPen && (e.button === 1 || e.button === 2 || (e.buttons & 4) !== 0 || (e.buttons & 2) !== 0)) ||
@@ -13653,6 +14095,8 @@
       if (wasPinching) return;
     }
 
+    if (finishPageLinkTap(e)) return;
+
     if (state.isPanning && (e.pointerId === state.activePointerId || state.activePointerId === null)) {
       state.isPanning = false;
       state.activePointerId = null;
@@ -14485,6 +14929,8 @@
         (!state.selectedIds.images || state.selectedIds.images.size === 0);
       btnEditShapeLasso.classList.toggle('hidden', !onlyOneShape);
     }
+    const btnQuickUnlinkLasso = document.getElementById('btnQuickUnlinkLasso');
+    if (btnQuickUnlinkLasso) btnQuickUnlinkLasso.classList.toggle('hidden', getPageLinksCoveredBySelection().length === 0);
     dom.lassoFloatingActions.classList.remove('hidden');
   }
 
@@ -14516,6 +14962,7 @@
       state.lassoLiveMoveDelta = null;
       state.lassoInitialBounds = { ...b };
       state.lassoInitialSnapshot = clonePageContent(page);
+      beginLassoPageLinkTransform(page);
       return true;
     }
     const pad = 10 * invZoom;
@@ -14532,6 +14979,7 @@
       state.lassoLiveMoveDelta = { dx: 0, dy: 0 };
       state.lassoInitialBounds = { ...b };
       state.lassoInitialSnapshot = clonePageContent(page);
+      beginLassoPageLinkTransform(page);
       return true;
     }
     return false;
@@ -14623,6 +15071,7 @@
           }
         });
       }
+      movePageLinksFromSnapshot(page, state.lassoInitialSnapshot, dx, dy);
       if (state.lassoInitialBounds) {
         const ib = state.lassoInitialBounds;
         state.selectionBounds = { minX: ib.minX + dx, minY: ib.minY + dy, maxX: ib.maxX + dx, maxY: ib.maxY + dy };
@@ -14715,6 +15164,7 @@
         }
       }
     });
+    scalePageLinksFromSnapshot(page, state.lassoInitialSnapshot, ox, oy, sx, sy);
   }
 
   function handleLassoPointerUp() {
@@ -14803,6 +15253,7 @@
     state.lassoAction = null;
     state.lassoLiveMoveDelta = null;
     state.lassoInitialSnapshot = null;
+    endLassoPageLinkTransform();
     updateLassoFloatingBarPosition();
     if (typeof syncGnLassoSubBarUi === 'function') syncGnLassoSubBarUi();
   }
@@ -14992,6 +15443,7 @@
     pushHistorySnapshot();
     const ns = new Set(), nsh = new Set(), nt = new Set(), ni = new Set(), off = 28;
     if (!Array.isArray(page.images)) page.images = [];
+    duplicatePageLinksOfSelection(page, off);
     if (state.lassoPdfClip) {
       const clip = state.lassoPdfClip;
       const c = {
@@ -15052,7 +15504,9 @@
     const cx = (state.selectionBounds.minX + state.selectionBounds.maxX) / 2;
     const cy = (state.selectionBounds.minY + state.selectionBounds.maxY) / 2;
     state.lassoInitialSnapshot = clonePageContent(page);
+    beginLassoPageLinkTransform(page);
     scaleSelectedEntitiesFromSnapshot(cx, cy, factor, factor);
+    endLassoPageLinkTransform();
     state.lassoInitialSnapshot = null;
     invalidateStaticInkCache();
     computeSelectionBounds();
@@ -15075,6 +15529,7 @@
       return;
     }
     pushHistorySnapshot();
+    removePageLinksOfSelectionSilently(page);
     page.strokes = (page.strokes || []).filter((s) => !state.selectedIds.strokes.has(s.id));
     page.shapes = (page.shapes || []).filter((sh) => !state.selectedIds.shapes.has(sh.id));
     page.texts = (page.texts || []).filter((tb) => !state.selectedIds.texts.has(tb.id));
@@ -15229,37 +15684,34 @@
     return true;
   }
 
-  // Capture d'écran haute définition (2x) de la zone sélectionnée au Lasso (GoodNotes take_screenshot)
-  async function captureLassoSelectionScreenshot() {
+  // Rend la zone sélectionnée au Lasso (traits, formes, textes, images, zone PDF) dans un canvas HiDPI.
+  // Partagé par la capture d'écran (fond de page) et « Copier en image » (fond transparent).
+  function renderLassoSelectionToCanvas({ transparent = false, pad = 12, minScale = 2 } = {}) {
     const page = getActivePage();
-    if (!page || !state.selectionBounds || !hasAnyLassoSelection()) {
-      showToast('Sélectionnez d\'abord une zone au Lasso');
-      return false;
-    }
+    if (!page || !state.selectionBounds || !hasAnyLassoSelection()) return null;
     const b = state.selectionBounds;
-    const pad = 12;
     const w = Math.max(24, Math.round((b.maxX - b.minX) + pad * 2));
     const h = Math.max(24, Math.round((b.maxY - b.minY) + pad * 2));
-    const scale = 2;
+    // Netteté : au moins ×2 (ou le ratio de l'écran), borné pour rester sous les limites de canvas de WebView2
+    const dpr = Number(typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1;
+    const maxSide = 8192;
+    const maxPixels = 36e6;
+    const scale = Math.min(Math.max(minScale, dpr), maxSide / Math.max(w, h), Math.sqrt(maxPixels / (w * h)));
     const cap = document.createElement('canvas');
-    cap.width = Math.min(4096, Math.round(w * scale));
-    cap.height = Math.min(4096, Math.round(h * scale));
+    cap.width = Math.max(1, Math.round(w * scale));
+    cap.height = Math.max(1, Math.round(h * scale));
     const cCtx = cap.getContext('2d');
-    if (!cCtx) return false;
+    if (!cCtx) return null;
 
-    const effScaleX = cap.width / w;
-    const effScaleY = cap.height / h;
     cCtx.save();
-    cCtx.scale(effScaleX, effScaleY);
+    cCtx.scale(cap.width / w, cap.height / h);
     cCtx.translate(-(b.minX - pad), -(b.minY - pad));
 
     const boundsForSnap = getPageBounds(page);
-    const pw = boundsForSnap.width;
-    const ph = boundsForSnap.height;
-    drawPaperBackground(cCtx, page, pw, ph, true);
+    if (!transparent) drawPaperBackground(cCtx, page, boundsForSnap.width, boundsForSnap.height, true);
     if (page.pdfId) drawLockedPdfBackground(cCtx, page, false);
 
-    const isDark = !page.pdfId && (page.paperTone === 'dark' || page.paperTone === 'blueprint');
+    const isDark = !transparent && !page.pdfId && (page.paperTone === 'dark' || page.paperTone === 'blueprint');
     (page.images || []).forEach((imgItem) => {
       const imgEl = getCachedThumbnailImage(imgItem);
       if (imgEl && typeof cCtx.drawImage === 'function') {
@@ -15272,34 +15724,109 @@
     (page.tapes || []).forEach((tp) => { if (!tp.revealed) drawTapeItem(cCtx, tp, false); });
     drawTextBlocksOnCanvas(cCtx, page.texts);
     cCtx.restore();
+    return { canvas: cap, width: w, height: h, scale: cap.width / w };
+  }
 
-    let copied = false;
-    try {
-      const blob = await new Promise((resolve) => (typeof cap.toBlob === 'function' ? cap.toBlob(resolve, 'image/png') : resolve(null)));
-      if (blob && navigator.clipboard && typeof navigator.clipboard.write === 'function' && typeof ClipboardItem === 'function') {
-        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-        copied = true;
-      }
-    } catch (_) {
-      copied = false;
-    }
-
-    if (!copied) {
+  function canvasToPngBlob(canvas) {
+    return new Promise((resolve) => {
       try {
-        const dataUrl = cap.toDataURL('image/png');
-        const a = document.createElement('a');
-        a.href = dataUrl;
-        a.download = `capture-inkflow-${Date.now()}.png`;
-        a.click();
-        showToast('Capture PNG téléchargée');
+        if (canvas && typeof canvas.toBlob === 'function') canvas.toBlob((blob) => resolve(blob || null), 'image/png');
+        else resolve(null);
       } catch (_) {
-        showToast('Capture générée');
+        resolve(null);
       }
-    } else {
-      showToast('Capture copiée dans le presse-papiers');
+    });
+  }
+
+  // Écrit un PNG dans le presse-papiers (API asynchrone ; contexte sécurisé exigé).
+  // Renvoie { ok, reason } avec reason ∈ unsupported | insecure | denied | error | encode.
+  async function writePngBlobToClipboard(blob) {
+    if (!blob) return { ok: false, reason: 'encode' };
+    if (typeof window !== 'undefined' && window.isSecureContext === false) return { ok: false, reason: 'insecure' };
+    if (typeof navigator === 'undefined' || !navigator.clipboard || typeof navigator.clipboard.write !== 'function' || typeof ClipboardItem !== 'function') {
+      return { ok: false, reason: 'unsupported' };
     }
-    releaseCanvasMemory(cap);
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      return { ok: true, reason: null };
+    } catch (err) {
+      return { ok: false, reason: err && err.name === 'NotAllowedError' ? 'denied' : 'error' };
+    }
+  }
+
+  function downloadPngBlob(blob, baseName) {
+    const url = URL.createObjectURL(blob);
+    try {
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${baseName}-${Date.now()}.png`;
+      a.click();
+    } finally {
+      setTimeout(() => { try { URL.revokeObjectURL(url); } catch (_) {} }, 4000);
+    }
+  }
+
+  // Copie dans le presse-papiers ; en cas d'échec (contexte non sécurisé, refus…), repli sur le téléchargement du PNG
+  async function deliverLassoCapture(cap, { baseName, copiedMsg, downloadedMsg }) {
+    const blob = await canvasToPngBlob(cap);
+    const res = await writePngBlobToClipboard(blob);
+    if (res.ok) {
+      showToast(copiedMsg);
+      return { copied: true, downloaded: false, reason: null };
+    }
+    if (!blob) {
+      showToast('Impossible de générer l’image', 'error');
+      return { copied: false, downloaded: false, reason: res.reason };
+    }
+    try {
+      downloadPngBlob(blob, baseName);
+      showToast(`${downloadedMsg} (presse-papiers indisponible)`);
+      return { copied: false, downloaded: true, reason: res.reason };
+    } catch (_) {
+      showToast('Presse-papiers indisponible', 'error');
+      return { copied: false, downloaded: false, reason: res.reason };
+    }
+  }
+
+  // Capture d'écran haute définition de la zone sélectionnée au Lasso, avec le fond de la page (GoodNotes take_screenshot)
+  async function captureLassoSelectionScreenshot() {
+    if (!getActivePage() || !state.selectionBounds || !hasAnyLassoSelection()) {
+      showToast('Sélectionnez d\'abord une zone au Lasso');
+      return false;
+    }
+    const rendered = renderLassoSelectionToCanvas({ transparent: false });
+    if (!rendered) return false;
+    try {
+      await deliverLassoCapture(rendered.canvas, {
+        baseName: 'capture-inkflow',
+        copiedMsg: 'Capture copiée dans le presse-papiers',
+        downloadedMsg: 'Capture PNG téléchargée'
+      });
+    } finally {
+      releaseCanvasMemory(rendered.canvas);
+    }
     return true;
+  }
+
+  // « Copier en image » : PNG net à fond transparent de la sélection, placé dans le presse-papiers Windows (Ctrl+Maj+C)
+  async function copyLassoSelectionAsImage() {
+    if (!getActivePage() || !state.selectionBounds || !hasAnyLassoSelection()) {
+      showToast('Sélectionnez d\'abord une zone au Lasso');
+      return false;
+    }
+    const rendered = renderLassoSelectionToCanvas({ transparent: true });
+    if (!rendered) return false;
+    let result;
+    try {
+      result = await deliverLassoCapture(rendered.canvas, {
+        baseName: 'selection-inkflow',
+        copiedMsg: 'Image copiée dans le presse-papiers',
+        downloadedMsg: 'Image PNG téléchargée'
+      });
+    } finally {
+      releaseCanvasMemory(rendered.canvas);
+    }
+    return Boolean(result && (result.copied || result.downloaded));
   }
 
   // ============================================================================
@@ -16661,9 +17188,14 @@
         texts: cloned.texts,
         tapes: cloned.tapes,
         images: cloned.images,
+        links: [],
         createdAt: now,
         updatedAt: now
       };
+    });
+    // Les liens de la copie visent ses propres pages quand la cible était dans l'original
+    copiedPages.forEach((cp, idx) => {
+      cp.links = remapPageLinksForNotebookCopy(srcPages[idx].links, srcNb.id, copyNb.id, pageIdMap);
     });
     // Le plan de la copie pointe vers ses propres pages (et non vers celles de l'original)
     copyNb.outline = Array.isArray(srcNb.outline)
@@ -17432,6 +17964,7 @@
     }
     updateUndoRedoButtons();
     renderWorldTextCards();
+    updatePdfLinkBackPillUi();
     requestRender();
     // Mémorise le cahier ouvert et la vue associée pour les rouvrir à l'identique au prochain lancement
     Promise.resolve(db.saveWorkspaceState(getWorkspaceSnapshotForSave())).catch(() => {});
@@ -17464,6 +17997,7 @@
     renderPagesSidebar();
     updateUndoRedoButtons();
     renderWorldTextCards();
+    updatePdfLinkBackPillUi();
     requestRender();
   }
 
@@ -20045,6 +20579,7 @@
           page.texts = [];
           page.tapes = [];
           page.images = [];
+          page.links = [];
           state.gnEraserAdvPopoverOpen = false;
           invalidateStaticInkCache();
           renderWorldTextCards();
@@ -20829,6 +21364,10 @@
     setDisabled('btnGnLassoColor', !hasSel);
     setDisabled('btnGnLassoAlign', !hasStrokes);
     setDisabled('btnGnLassoScreenshot', !hasSel);
+    setDisabled('btnGnLassoCopyImage', !hasSel);
+    setDisabled('btnGnLassoLink', !hasSel);
+    const btnUnlink = document.getElementById('btnGnLassoUnlink');
+    if (btnUnlink) btnUnlink.classList.toggle('hidden', !(hasSel && getPageLinksCoveredBySelection().length > 0));
     setDisabled('btnGnLassoSaveElement', !hasSel);
     setDisabled('btnGnLassoFlashcard', !hasSel);
     setDisabled('btnGnLassoDup', !hasSel);
@@ -20941,6 +21480,20 @@
 
     const btnQuickShot = document.getElementById('btnQuickScreenshotLasso');
     if (btnQuickShot) btnQuickShot.addEventListener('click', (e) => { e.stopPropagation(); captureLassoSelectionScreenshot(); });
+
+    const btnCopyImage = document.getElementById('btnGnLassoCopyImage');
+    if (btnCopyImage) btnCopyImage.addEventListener('click', (e) => { e.stopPropagation(); copyLassoSelectionAsImage(); });
+    const btnQuickCopyImage = document.getElementById('btnQuickCopyImageLasso');
+    if (btnQuickCopyImage) btnQuickCopyImage.addEventListener('click', (e) => { e.stopPropagation(); copyLassoSelectionAsImage(); });
+
+    const btnLink = document.getElementById('btnGnLassoLink');
+    if (btnLink) btnLink.addEventListener('click', (e) => { e.stopPropagation(); openPageLinkPicker('btnGnLassoLink'); });
+    const btnQuickLink = document.getElementById('btnQuickLinkLasso');
+    if (btnQuickLink) btnQuickLink.addEventListener('click', (e) => { e.stopPropagation(); openPageLinkPicker('btnQuickLinkLasso'); });
+    const btnUnlinkSel = document.getElementById('btnGnLassoUnlink');
+    if (btnUnlinkSel) btnUnlinkSel.addEventListener('click', (e) => { e.stopPropagation(); removePageLinksInLassoSelection(); });
+    const btnQuickUnlink = document.getElementById('btnQuickUnlinkLasso');
+    if (btnQuickUnlink) btnQuickUnlink.addEventListener('click', (e) => { e.stopPropagation(); removePageLinksInLassoSelection(); });
 
     const btnQuickCopy = document.getElementById('btnQuickCopyLasso');
     if (btnQuickCopy) btnQuickCopy.addEventListener('click', (e) => { e.stopPropagation(); copyLassoSelection(); });
@@ -21485,7 +22038,7 @@
       const page = getActivePage();
       if (!page) return;
       pushHistorySnapshot();
-      page.strokes = []; page.shapes = []; page.texts = []; page.tapes = []; page.images = [];
+      page.strokes = []; page.shapes = []; page.texts = []; page.tapes = []; page.images = []; page.links = [];
       invalidateStaticInkCache();
       renderWorldTextCards();
       requestRender();
@@ -22212,6 +22765,7 @@
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) performRedo(); else performUndo(); return; }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); performRedo(); return; }
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'c' && hasAnyLassoSelection()) { e.preventDefault(); copyLassoSelectionAsImage(); return; }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c' && hasAnyLassoSelection()) { e.preventDefault(); copyLassoSelection(); return; }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v' && state.lassoClipboard) { e.preventDefault(); pasteLassoSelection(); return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedShapeId) { e.preventDefault(); deleteSelectedShape(); return; }
@@ -25633,7 +26187,8 @@
         tapes: (p.tapes || []).map((tp) => ({ ...tp })),
         images: (p.images || []).map((im) => ({
           id: im.id, x: im.x, y: im.y, width: im.width, height: im.height, src: im.src
-        }))
+        })),
+        links: sanitizePageLinks(p.links)
       }));
 
     return {
@@ -25736,6 +26291,7 @@
       if (p.shapes && p.shapes.length > 0) feedStr(JSON.stringify(p.shapes));
       if (p.texts && p.texts.length > 0) feedStr(JSON.stringify(p.texts));
       if (p.tapes && p.tapes.length > 0) feedStr(JSON.stringify(p.tapes));
+      if (p.links && p.links.length > 0) feedStr(JSON.stringify(p.links));
       if (p.images && p.images.length > 0) {
         feedInt(p.images.length);
         for (let ii = 0; ii < p.images.length; ii++) {
@@ -34129,7 +34685,8 @@
   const splitPickerTriggerIds = {
     tab: 'btnDocTabAdd',
     primary: 'btnSplitPrimaryNotebookPicker',
-    split: 'btnSplitNotebookPicker'
+    split: 'btnSplitNotebookPicker',
+    link: 'btnGnLassoLink'
   };
 
   function syncSplitPickerTriggers() {
@@ -34145,7 +34702,12 @@
     const pop = document.getElementById('splitNotebookPopover');
     const caret = document.getElementById('splitNotebookPopoverCaret');
     const isTabMode = state.splitView && state.splitView.pickerMode === 'tab';
-    const anchor = document.getElementById(splitPickerTriggerIds[state.splitView.pickerMode]);
+    const anchorId = (state.splitView.pickerMode === 'link' && state.splitView.pickerAnchorId) || splitPickerTriggerIds[state.splitView.pickerMode];
+    let anchor = document.getElementById(anchorId);
+    // Barre du Lasso masquée : on se rabat sur l'autre bouton Lier (actions flottantes)
+    if (state.splitView.pickerMode === 'link' && anchor && typeof anchor.getBoundingClientRect === 'function' && anchor.getBoundingClientRect().width === 0) {
+      anchor = document.getElementById('btnQuickLinkLasso') || anchor;
+    }
     if (!pop || !anchor || typeof anchor.getBoundingClientRect !== 'function') return;
     const aR = anchor.getBoundingClientRect();
     const pane = isTabMode ? null : anchor.closest?.('.split-primary-pane, .split-secondary-pane');
@@ -34183,6 +34745,9 @@
   function closeSplitNotebookPopover() {
     if (!state.splitView) return;
     state.splitView.pickerOpen = false;
+    state.splitView.linkPickNotebookId = null;
+    state.splitView.pickerAnchorId = null;
+    if (typeof cancelPageLinkPicker === 'function') cancelPageLinkPicker();
     const pop = document.getElementById('splitNotebookPopover');
     if (pop) {
       pop.classList.add('hidden');
@@ -34202,6 +34767,13 @@
 
   function selectSplitNotebook(nbId) {
     if (!nbId) return;
+    if (state.splitView && state.splitView.pickerMode === 'link') {
+      // Sélecteur de lien : 1re étape (cahier) terminée, on propose ses pages dans la même fenêtre
+      state.splitView.linkPickNotebookId = nbId;
+      renderSplitNotebookPickerList();
+      positionSplitNotebookPopover();
+      return;
+    }
     if (state.splitView && state.splitView.pickerMode === 'tab') {
       closeSplitNotebookPopover();
       openNotebookInTab(nbId, true);
@@ -34232,11 +34804,96 @@
     fitSplitPaneToWidth();
   }
 
+  // Sélecteur de lien, 2e étape : pages du cahier choisi
+  function renderLinkPagePickerList(nbId) {
+    const listEl = document.getElementById('splitNbList');
+    const bcEl = document.getElementById('splitNbBreadcrumb');
+    const topEl = document.querySelector('#splitNotebookPopover .split-nb-pop-top');
+    if (!listEl) return;
+    const sv = state.splitView;
+    const nb = (state.notebooks || []).find((n) => n.id === nbId && !n.trashedAt);
+    if (topEl && topEl.style) topEl.style.display = 'none';
+    if (bcEl) {
+      bcEl.classList.remove('hidden');
+      bcEl.innerHTML = '';
+      const backBtn = document.createElement('button');
+      backBtn.type = 'button';
+      backBtn.className = 'split-nb-back-btn';
+      backBtn.title = 'Choisir un autre cahier';
+      backBtn.setAttribute('aria-label', 'Choisir un autre cahier');
+      backBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>';
+      backBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        sv.linkPickNotebookId = null;
+        renderSplitNotebookPickerList();
+        positionSplitNotebookPopover();
+      });
+      bcEl.appendChild(backBtn);
+      const crumb = document.createElement('span');
+      crumb.className = 'split-nb-crumb current';
+      crumb.textContent = nb ? (nb.title || 'Sans titre') : 'Cahier';
+      bcEl.appendChild(crumb);
+    }
+    listEl.innerHTML = '';
+    const pages = (state.pagesByNotebook.get(nbId) || []).filter((p) => !p.trashedAt);
+    if (!nb || pages.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'split-nb-empty';
+      empty.textContent = 'Aucune page disponible dans ce cahier.';
+      listEl.appendChild(empty);
+      return;
+    }
+    pages.forEach((pg, idx) => {
+      const isSource = nbId === state.activeNotebookId && pg.id === state.activePageId;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'split-nb-item';
+      btn.setAttribute('role', 'option');
+      btn.dataset.linkPageId = pg.id;
+      btn.disabled = isSource;
+      const main = document.createElement('span');
+      main.className = 'split-nb-item-main';
+      const titleEl = document.createElement('span');
+      titleEl.className = 'split-nb-item-title';
+      titleEl.textContent = `Page ${pg.pdfPageNumber || idx + 1}`;
+      main.appendChild(titleEl);
+      const label = String(pg.title || '').trim();
+      if (label) {
+        const subEl = document.createElement('span');
+        subEl.className = 'split-nb-item-sub';
+        subEl.textContent = label;
+        main.appendChild(subEl);
+      }
+      btn.appendChild(main);
+      if (isSource) {
+        const right = document.createElement('span');
+        right.className = 'split-nb-item-right';
+        const tag = document.createElement('span');
+        tag.className = 'split-nb-item-tag active-doc';
+        tag.textContent = 'Page actuelle';
+        right.appendChild(tag);
+        btn.appendChild(right);
+      }
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        commitPageLinkFromPicker(nbId, pg.id);
+        closeSplitNotebookPopover();
+      });
+      listEl.appendChild(btn);
+    });
+  }
+
   function renderSplitNotebookPickerList() {
     const listEl = document.getElementById('splitNbList');
     const bcEl = document.getElementById('splitNbBreadcrumb');
     if (!listEl) return;
     const sv = state.splitView;
+    const topElForLink = document.querySelector('#splitNotebookPopover .split-nb-pop-top');
+    if (topElForLink && topElForLink.style) topElForLink.style.display = '';
+    if (sv.pickerMode === 'link' && sv.linkPickNotebookId) {
+      renderLinkPagePickerList(sv.linkPickNotebookId);
+      return;
+    }
     const sortMode = sv.sortMode || 'folders';
     const q = String(sv.searchQuery || '').trim().toLowerCase();
 
@@ -34540,7 +35197,8 @@
     state.splitView.pickerMode = nextMode;
     state.splitView.searchQuery = '';
     state.splitView.browseFolderId = null;
-    pop.setAttribute('aria-label', nextMode === 'tab' ? 'Ouvrir un cahier dans un onglet' : 'Choisir un cahier ou un PDF');
+    if (nextMode !== 'link') state.splitView.linkPickNotebookId = null;
+    pop.setAttribute('aria-label', nextMode === 'tab' ? 'Ouvrir un cahier dans un onglet' : (nextMode === 'link' ? 'Choisir la cible du lien' : 'Choisir un cahier ou un PDF'));
     const footer = document.getElementById('splitNbFooter');
     if (footer) footer.classList.toggle('hidden', nextMode !== 'tab');
     syncSplitPickerTriggers();
@@ -34682,6 +35340,8 @@
         e.target.closest('#splitNotebookPopover') ||
         e.target.closest('#btnSplitPrimaryNotebookPicker') ||
         e.target.closest('#btnSplitNotebookPicker') ||
+        e.target.closest('#btnGnLassoLink') ||
+        e.target.closest('#btnQuickLinkLasso') ||
         e.target.closest('#btnDocTabAdd')
       )) {
         return;
@@ -37857,6 +38517,19 @@
       applyColorFromGnPopover,
       duplicateLassoSelection,
       copyLassoSelection,
+      copyLassoSelectionAsImage,
+      renderLassoSelectionToCanvas,
+      openPageLinkPicker,
+      commitPageLinkFromPicker,
+      createPageLinkOnPage,
+      removePageLinksInLassoSelection,
+      getPageLinksCoveredBySelection,
+      findPageLinkAtWorldPoint,
+      resolvePageLinkTarget,
+      activatePageLink,
+      renderPageLinksOverlay,
+      updatePdfLinkBackPillUi,
+      navigateBackFromPdfLink,
       pasteLassoSelection,
       handleLassoPointerUp,
       deleteLassoSelection,
@@ -39064,6 +39737,101 @@
       flashcardDraft,
       flashcardReview
     });
+  }
+
+  // >>> MODULE: src/14-ouvrir-avec.js
+  // ========================================================================
+  // « Ouvrir avec InkFlow » (Tauri uniquement) : les PDF transmis par le système (double-clic,
+  // menu « Ouvrir avec », seconde instance) sont importés dans un NOUVEAU cahier nommé d'après le fichier.
+  // Le chemin reste côté Rust : le JS ne peut lire que la file `open_file_peek` / `open_file_read`.
+  // Hors Tauri (navigateur, tests sans __TAURI__), rien ne change.
+  // ========================================================================
+  const OPEN_WITH_FILE_EVENT = 'inkflow://open-file';
+  let openWithFileListening = false;
+  let openWithFileDraining = false;
+  let openWithFileRerun = false;
+
+  function getOpenWithTauriCore() {
+    const t = typeof window !== 'undefined' ? window.__TAURI__ : null;
+    return t && t.core && typeof t.core.invoke === 'function' ? t : null;
+  }
+
+  function openWithRawToArrayBuffer(raw) {
+    if (raw instanceof ArrayBuffer) return raw;
+    if (ArrayBuffer.isView(raw)) return raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
+    if (Array.isArray(raw)) return new Uint8Array(raw).buffer;
+    return null;
+  }
+
+  // Importe, un par un, les fichiers en attente côté Rust. Retourne le nombre de PDF importés.
+  // Appels concurrents (démarrage + événement) : un seul parcours à la fois, relancé si besoin.
+  async function openPendingFilesFromSystem() {
+    const tauri = getOpenWithTauriCore();
+    if (!tauri) return 0;
+    if (openWithFileDraining) {
+      openWithFileRerun = true;
+      return 0;
+    }
+    openWithFileDraining = true;
+    let opened = 0;
+    try {
+      // Le cahier importé s'ajoute à l'espace de travail : il doit être chargé avant
+      if (initialDbLoadPromise) {
+        try { await initialDbLoadPromise; } catch (_) {}
+      }
+      do {
+        openWithFileRerun = false;
+        for (let guard = 0; guard < 50; guard++) {
+          let info = null;
+          try { info = await tauri.core.invoke('open_file_peek'); } catch (_) { break; }
+          if (!info || typeof info.seq !== 'number') break;
+          const name = String(info.name || 'Document.pdf');
+          if (!/\.pdf$/i.test(name)) {
+            // Refusé sans lecture ; la lecture Rust (qui refuse aussi) fait avancer la file
+            try { await tauri.core.invoke('open_file_read', { seq: info.seq }); } catch (_) {}
+            showPdfImportError(`« ${name} » n'est pas un fichier PDF : seul le format .pdf peut être ouvert.`);
+            continue;
+          }
+          let buffer = null;
+          try {
+            buffer = openWithRawToArrayBuffer(await tauri.core.invoke('open_file_read', { seq: info.seq }));
+          } catch (err) {
+            showPdfImportError(typeof err === 'string' ? err : (err && err.message) || `Impossible d'ouvrir « ${name} ».`);
+            continue;
+          }
+          try {
+            // Même chemin que l'import PDF de l'interface : nouveau cahier, garde-fous et bannière d'erreur
+            const ok = await paidImportPdf(buffer, name, 'new-notebook');
+            if (ok) opened += 1;
+          } catch (_) {
+            // importPdfFromBuffer a déjà affiché l'erreur dans #pdfImportErrorBanner
+          }
+        }
+      } while (openWithFileRerun);
+    } finally {
+      openWithFileDraining = false;
+    }
+    return opened;
+  }
+
+  // Branche l'écoute de l'événement et traite le fichier éventuellement reçu au lancement.
+  async function initOpenWithFileBridge() {
+    const tauri = getOpenWithTauriCore();
+    if (!tauri || openWithFileListening) return false;
+    openWithFileListening = true;
+    try {
+      if (tauri.event && typeof tauri.event.listen === 'function') {
+        await tauri.event.listen(OPEN_WITH_FILE_EVENT, () => { openPendingFilesFromSystem().catch(() => {}); });
+      }
+    } catch (_) {}
+    openPendingFilesFromSystem().catch(() => {});
+    return true;
+  }
+
+  initOpenWithFileBridge().catch(() => {});
+
+  if (typeof window !== 'undefined' && window.__plumeStudioApi) {
+    Object.assign(window.__plumeStudioApi, { initOpenWithFileBridge, openPendingFilesFromSystem });
   }
 
 })();
