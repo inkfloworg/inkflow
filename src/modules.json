@@ -10,6 +10,7 @@
     "07-ink-pdf-render.js",
     "07b-spatial-index.js",
     "07c-pdf-outline-links.js",
+    "07d-page-links.js",
     "08-input-lasso-pdf.js",
     "09-sidebar-ui-popovers.js",
     "09b-async-offscreen-render.js",
@@ -19,6 +20,7 @@
     "11b-detente-jeux.js",
     "11c-toolbar-glass.js",
     "12-templates-features-split.js",
-    "13-fiches-revision.js"
+    "13-fiches-revision.js",
+    "14-ouvrir-avec.js"
   ]
 }
