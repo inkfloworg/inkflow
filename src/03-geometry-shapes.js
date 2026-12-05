@@ -780,7 +780,7 @@
       const hh = Math.max(1, Math.abs(sh.y2 - sh.y1) * 0.5);
       return { cx, cy, hw, hh, angle: sh.angle || 0 };
     }
-    const bb = getShapeBoundingBox(sh);
+    const bb = getShapeBoundingBox(sh.smoothAnchors ? { ...sh, smoothAnchors: false } : sh);
     const cx = (bb.minX + bb.maxX) * 0.5;
     const cy = (bb.minY + bb.maxY) * 0.5;
     const hw = Math.max(1, (bb.maxX - bb.minX) * 0.5);
@@ -816,10 +816,15 @@
     const lx = conn.nx * hw;
     const ly = conn.ny * hh;
     const cosA = Math.cos(angle), sinA = Math.sin(angle);
-    return {
+    const point = {
       x: cx + lx * cosA - ly * sinA,
       y: cy + lx * sinA + ly * cosA
     };
+    if (sh.smoothAnchors !== undefined && supportsSmoothShapeAnchors(sh.type)) {
+      const snap = projectPointAndRayToShapeBoundary(sh, point);
+      if (snap) return { x: snap.x, y: snap.y };
+    }
+    return point;
   }
 
   // Ports cardinaux (N, E, S, W + sommets / milieux d'arêtes façon GoodNotes ConnectionPointsPreview)
@@ -842,12 +847,15 @@
     }
     const verts = getClosedShapePolygonVertices(sh);
     if (!verts || verts.length < 3) return [];
+    const segments = getSmoothShapeSegments(sh, verts, true);
     const ports = [];
     for (let i = 0; i < verts.length; i++) {
       const a = verts[i], b = verts[(i + 1) % verts.length];
       const na = worldPointToShapeNormalizedAnchor(sh, a);
       ports.push({ x: a.x, y: a.y, nx: na.nx, ny: na.ny });
-      const mid = { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
+      const mid = segments
+        ? sampleCubicBezierUniform(a, segments[i].control1, segments[i].control2, b, 3)[1]
+        : { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
       const nm = worldPointToShapeNormalizedAnchor(sh, mid);
       ports.push({ x: mid.x, y: mid.y, nx: nm.nx, ny: nm.ny });
     }
@@ -936,7 +944,8 @@
     }
 
     // Polygones, rectangles, losanges, triangles
-    const verts = getClosedShapePolygonVertices(sh);
+    const polygon = getClosedShapePolygonVertices(sh);
+    const verts = supportsSmoothShapeAnchors(sh.type) ? getShapeOutlineVertices(sh, polygon, true) : polygon;
     if (!verts || verts.length < 3) return null;
     const isInside = pointInPolygon(pt.x, pt.y, verts);
 

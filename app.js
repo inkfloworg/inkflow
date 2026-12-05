@@ -1387,7 +1387,7 @@
       const hh = Math.max(1, Math.abs(sh.y2 - sh.y1) * 0.5);
       return { cx, cy, hw, hh, angle: sh.angle || 0 };
     }
-    const bb = getShapeBoundingBox(sh);
+    const bb = getShapeBoundingBox(sh.smoothAnchors ? { ...sh, smoothAnchors: false } : sh);
     const cx = (bb.minX + bb.maxX) * 0.5;
     const cy = (bb.minY + bb.maxY) * 0.5;
     const hw = Math.max(1, (bb.maxX - bb.minX) * 0.5);
@@ -1423,10 +1423,15 @@
     const lx = conn.nx * hw;
     const ly = conn.ny * hh;
     const cosA = Math.cos(angle), sinA = Math.sin(angle);
-    return {
+    const point = {
       x: cx + lx * cosA - ly * sinA,
       y: cy + lx * sinA + ly * cosA
     };
+    if (sh.smoothAnchors !== undefined && supportsSmoothShapeAnchors(sh.type)) {
+      const snap = projectPointAndRayToShapeBoundary(sh, point);
+      if (snap) return { x: snap.x, y: snap.y };
+    }
+    return point;
   }
 
   // Ports cardinaux (N, E, S, W + sommets / milieux d'arêtes façon GoodNotes ConnectionPointsPreview)
@@ -1449,12 +1454,15 @@
     }
     const verts = getClosedShapePolygonVertices(sh);
     if (!verts || verts.length < 3) return [];
+    const segments = getSmoothShapeSegments(sh, verts, true);
     const ports = [];
     for (let i = 0; i < verts.length; i++) {
       const a = verts[i], b = verts[(i + 1) % verts.length];
       const na = worldPointToShapeNormalizedAnchor(sh, a);
       ports.push({ x: a.x, y: a.y, nx: na.nx, ny: na.ny });
-      const mid = { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
+      const mid = segments
+        ? sampleCubicBezierUniform(a, segments[i].control1, segments[i].control2, b, 3)[1]
+        : { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
       const nm = worldPointToShapeNormalizedAnchor(sh, mid);
       ports.push({ x: mid.x, y: mid.y, nx: nm.nx, ny: nm.ny });
     }
@@ -1543,7 +1551,8 @@
     }
 
     // Polygones, rectangles, losanges, triangles
-    const verts = getClosedShapePolygonVertices(sh);
+    const polygon = getClosedShapePolygonVertices(sh);
+    const verts = supportsSmoothShapeAnchors(sh.type) ? getShapeOutlineVertices(sh, polygon, true) : polygon;
     if (!verts || verts.length < 3) return null;
     const isInside = pointInPolygon(pt.x, pt.y, verts);
 
@@ -2567,6 +2576,11 @@
           points: Array.isArray(tp.points) ? tp.points.map((p) => ({ x: p.x, y: p.y })) : undefined
         })),
         images: (page.images || []).map((im) => ({ ...im })),
+        links: (page.links || []).map((lk) => ({
+          id: lk.id,
+          rect: { x: lk.rect.x, y: lk.rect.y, w: lk.rect.w, h: lk.rect.h },
+          target: { notebookId: lk.target.notebookId, pageId: lk.target.pageId }
+        })),
         rotation: page.rotation || 0,
         bookmarked: Boolean(page.bookmarked),
         thumbnail: page.thumbnail || null,
@@ -3032,6 +3046,7 @@
     eraserAutoDeselect: false,
     autoAdvanceWriting: false,
     manualAdvanceSide: null,
+    writingPenThreshold: 0,
     autoAdvanceSpeed: 'normal',
     autoAdvanceDelayMs: null,
     eraserFilters: { pen: true, pencil: true, highlighter: true, tape: true },
@@ -3864,6 +3879,7 @@
     inkCanvas: document.getElementById('inkCanvas'),
     activeInkCanvas: document.getElementById('activeInkCanvas'),
     worldObjectsLayer: document.getElementById('worldObjectsLayer'),
+    worldLinksLayer: document.getElementById('worldLinksLayer'),
     eraserCursor: document.getElementById('eraserCursor'),
     colorDotCursor: document.getElementById('colorDotCursor'),
     lassoFloatingActions: document.getElementById('lassoFloatingActions'),
@@ -4013,7 +4029,7 @@
   }
 
   function clonePageContent(page) {
-    if (!page) return { strokes: [], shapes: [], texts: [], tapes: [], images: [] };
+    if (!page) return { strokes: [], shapes: [], texts: [], tapes: [], images: [], links: [] };
     return {
       strokes: (page.strokes || []).map(cloneStrokeFast),
       shapes: (page.shapes || []).map((sh) => ({
@@ -4030,7 +4046,8 @@
         ...tp,
         points: Array.isArray(tp.points) ? tp.points.map((p) => ({ x: p.x, y: p.y })) : undefined
       })),
-      images: (page.images || []).map((img) => ({ ...img }))
+      images: (page.images || []).map((img) => ({ ...img })),
+      links: (page.links || []).map((lk) => ({ ...lk, rect: { ...lk.rect }, target: { ...lk.target } }))
     };
   }
   function getPageHistory(pageId) {
@@ -4239,6 +4256,7 @@
       page.texts = restored.texts;
       page.tapes = restored.tapes;
       page.images = restored.images;
+      page.links = restored.links;
       invalidateStaticInkCache();
       clearLassoSelection();
       updateUndoRedoButtons();
@@ -4282,6 +4300,7 @@
       page.texts = restored.texts;
       page.tapes = restored.tapes;
       page.images = restored.images;
+      page.links = restored.links;
       invalidateStaticInkCache();
       clearLassoSelection();
       updateUndoRedoButtons();
@@ -4350,6 +4369,13 @@
       if (nextTransform !== lastAppliedWorldTransform) {
         lastAppliedWorldTransform = nextTransform;
         dom.worldObjectsLayer.style.transform = nextTransform;
+        if (dom.worldLinksLayer) {
+          dom.worldLinksLayer.style.transform = nextTransform;
+          // Trait et icône des liens gardent une taille constante à l'écran quel que soit le zoom
+          if (dom.worldLinksLayer.style && typeof dom.worldLinksLayer.style.setProperty === 'function') {
+            dom.worldLinksLayer.style.setProperty('--ink-link-inv-zoom', String(Math.round(1000 / Math.max(0.05, state.zoom)) / 1000));
+          }
+        }
       }
     }
   }
@@ -5101,6 +5127,8 @@
     penInRange: false,
     penPointerId: null,
     penTipDown: false,
+    hoverStartedAt: 0,
+    hoverTimer: null,
     pageId: null,
     anchorScreenX: null,
     lineOriginWorldX: null,
@@ -5120,6 +5148,7 @@
           if (parsed && typeof parsed === 'object') {
             state.autoAdvanceWriting = Boolean(parsed.enabled);
             if (!state.autoAdvanceWriting && ['left', 'right'].includes(parsed.manualSide)) state.manualAdvanceSide = parsed.manualSide;
+            state.writingPenThreshold = normalizeWritingPenThreshold(parsed.penThresholdPercent ?? (parsed.penThreshold === 2 ? 100 : parsed.penThreshold));
             state.autoAdvanceDelayMs = normalizeAutoAdvanceDelay(parsed.delayMs);
             if (parsed.speed === 'fast' || parsed.speed === 'normal' || parsed.speed === 'slow') {
               state.autoAdvanceSpeed = parsed.speed;
@@ -5137,6 +5166,7 @@
         localStorage.setItem(AUTO_ADVANCE_STORAGE_KEY, JSON.stringify({
           enabled: Boolean(state.autoAdvanceWriting),
           manualSide: state.manualAdvanceSide,
+          penThresholdPercent: state.writingPenThreshold,
           speed: state.autoAdvanceSpeed || 'normal',
           delayMs: state.autoAdvanceDelayMs
         }));
@@ -5195,6 +5225,7 @@
   function updateAutoAdvancePenPresence(e) {
     if (e.pointerType !== 'pen') return;
     const runtime = autoAdvanceRuntime;
+    const wasDown = runtime.penTipDown;
     if (e.type === 'pointerout') {
       // Un déplacement vers un autre élément ou une sortie pendant le tracé ne suffit pas.
       if (e.relatedTarget != null || runtime.penTipDown || runtime.penPointerId !== e.pointerId) return;
@@ -5205,9 +5236,36 @@
       if (e.type === 'pointerup' || e.type === 'pointercancel') runtime.penTipDown = false;
     }
     const inRange = e.type !== 'pointerout';
-    if (autoAdvanceRuntime.penInRange === inRange) return;
-    autoAdvanceRuntime.penInRange = inRange;
-    startAutoAdvanceDelay();
+    const rangeChanged = runtime.penInRange !== inRange;
+    if (!rangeChanged && wasDown === runtime.penTipDown) return;
+    runtime.penInRange = inRange;
+    runtime.hoverStartedAt = performance.now();
+    if (state.manualAdvanceSide && state.writingPenThreshold) syncWritingButtonAvailability();
+    if (rangeChanged) startAutoAdvanceDelay();
+  }
+
+  function normalizeWritingPenThreshold(value) {
+    return Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+  }
+
+  function writingButtonsBlocked() {
+    const percent = state.writingPenThreshold;
+    if (!percent || !autoAdvanceRuntime.penInRange) return false;
+    if (percent === 100 || autoAdvanceRuntime.penTipDown) return true;
+    return performance.now() - autoAdvanceRuntime.hoverStartedAt < (percent - 1) * 5;
+  }
+
+  function syncWritingButtonAvailability() {
+    clearTimeout(autoAdvanceRuntime.hoverTimer);
+    const blocked = writingButtonsBlocked();
+    if (blocked && state.manualAdvanceSide && !autoAdvanceRuntime.penTipDown && state.writingPenThreshold < 100) {
+      const remaining = (state.writingPenThreshold - 1) * 5 - (performance.now() - autoAdvanceRuntime.hoverStartedAt);
+      autoAdvanceRuntime.hoverTimer = setTimeout(syncWritingButtonAvailability, Math.max(1, Math.ceil(remaining)));
+    }
+    for (const id of ['btnWritingBack', 'btnWritingSpace', 'btnWritingNewLine']) {
+      const button = document.getElementById(id);
+      if (button) button.disabled = blocked;
+    }
   }
 
   function syncAutoAdvanceSwitchesUi() {
@@ -5225,6 +5283,16 @@
       controls.hidden = !state.manualAdvanceSide;
       controls.classList.toggle('on-right', state.manualAdvanceSide === 'right');
     }
+    const threshold = document.getElementById('settingsWritingPenThreshold');
+    if (threshold) {
+      threshold.value = String(state.writingPenThreshold);
+      threshold.disabled = !state.manualAdvanceSide;
+      const label = state.writingPenThreshold + ' %';
+      threshold.setAttribute('aria-valuetext', label);
+      const output = document.getElementById('writingPenThresholdValue');
+      if (output) output.textContent = label;
+    }
+    syncWritingButtonAvailability();
     const speedRow = document.getElementById('settingsAutoAdvanceSpeedRow');
     if (speedRow && speedRow.classList) {
       speedRow.classList.toggle('is-disabled', !enabled);
@@ -5444,20 +5512,44 @@
     return { action: 'none' };
   }
 
-  function moveWritingPage(newLine) {
+  function moveWritingPage(action) {
     const page = getActivePage();
-    if (!page || !state.manualAdvanceSide || state.readOnlyMode || state.isDrawing || state.isPanning || state.isPinching) return;
-    if (!manualWritingLine || manualWritingLine.pageId !== page.id) {
-      showToast('Écrivez un premier trait pour placer le curseur.');
-      return;
+    if (!page || !state.manualAdvanceSide || state.readOnlyMode || writingButtonsBlocked()) return;
+    if (state.isDrawing && ['pen', 'pencil', 'highlighter'].includes(state.tool) && !state.currentStrokeSnappedFromAutoShape) {
+      const stroke = state.currentStroke;
+      if (stroke?.points.length) {
+        cancelHoldShapeTimer();
+        page.strokes.push(stroke);
+        scheduleAutoAdvanceAfterStroke(stroke, page);
+        state.currentStroke = null;
+        state.predictedPoints = [];
+        state.drawingPausedOutsidePage = true;
+        state.lastOutsideRawPt = null;
+        invalidateStaticInkCache();
+        clearActiveCanvas();
+        scheduleSaveActivePage(page);
+      }
+    } else if (state.isDrawing) {
+      const stroke = state.currentStroke;
+      if (finalizeActiveDrawingOnCurrentPage()) {
+        scheduleAutoAdvanceAfterStroke(stroke, page);
+        invalidateStaticInkCache();
+        clearActiveCanvas();
+      }
     }
+    if (!manualWritingLine || manualWritingLine.pageId !== page.id) {
+      const anchorX = getCachedViewportRect().width * 0.35;
+      const originX = (anchorX - state.panX) / state.zoom;
+      manualWritingLine = { pageId: page.id, originX, anchorX, cursorX: originX };
+    }
+    const newLine = action === 'newline';
     const line = manualWritingLine;
     const spacing = getVisiblePaperSpacing(page);
     const metrics = getAutoAdvancePageMetrics(page, spacing);
     const step = metrics.snapGridStep || spacing;
     const cursorScreenX = line.cursorX * state.zoom + state.panX;
-    const targetX = newLine ? line.originX : line.cursorX + step * 0.45;
-    const anchorX = newLine ? cursorScreenX : Math.min(cursorScreenX, line.anchorX);
+    const targetX = newLine ? line.originX : line.cursorX + (action === 'back' ? -1 : 1) * step * 0.45;
+    const anchorX = action === 'space' ? Math.min(cursorScreenX, line.anchorX) : cursorScreenX;
     const panY = newLine ? state.panY - step * state.zoom : state.panY;
     animateViewportTo(state.zoom, anchorX - targetX * state.zoom, panY, 0);
     line.cursorX = targetX;
@@ -5780,6 +5872,7 @@
     activeTextEditorCommitFn = null;
     const page = getActivePage();
     dom.worldObjectsLayer.innerHTML = '';
+    renderPageLinksOverlay();
     if (!page) {
       updateTextEditFloatingBar();
       return;
@@ -7276,10 +7369,61 @@
     return null;
   }
 
+  function supportsSmoothShapeAnchors(type) {
+    return ['line', 'arrow', 'polyline', 'triangle', 'diamond', 'polygon'].includes(type);
+  }
+
+  function supportsShapeCornerStyle(type) {
+    return supportsSmoothShapeAnchors(type) || type === 'rect' || type === 'roundedRect' || type === 'elbowArrow';
+  }
+
+  function getSmoothShapeSegments(sh, verts, closed) {
+    if (!sh.smoothAnchors || !verts || verts.length < 3) return null;
+    const n = verts.length;
+    const tangents = verts.map((v, i) => {
+      const prev = verts[closed ? (i + n - 1) % n : Math.max(0, i - 1)];
+      const next = verts[closed ? (i + 1) % n : Math.min(n - 1, i + 1)];
+      const dx = next.x - prev.x, dy = next.y - prev.y;
+      const before = Math.hypot(v.x - prev.x, v.y - prev.y);
+      const after = Math.hypot(next.x - v.x, next.y - v.y);
+      const length = prev === v || next === v ? before + after : Math.min(before, after);
+      const scale = length / (3 * (Math.hypot(dx, dy) || 1));
+      return { x: dx * scale, y: dy * scale };
+    });
+    return Array.from({ length: closed ? n : n - 1 }, (_, i) => {
+      const j = (i + 1) % n;
+      const start = verts[i], end = verts[j];
+      return {
+        start,
+        control1: { x: start.x + tangents[i].x, y: start.y + tangents[i].y },
+        control2: { x: end.x - tangents[j].x, y: end.y - tangents[j].y },
+        end
+      };
+    });
+  }
+
+  function getShapeOutlineVertices(sh, verts, closed) {
+    const segments = getSmoothShapeSegments(sh, verts, closed);
+    if (!segments) return verts;
+    const outline = [verts[0]];
+    for (const { start, control1, control2, end } of segments) {
+      outline.push(...sampleCubicBezierUniform(start, control1, control2, end, 17).slice(1));
+    }
+    if (closed) outline.pop();
+    return outline;
+  }
+
   function getShapeBoundingBox(sh) {
-    if (Array.isArray(sh.vertices) && sh.vertices.length >= 2) {
+    const vertices = sh.smoothAnchors && supportsSmoothShapeAnchors(sh.type)
+      ? getShapeVertices(sh) : sh.vertices;
+    if (Array.isArray(vertices) && vertices.length >= 2) {
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-      for (const v of sh.vertices) {
+      const segments = supportsSmoothShapeAnchors(sh.type)
+        ? getSmoothShapeSegments(sh, vertices, sh.type !== 'polyline') : null;
+      const boundsPoints = segments
+        ? vertices.concat(segments.flatMap(({ control1, control2 }) => [control1, control2]))
+        : vertices;
+      for (const v of boundsPoints) {
         if (v.x < minX) minX = v.x;
         if (v.y < minY) minY = v.y;
         if (v.x > maxX) maxX = v.x;
@@ -7328,8 +7472,8 @@
     if (sh.type === 'line' || sh.type === 'arrow') {
       return pointToSegmentDist({ x: wx, y: wy }, { x: sh.x1, y: sh.y1 }, { x: sh.x2, y: sh.y2 }) <= thr;
     }
-    if (sh.type === 'triangle' || sh.type === 'polygon') {
-      const verts = getShapeVertices(sh);
+    if (sh.type === 'triangle' || sh.type === 'polygon' || sh.type === 'diamond') {
+      const verts = getShapeOutlineVertices(sh, getShapeVertices(sh), true);
       if (!verts || verts.length < 3) return false;
       for (let i = 0; i < verts.length; i++) {
         if (pointToSegmentDist({ x: wx, y: wy }, verts[i], verts[(i + 1) % verts.length]) <= thr) return true;
@@ -7337,7 +7481,7 @@
       return Boolean(sh.filled && pointInPolygon(wx, wy, verts));
     }
     if (sh.type === 'polyline') {
-      const verts = getShapeVertices(sh);
+      const verts = getShapeOutlineVertices(sh, getShapeVertices(sh), false);
       if (!verts || verts.length < 2) return false;
       for (let i = 1; i < verts.length; i++) {
         if (pointToSegmentDist({ x: wx, y: wy }, verts[i - 1], verts[i]) <= thr) return true;
@@ -7377,13 +7521,6 @@
         return Math.abs(Math.abs(lx) - hw) <= thr || Math.abs(Math.abs(ly) - hh) <= thr;
       }
       return false;
-    }
-    if (sh.type === 'diamond') {
-      const verts = getShapeVertices(sh);
-      for (let i = 0; i < verts.length; i++) {
-        if (pointToSegmentDist({ x: wx, y: wy }, verts[i], verts[(i + 1) % verts.length]) <= thr) return true;
-      }
-      return Boolean(sh.filled && pointInPolygon(wx, wy, verts));
     }
     if (sh.type === 'elbowArrow') {
       const midY = Number.isFinite(sh.elbowMidY) ? sh.elbowMidY : (sh.y1 + sh.y2) * 0.5;
@@ -7516,6 +7653,19 @@
     }
   }
 
+  function traceEditableShapePath(targetCtx, shape, verts, closed) {
+    const segments = getSmoothShapeSegments(shape, verts, closed);
+    if (!segments) {
+      tracePolygonPath(targetCtx, verts, shape.roundedCorners !== false, closed);
+      return;
+    }
+    targetCtx.moveTo(verts[0].x, verts[0].y);
+    for (const { control1, control2, end } of segments) {
+      targetCtx.bezierCurveTo(control1.x, control1.y, control2.x, control2.y, end.x, end.y);
+    }
+    if (closed) targetCtx.closePath();
+  }
+
   function drawGeometricShape(targetCtx, shape, isSelected = false, isPaperDark = false) {
     targetCtx.save();
     if (shape.isHighlighter) {
@@ -7630,13 +7780,6 @@
       const effEnd = endArrow !== 'none' ? endArrow : 'open';
       if (startArrow !== 'none') drawShapeArrowhead(targetCtx, x1, y1, startAng, startArrow, strokeSz, strokeCol);
       drawShapeArrowhead(targetCtx, x2, y2, ang, effEnd, strokeSz, strokeCol);
-    } else if (type === 'diamond') {
-      const verts = getShapeVertices(shape);
-      if (verts && verts.length >= 4) {
-        tracePolygonPath(targetCtx, verts, isRounded, true);
-        if (filled) targetCtx.fill();
-        targetCtx.stroke();
-      }
     } else if (type === 'roundedRect') {
       const cx = (x1 + x2) * 0.5, cy = (y1 + y2) * 0.5;
       const rw = Math.abs(x2 - x1), rh = Math.abs(y2 - y1);
@@ -7650,17 +7793,17 @@
       if (filled) targetCtx.fill();
       targetCtx.stroke();
       targetCtx.restore();
-    } else if (type === 'triangle' || type === 'polygon') {
+    } else if (type === 'triangle' || type === 'polygon' || type === 'diamond') {
       const verts = getShapeVertices(shape);
-      if (verts && verts.length >= 3) {
-        tracePolygonPath(targetCtx, verts, isRounded, true);
+      if (verts && verts.length >= (type === 'diamond' ? 4 : 3)) {
+        traceEditableShapePath(targetCtx, shape, verts, true);
         if (filled) targetCtx.fill();
         targetCtx.stroke();
       }
     } else if (type === 'polyline') {
       const verts = getShapeVertices(shape);
       if (verts && verts.length >= 2) {
-        tracePolygonPath(targetCtx, verts, isRounded, false);
+        traceEditableShapePath(targetCtx, shape, verts, false);
         targetCtx.stroke();
         if (startArrow !== 'none') {
           const a0 = Math.atan2(verts[0].y - verts[1].y, verts[0].x - verts[1].x);
@@ -9411,7 +9554,7 @@
       return Math.abs(lx) <= hw + pad * 0.4 && Math.abs(ly) <= hh + pad * 0.4;
     }
     if (sh.type === 'triangle' || sh.type === 'diamond' || sh.type === 'polygon') {
-      const verts = getClosedShapePolygonVertices(sh);
+      const verts = getShapeOutlineVertices(sh, getClosedShapePolygonVertices(sh), true);
       return Boolean(verts && verts.length >= 3 && pointInPolygon(wx, wy, verts));
     }
     return false;
@@ -9427,6 +9570,20 @@
   }
 
   function getShapeEditHandles(sh) {
+    const handles = getShapeControlHandles(sh);
+    if (sh && !handles.some((handle) => handle.kind === 'rotate')) {
+      const bounds = getShapeBoundingBox(sh);
+      handles.push({
+        id: 'rotate',
+        kind: 'rotate',
+        x: (bounds.minX + bounds.maxX) / 2,
+        y: bounds.minY - 26 / Math.max(0.35, state.zoom || 1)
+      });
+    }
+    return handles;
+  }
+
+  function getShapeControlHandles(sh) {
     if (!sh) return [];
     const z = Math.max(0.35, state.zoom || 1);
     if (sh.type === 'line' || sh.type === 'arrow') {
@@ -9480,18 +9637,23 @@
       // Poignées "+" au milieu des segments (GoodNotes pillInsertHandle / shapesAddRemoveControlPointsEnabled)
       if (verts.length >= 2 && verts.length < 12) {
         const isClosedPoly = sh.type !== 'polyline';
+        const segments = getSmoothShapeSegments(sh, verts, isClosedPoly);
         const segCount = isClosedPoly ? verts.length : verts.length - 1;
         const minSegLen = 36 / z;
         for (let i = 0; i < segCount; i++) {
           const a = verts[i];
           const b = verts[(i + 1) % verts.length];
           if (Math.hypot(b.x - a.x, b.y - a.y) >= minSegLen) {
+            const segment = segments?.[i];
+            const mid = segment
+              ? sampleCubicBezierUniform(a, segment.control1, segment.control2, b, 3)[1]
+              : { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
             handles.push({
               id: `ins:${i}`,
               kind: 'insertVertex',
               insertAfter: i,
-              x: (a.x + b.x) * 0.5,
-              y: (a.y + b.y) * 0.5
+              x: mid.x,
+              y: mid.y
             });
           }
         }
@@ -9590,7 +9752,6 @@
     // Poignées blanches cerclées bleu GoodNotes + poignées "+" d'insertion de points de contrôle
     targetCtx.setLineDash([]);
     const r = 5.4 / z;
-    const rotR = 6.2 / z;
     const insR = 4.4 / z;
     const activeHandleId = state.shapeEditDrag ? state.shapeEditDrag.handleId : null;
     for (let i = 0; i < handles.length; i++) {
@@ -9598,16 +9759,14 @@
       const isInsert = h.kind === 'insertVertex' || h.kind === 'insertControlPoint';
       const isSelectedVert = h.kind === 'vertex' && state.selectedShapeVertexIndex === h.index;
       const isActive = activeHandleId && activeHandleId === h.id;
-      const rad = h.kind === 'rotate' ? rotR : (isInsert ? insR : (isActive || isSelectedVert ? r * 1.22 : r));
+      const rad = isInsert ? insR : (isActive || isSelectedVert ? r * 1.22 : r);
+      if (h.kind === 'rotate') {
+        drawRotationHandle(targetCtx, h.x, h.y, z);
+        continue;
+      }
       targetCtx.beginPath();
       targetCtx.arc(h.x, h.y, rad, 0, Math.PI * 2);
-      if (h.kind === 'rotate') {
-        targetCtx.fillStyle = '#0072ce';
-        targetCtx.fill();
-        targetCtx.lineWidth = 1.8 / z;
-        targetCtx.strokeStyle = '#ffffff';
-        targetCtx.stroke();
-      } else if (isInsert) {
+      if (isInsert) {
         targetCtx.fillStyle = 'rgba(255, 255, 255, 0.92)';
         targetCtx.fill();
         targetCtx.lineWidth = 1.35 / z;
@@ -9640,6 +9799,30 @@
     targetCtx.restore();
   }
 
+  function drawRotationHandle(ctx, x, y, zoom) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1 / zoom, 1 / zoom);
+    ctx.fillStyle = '#1d4ed8';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.arc(0, 0, 4, 0, Math.PI * 1.65);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(1, -6);
+    ctx.lineTo(3, -3);
+    ctx.lineTo(0, -2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function updateShapeEditFloatingBar() {
     const bar = dom.shapeEditFloatingBar;
     if (!bar) return;
@@ -9656,9 +9839,19 @@
     const customCol = document.getElementById('shapeEditCustomColor');
     const deformVertsBtn = document.getElementById('btnShapeEditDeformVerts');
     const removePtBtn = document.getElementById('btnShapeEditRemovePoint');
+    const cornerGroup = document.getElementById('shapeEditCornerGroup');
+    const cornerSelect = document.getElementById('shapeEditCornerStyle');
+    const smoothOption = document.getElementById('shapeEditSmoothOption');
 
     if (closedGrp) closedGrp.classList.toggle('hidden', !isClosed);
     if (openGrp) openGrp.classList.toggle('hidden', isClosed);
+    const canSmooth = supportsSmoothShapeAnchors(sh.type);
+    if (cornerGroup) cornerGroup.classList.toggle('hidden', !supportsShapeCornerStyle(sh.type));
+    if (smoothOption) smoothOption.hidden = !canSmooth;
+    if (cornerSelect) {
+      cornerSelect.value = canSmooth && sh.smoothAnchors ? 'smooth'
+        : sh.roundedCorners === false ? 'sharp' : 'rounded';
+    }
     if (fillBtn) {
       fillBtn.style.display = isClosed ? '' : 'none';
       fillBtn.classList.toggle('active', Boolean(sh.filled));
@@ -9694,14 +9887,15 @@
     const topMidX = ((bb.minX + bb.maxX) * 0.5) * state.zoom + state.panX;
     const topY = bb.minY * state.zoom + state.panY;
     const botY = bb.maxY * state.zoom + state.panY;
-    const clampedX = Math.max(185, Math.min(Math.max(185, vpRect.width - 185), topMidX));
+    bar.classList.remove('hidden');
+    const margin = Math.min(vpRect.width * 0.5, bar.offsetWidth * 0.5 + 8);
+    const clampedX = Math.max(margin, Math.min(vpRect.width - margin, topMidX));
     let barY = topY - 18;
     if (barY < 74) {
-      barY = Math.min(vpRect.height - 20, botY + 52);
+      barY = Math.min(vpRect.height - 20, botY + bar.offsetHeight + 12);
     }
     bar.style.left = `${clampedX}px`;
     bar.style.top = `${barY}px`;
-    bar.classList.remove('hidden');
   }
 
   function convertSelectedShapeType(newType) {
@@ -9755,6 +9949,61 @@
     return true;
   }
 
+  function getRotationDragAngle(cx, cy, start, point, initialAngle = 0) {
+    const delta = Math.atan2(point.y - cy, point.x - cx) - Math.atan2(start.y - cy, start.x - cx);
+    if (Math.abs(delta) < 1e-8) return 0;
+    const angle = initialAngle + delta;
+    const step = Math.PI / 4;
+    const nearest = Math.round(angle / step) * step;
+    return Math.abs(angle - nearest) < Math.PI / 45 ? nearest - initialAngle : delta;
+  }
+
+  function makePointRotation(cx, cy, angle) {
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    return ({ x, y }) => ({
+      x: cx + (x - cx) * cos - (y - cy) * sin,
+      y: cy + (x - cx) * sin + (y - cy) * cos
+    });
+  }
+
+  function rotateShapeFromSnapshot(shape, original, angle, rotatePoint) {
+    shape.type = original.type;
+    shape.endArrow = original.endArrow;
+    if (shape.type === 'rect' || shape.type === 'roundedRect' || shape.type === 'ellipse') {
+      const { cx, cy, angle: originalAngle } = getClosedShapeLocalFrame(original);
+      const center = rotatePoint({ x: cx, y: cy });
+      shape.x1 = original.x1 + (center.x - cx); shape.x2 = original.x2 + (center.x - cx);
+      shape.y1 = original.y1 + (center.y - cy); shape.y2 = original.y2 + (center.y - cy);
+      shape.angle = originalAngle + angle;
+      return;
+    }
+    const start = { x: original.x1, y: original.y1 };
+    const end = { x: original.x2, y: original.y2 };
+    let vertices = getShapeVertices(original);
+    if (angle && original.type === 'elbowArrow') {
+      const middleY = original.elbowMidY ?? (start.y + end.y) / 2;
+      vertices = [start, { x: start.x, y: middleY }, { x: end.x, y: middleY }, end];
+    } else if (angle && original.type === 'curvedArrow' && !original.curveCtrl) {
+      const bend = (end.y - start.y) * 0.65;
+      vertices = sampleCubicBezierUniform(start, { x: start.x, y: start.y + bend }, { x: end.x, y: end.y - bend }, end, 24);
+    }
+    if (vertices) {
+      if (original.type === 'elbowArrow' || original.type === 'curvedArrow') {
+        shape.type = 'polyline';
+        if (!shape.endArrow || shape.endArrow === 'none') shape.endArrow = 'open';
+      }
+      shape.vertices = vertices.map(rotatePoint);
+      const box = getShapeBoundingBox(shape);
+      shape.x1 = box.minX; shape.y1 = box.minY;
+      shape.x2 = box.maxX; shape.y2 = box.maxY;
+    } else {
+      delete shape.vertices;
+      const a = rotatePoint(start), b = rotatePoint(end);
+      shape.x1 = a.x; shape.y1 = a.y; shape.x2 = b.x; shape.y2 = b.y;
+      if (original.curveCtrl) shape.curveCtrl = rotatePoint(original.curveCtrl);
+    }
+  }
+
   function applyShapeEditDrag(sh, orig, drag, worldPt, page) {
     if (!sh || !orig || !drag) return;
     const dx = worldPt.x - drag.startWorld.x;
@@ -9781,24 +10030,12 @@
     }
 
     if (drag.mode === 'rotate') {
-      const { cx, cy } = getClosedShapeLocalFrame(orig);
-      let ang = Math.atan2(worldPt.y - cy, worldPt.x - cx) + Math.PI / 2;
-      const step = Math.PI / 4;
-      const nearest = Math.round(ang / step) * step;
-      if (Math.abs(ang - nearest) < (4 * Math.PI) / 180) ang = nearest;
-      if (sh.type === 'triangle' || sh.type === 'diamond' || sh.type === 'polygon') {
-        const baseVerts = Array.isArray(orig.vertices) ? orig.vertices : (getShapeVertices(orig) || []);
-        if (baseVerts.length >= 3) {
-          const cosA = Math.cos(ang), sinA = Math.sin(ang);
-          sh.vertices = baseVerts.map((v) => {
-            const vx = v.x - cx, vy = v.y - cy;
-            return { x: cx + vx * cosA - vy * sinA, y: cy + vx * sinA + vy * cosA };
-          });
-          const bb = getShapeBoundingBox(sh);
-          sh.x1 = bb.minX; sh.y1 = bb.minY; sh.x2 = bb.maxX; sh.y2 = bb.maxY;
-        }
-      } else {
-        sh.angle = ang;
+      const { cx, cy, angle: initialAngle } = getClosedShapeLocalFrame(orig);
+      const delta = getRotationDragAngle(cx, cy, drag.startWorld, worldPt, initialAngle);
+      rotateShapeFromSnapshot(sh, orig, delta, makePointRotation(cx, cy, delta));
+      if (isConnectorShape(sh)) {
+        delete sh.startConnection;
+        delete sh.endConnection;
       }
       updateConnectedShapesForPage(page, new Set([sh.id]));
       return;
@@ -10032,8 +10269,7 @@
 
   function isOverlayEntityTransformActive() {
     return Boolean(
-      state.lassoAction === 'move' ||
-      state.lassoAction === 'scale' ||
+      isLassoTransformActive() ||
       state.shapeEditDrag
     );
   }
@@ -10043,7 +10279,7 @@
     let baseSet = null;
     if (state.shapeEditDrag && state.selectedShapeId) {
       baseSet = new Set([state.selectedShapeId]);
-    } else if ((state.lassoAction === 'move' || state.lassoAction === 'scale') && state.selectedIds.shapes.size > 0) {
+    } else if (isLassoTransformActive() && state.selectedIds.shapes.size > 0) {
       baseSet = new Set(state.selectedIds.shapes);
     }
     if (!baseSet || baseSet.size === 0) return null;
@@ -10144,7 +10380,7 @@
     if (overlayTransformActive) {
       const movingShapes = getMovingShapeIdsForPage(page);
       const isLassoMove = state.lassoAction === 'move' && state.lassoInitialSnapshot && state.lassoLiveMoveDelta;
-      const isLassoTransform = state.lassoAction === 'move' || state.lassoAction === 'scale';
+      const isLassoTransform = isLassoTransformActive();
       const snapStrokes = isLassoMove ? state.lassoInitialSnapshot.strokes : null;
       const moveDx = isLassoMove ? state.lassoLiveMoveDelta.dx : 0;
       const moveDy = isLassoMove ? state.lassoLiveMoveDelta.dy : 0;
@@ -10415,7 +10651,7 @@
     const hasSelectedStrokes = state.selectedIds.strokes.size > 0;
     const hasSelectedShapes = state.selectedIds.shapes.size > 0;
     const isActivePage = getActivePage() === page;
-    const excludeMovingStrokes = Boolean(isActivePage && (state.lassoAction === 'move' || state.lassoAction === 'scale') && hasSelectedStrokes);
+    const excludeMovingStrokes = Boolean(isActivePage && isLassoTransformActive() && hasSelectedStrokes);
     const excludeMovingShapesSet = isActivePage && isOverlayEntityTransformActive() ? getMovingShapeIdsForPage(page) : null;
     const clipBounded = isBoundedPage(page);
     if (clipBounded) {
@@ -10993,6 +11229,7 @@
         targetCtx.fill();
         targetCtx.stroke();
       });
+      if (canRotateLassoSelection()) drawRotationHandle(targetCtx, b.minX, b.minY, Math.max(0.25, state.zoom));
       targetCtx.restore();
     }
   }
@@ -11403,10 +11640,12 @@
     const label = document.getElementById('pdfLinkBackLabel');
     if (!pill) return;
     const top = pdfNavHistoryStack.length > 0 ? pdfNavHistoryStack[pdfNavHistoryStack.length - 1] : null;
-    const visible = Boolean(top && top.notebookId === state.activeNotebookId && top.pageId !== state.activePageId);
+    const visible = Boolean(top && (top.notebookId !== state.activeNotebookId || top.pageId !== state.activePageId));
     pill.classList.toggle('hidden', !visible);
     if (visible && label) {
-      label.textContent = `Revenir p. ${top.pageNumber}`;
+      label.textContent = top.notebookId === state.activeNotebookId
+        ? `Revenir p. ${top.pageNumber}`
+        : `Revenir à « ${top.notebookTitle || 'Cahier'} » p. ${top.pageNumber}`;
     }
   }
 
@@ -11416,8 +11655,14 @@
       updatePdfLinkBackPillUi();
       return false;
     }
-    if (top.notebookId === state.activeNotebookId) {
+    const srcPages = (state.pagesByNotebook.get(top.notebookId) || []).filter((p) => !p.trashedAt);
+    const srcNotebook = (state.notebooks || []).find((n) => n.id === top.notebookId && !n.trashedAt);
+    if (!srcNotebook || !srcPages.some((p) => p.id === top.pageId)) {
+      showToast('La page d’origine n’existe plus');
+    } else if (top.notebookId === state.activeNotebookId) {
       selectPage(top.pageId);
+    } else {
+      openNotebookInTab(top.notebookId, true, top.pageId);
     }
     updatePdfLinkBackPillUi();
     return true;
@@ -11470,6 +11715,419 @@
       targetCtx.strokeRect(r.x, r.y, r.w, r.h);
     }
     targetCtx.restore();
+  }
+
+  // >>> MODULE: src/07d-page-links.js
+  // ============================================================================
+  // 11E. LIENS ENTRE PAGES ET ENTRE CAHIERS (zone liée depuis une sélection au Lasso)
+  // ============================================================================
+  //
+  // Un lien est stocké dans la page : { id, rect: { x, y, w, h } (coordonnées monde), target: { notebookId, pageId } }.
+  // Il est affiché par une couche DOM (#worldLinksLayer, sans événement de pointeur) : le cache bitmap statique
+  // de #inkCanvas n'est jamais invalidé par un lien. L'activation passe par un appui bref (clic, doigt) détecté
+  // dans les gestionnaires de pointeur ; le stylet en mode stylo n'est jamais détourné de l'écriture.
+
+  const PAGE_LINK_TAP_MAX_MS = 700;
+  const PAGE_LINK_TAP_MAX_TRAVEL_PX = 8;
+  const PAGE_LINK_RECT_TOLERANCE = 2;
+  const PAGE_LINK_ICON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>';
+
+  let pageLinkTapCandidate = null;
+  let pageLinkDraft = null;
+  const pageLinkElementById = new Map();
+
+  function getPageLinks(page) {
+    return page && Array.isArray(page.links) ? page.links : [];
+  }
+
+  function sanitizePageLinks(rawLinks) {
+    if (!Array.isArray(rawLinks)) return [];
+    const out = [];
+    for (const lk of rawLinks) {
+      if (!lk || !lk.rect || !lk.target || !lk.target.notebookId || !lk.target.pageId) continue;
+      const { x, y, w, h } = lk.rect;
+      if (![x, y, w, h].every(Number.isFinite)) continue;
+      out.push({
+        id: lk.id || createUid('lnk'),
+        rect: { x, y, w: Math.max(4, w), h: Math.max(4, h) },
+        target: { notebookId: lk.target.notebookId, pageId: lk.target.pageId }
+      });
+    }
+    return out;
+  }
+
+  /** Liens dont la zone est entièrement contenue dans la sélection Lasso courante (ils suivent la sélection). */
+  function getPageLinksCoveredBySelection(page = getActivePage()) {
+    const b = state.selectionBounds;
+    if (!page || !b || !hasAnyLassoSelection()) return [];
+    const tol = PAGE_LINK_RECT_TOLERANCE;
+    return getPageLinks(page).filter((lk) => {
+      const r = lk.rect;
+      return r.x >= b.minX - tol && r.y >= b.minY - tol && r.x + r.w <= b.maxX + tol && r.y + r.h <= b.maxY + tol;
+    });
+  }
+
+  function isSameLinkRect(a, b) {
+    const tol = PAGE_LINK_RECT_TOLERANCE;
+    return Math.abs(a.x - b.x) <= tol && Math.abs(a.y - b.y) <= tol && Math.abs(a.w - b.w) <= tol && Math.abs(a.h - b.h) <= tol;
+  }
+
+  /** Pages hôtes visibles : la page active seule, ou toute la pile en format feuille empilée (A4, PDF). */
+  function getPageLinkHosts(activePage = getActivePage()) {
+    if (!activePage) return [];
+    const stack = typeof getBoundedStackInfo === 'function' ? getBoundedStackInfo(activePage) : null;
+    if (stack && stack.items.length > 1) {
+      return stack.items.map((it) => ({ page: it.page, relX: it.relX, relY: it.relY }));
+    }
+    return [{ page: activePage, relX: 0, relY: 0 }];
+  }
+
+  function findPageLinkAtWorldPoint(wx, wy, activePage = getActivePage()) {
+    const hosts = getPageLinkHosts(activePage);
+    for (const host of hosts) {
+      const links = getPageLinks(host.page);
+      for (let i = links.length - 1; i >= 0; i--) {
+        const r = links[i].rect;
+        const lx = wx - host.relX;
+        const ly = wy - host.relY;
+        if (lx >= r.x && lx <= r.x + r.w && ly >= r.y && ly <= r.y + r.h) {
+          return { link: links[i], page: host.page };
+        }
+      }
+    }
+    return null;
+  }
+
+  function resolvePageLinkTarget(link) {
+    const target = link && link.target;
+    if (!target) return { status: 'invalid' };
+    const nb = (state.notebooks || []).find((n) => n.id === target.notebookId && !n.trashedAt);
+    if (!nb) return { status: 'missing-notebook' };
+    const pages = (state.pagesByNotebook.get(nb.id) || []).filter((p) => !p.trashedAt);
+    const idx = pages.findIndex((p) => p.id === target.pageId);
+    if (idx < 0) return { status: 'missing-page', notebook: nb };
+    return { status: 'ok', notebook: nb, page: pages[idx], pageNumber: idx + 1 };
+  }
+
+  function describePageLinkTarget(link) {
+    const res = resolvePageLinkTarget(link);
+    if (res.status !== 'ok') return 'Cible supprimée';
+    const sameNb = res.notebook.id === state.activeNotebookId;
+    return sameNb ? `Page ${res.pageNumber}` : `${res.notebook.title || 'Cahier'} — page ${res.pageNumber}`;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Création / retrait
+  // ---------------------------------------------------------------------------
+  function createPageLinkOnPage(page, bounds, target) {
+    if (!page || !bounds || !target || !target.notebookId || !target.pageId) return null;
+    if (target.notebookId === state.activeNotebookId && target.pageId === page.id) {
+      showToast('Choisissez une autre page que celle-ci');
+      return null;
+    }
+    const rect = {
+      x: Math.round(bounds.minX * 100) / 100,
+      y: Math.round(bounds.minY * 100) / 100,
+      w: Math.max(8, Math.round((bounds.maxX - bounds.minX) * 100) / 100),
+      h: Math.max(8, Math.round((bounds.maxY - bounds.minY) * 100) / 100)
+    };
+    if (!Array.isArray(page.links)) page.links = [];
+    pushHistorySnapshot(page);
+    let link = page.links.find((lk) => isSameLinkRect(lk.rect, rect));
+    if (link) {
+      link.target = { notebookId: target.notebookId, pageId: target.pageId };
+    } else {
+      link = { id: createUid('lnk'), rect, target: { notebookId: target.notebookId, pageId: target.pageId } };
+      page.links.push(link);
+    }
+    renderPageLinksOverlay();
+    if (typeof syncGnLassoSubBarUi === 'function') syncGnLassoSubBarUi();
+    updateLassoFloatingBarPosition();
+    scheduleSaveActivePage(page);
+    return link;
+  }
+
+  function removePageLinksInLassoSelection() {
+    const page = getActivePage();
+    const covered = getPageLinksCoveredBySelection(page);
+    if (!page || covered.length === 0) {
+      showToast('Aucun lien dans la sélection');
+      return 0;
+    }
+    pushHistorySnapshot(page);
+    const ids = new Set(covered.map((lk) => lk.id));
+    page.links = getPageLinks(page).filter((lk) => !ids.has(lk.id));
+    renderPageLinksOverlay();
+    if (typeof syncGnLassoSubBarUi === 'function') syncGnLassoSubBarUi();
+    updateLassoFloatingBarPosition();
+    scheduleSaveActivePage(page);
+    showToast(covered.length > 1 ? 'Liens retirés' : 'Lien retiré');
+    return covered.length;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Sélecteur cahier -> page (réutilise le sélecteur de cahiers/dossiers de la vue divisée)
+  // ---------------------------------------------------------------------------
+  function openPageLinkPicker(anchorId = 'btnGnLassoLink') {
+    const page = getActivePage();
+    if (!page || !state.selectionBounds || !hasAnyLassoSelection()) {
+      showToast('Sélectionnez d\'abord une zone au Lasso');
+      return false;
+    }
+    pageLinkDraft = { pageId: page.id, bounds: { ...state.selectionBounds } };
+    state.splitView.pickerAnchorId = anchorId;
+    state.splitView.linkPickNotebookId = null;
+    openSplitNotebookPopover('link');
+    return true;
+  }
+
+  function commitPageLinkFromPicker(notebookId, pageId) {
+    const draft = pageLinkDraft;
+    pageLinkDraft = null;
+    const page = getActivePage();
+    if (!draft || !page || page.id !== draft.pageId) {
+      showToast('La sélection a changé : recommencez');
+      return null;
+    }
+    const link = createPageLinkOnPage(page, draft.bounds, { notebookId, pageId });
+    if (link) showToast('Lien créé');
+    return link;
+  }
+
+  function cancelPageLinkPicker() {
+    pageLinkDraft = null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Activation (appui bref) et navigation
+  // ---------------------------------------------------------------------------
+  function activatePageLink(link, sourcePage = getActivePage()) {
+    if (!link) return false;
+    const res = resolvePageLinkTarget(link);
+    if (res.status !== 'ok') {
+      showToast(res.status === 'missing-notebook'
+        ? 'Le cahier lié n’existe plus'
+        : (res.status === 'missing-page' ? 'La page liée n’existe plus' : 'Lien invalide'));
+      return false;
+    }
+    if (res.notebook.id === state.activeNotebookId && sourcePage && res.page.id === sourcePage.id) {
+      showToast('Ce lien pointe vers la page actuelle');
+      return true;
+    }
+    if (sourcePage) {
+      const srcPages = getActiveNotebookPages();
+      const srcIdx = srcPages.findIndex((p) => p.id === sourcePage.id);
+      const srcNb = getActiveNotebook();
+      pdfNavHistoryStack.push({
+        notebookId: state.activeNotebookId,
+        notebookTitle: (srcNb && srcNb.title) || 'Cahier',
+        pageId: sourcePage.id,
+        pageNumber: sourcePage.pdfPageNumber || (srcIdx >= 0 ? srcIdx + 1 : 1)
+      });
+      if (pdfNavHistoryStack.length > 20) pdfNavHistoryStack.shift();
+    }
+    if (res.notebook.id !== state.activeNotebookId) {
+      openNotebookInTab(res.notebook.id, true, res.page.id);
+    } else {
+      selectPage(res.page.id);
+    }
+    updatePdfLinkBackPillUi();
+    return true;
+  }
+
+  function isPageLinkTapEligible(e) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return false;
+    if (e.pointerType === 'pen' && (e.buttons & ~1) !== 0) return false;
+    if (state.temporaryLassoOverride || state.temporaryEraserOverride || state.colorWheelOpen) return false;
+    if (state.readOnlyMode) return true;
+    // Un doigt déplace toujours la page : un appui bref sur la zone liée l'ouvre
+    if (e.pointerType === 'touch') return true;
+    const tool = state.tool;
+    if (e.pointerType === 'mouse') {
+      return tool === 'pan' || tool === 'pen' || tool === 'pencil' || tool === 'highlighter' ||
+        (tool === 'lasso' && !hasAnyLassoSelection());
+    }
+    // Stylet : l'écriture reste prioritaire, seul l'outil Main (ou le mode lecture seule) ouvre un lien
+    return e.pointerType === 'pen' && tool === 'pan';
+  }
+
+  /** Appelé à l'appui : mémorise un lien potentiellement touché, sans rien modifier du geste en cours. */
+  function beginPageLinkTap(e) {
+    pageLinkTapCandidate = null;
+    const page = getActivePage();
+    if (!page || !isPageLinkTapEligible(e)) return;
+    const hasAnyLink = getPageLinkHosts(page).some((h) => getPageLinks(h.page).length > 0);
+    if (!hasAnyLink) return;
+    const pt = screenToWorld(e.clientX, e.clientY);
+    const hit = findPageLinkAtWorldPoint(pt.x, pt.y, page);
+    if (!hit) return;
+    pageLinkTapCandidate = {
+      pointerId: e.pointerId,
+      linkId: hit.link.id,
+      pageId: hit.page.id,
+      x: e.clientX,
+      y: e.clientY,
+      t: (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()
+    };
+  }
+
+  function cancelPageLinkTap() {
+    pageLinkTapCandidate = null;
+  }
+
+  /**
+   * Appelé au relâchement : si c'était un appui bref immobile sur un lien, annule le geste commencé
+   * (déplacement de page, point d'encre, lasso) et ouvre la cible. Renvoie true si le lien a été activé.
+   */
+  function finishPageLinkTap(e) {
+    const cand = pageLinkTapCandidate;
+    if (!cand) return false;
+    if (e.pointerId !== undefined && e.pointerId !== cand.pointerId) return false;
+    pageLinkTapCandidate = null;
+    if (e.type === 'pointercancel' || state.isPinching) return false;
+    const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    const travel = Math.hypot((e.clientX ?? cand.x) - cand.x, (e.clientY ?? cand.y) - cand.y);
+    if (travel > PAGE_LINK_TAP_MAX_TRAVEL_PX || now - cand.t > PAGE_LINK_TAP_MAX_MS) return false;
+
+    const page = getActivePage();
+    const downPt = screenToWorld(cand.x, cand.y);
+    const hit = page ? findPageLinkAtWorldPoint(downPt.x, downPt.y, page) : null;
+    if (!hit || hit.link.id !== cand.linkId) return false;
+
+    // Défait ce que l'appui avait déjà commencé (le lien prend le pas sur un simple point d'encre)
+    if (state.isPanning && state.panStartOffset) {
+      state.panX = state.panStartOffset.x;
+      state.panY = state.panStartOffset.y;
+      syncWorldLayerTransform();
+      if (dom.canvasViewport) dom.canvasViewport.classList.remove('panning');
+    }
+    if (state.isDrawing && state.currentStroke && (state.tool === 'pen' || state.tool === 'pencil' || state.tool === 'highlighter')) {
+      const hist = getPageHistory(hit.page.id);
+      if (hist && hist.undoStack.length > 0) hist.undoStack.pop();
+      updateUndoRedoButtons();
+    }
+    cleanupTransientInteractionState(false);
+    clearActiveCanvas();
+    setCanvasInteractingClass(false);
+    requestRender();
+    return activatePageLink(hit.link, hit.page);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Affichage (couche DOM, hors cache statique)
+  // ---------------------------------------------------------------------------
+  function applyPageLinkElementRect(el, link, host) {
+    el.style.left = `${(link.rect.x + host.relX)}px`;
+    el.style.top = `${(link.rect.y + host.relY)}px`;
+    el.style.width = `${link.rect.w}px`;
+    el.style.height = `${link.rect.h}px`;
+  }
+
+  function renderPageLinksOverlay() {
+    const layer = dom.worldLinksLayer;
+    if (!layer) return;
+    layer.innerHTML = '';
+    pageLinkElementById.clear();
+    const page = getActivePage();
+    if (!page) return;
+    const hosts = getPageLinkHosts(page);
+    for (const host of hosts) {
+      for (const link of getPageLinks(host.page)) {
+        const el = document.createElement('div');
+        const broken = resolvePageLinkTarget(link).status !== 'ok';
+        el.className = `world-page-link${broken ? ' broken' : ''}`;
+        el.dataset.linkId = link.id;
+        applyPageLinkElementRect(el, link, host);
+        el.innerHTML = `<span class="world-page-link-ico">${PAGE_LINK_ICON_SVG}</span>`;
+        layer.appendChild(el);
+        pageLinkElementById.set(link.id, { el, host });
+      }
+    }
+    syncWorldLayerTransform();
+  }
+
+  /** Repositionne sans reconstruire (déplacement ou redimensionnement Lasso en direct). */
+  function updatePageLinkOverlayRects(page = getActivePage()) {
+    if (!page || pageLinkElementById.size === 0) return;
+    for (const link of getPageLinks(page)) {
+      const rec = pageLinkElementById.get(link.id);
+      if (rec) applyPageLinkElementRect(rec.el, link, rec.host);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Suivi de la sélection : déplacement, redimensionnement, duplication, suppression
+  // ---------------------------------------------------------------------------
+  function beginLassoPageLinkTransform(page) {
+    state.lassoLinkIds = new Set(getPageLinksCoveredBySelection(page).map((lk) => lk.id));
+  }
+
+  function endLassoPageLinkTransform() {
+    state.lassoLinkIds = null;
+  }
+
+  function movePageLinksFromSnapshot(page, snapshot, dx, dy) {
+    if (!state.lassoLinkIds || state.lassoLinkIds.size === 0 || !snapshot || !Array.isArray(snapshot.links)) return;
+    getPageLinks(page).forEach((lk, idx) => {
+      const orig = snapshot.links[idx];
+      if (state.lassoLinkIds.has(lk.id) && orig) {
+        lk.rect = { x: orig.rect.x + dx, y: orig.rect.y + dy, w: orig.rect.w, h: orig.rect.h };
+      }
+    });
+    updatePageLinkOverlayRects(page);
+  }
+
+  function scalePageLinksFromSnapshot(page, snapshot, ox, oy, sx, sy) {
+    if (!state.lassoLinkIds || state.lassoLinkIds.size === 0 || !snapshot || !Array.isArray(snapshot.links)) return;
+    getPageLinks(page).forEach((lk, idx) => {
+      const orig = snapshot.links[idx];
+      if (state.lassoLinkIds.has(lk.id) && orig) {
+        // Le cadre de sélection ajoute une marge fixe de 10 px autour du contenu : seule la zone intérieure est mise à l'échelle
+        const m = (orig.rect.w > 24 && orig.rect.h > 24) ? 10 : 0;
+        const ix = orig.rect.x + m;
+        const iy = orig.rect.y + m;
+        lk.rect = {
+          x: ox + (ix - ox) * sx - m,
+          y: oy + (iy - oy) * sy - m,
+          w: Math.max(8, (orig.rect.w - 2 * m) * sx + 2 * m),
+          h: Math.max(8, (orig.rect.h - 2 * m) * sy + 2 * m)
+        };
+      }
+    });
+    updatePageLinkOverlayRects(page);
+  }
+
+  /** Copie les liens de la sélection avec un décalage (duplication Lasso). Appelé avant que la sélection ne change. */
+  function duplicatePageLinksOfSelection(page, offset) {
+    const covered = getPageLinksCoveredBySelection(page);
+    if (covered.length === 0) return 0;
+    if (!Array.isArray(page.links)) page.links = [];
+    covered.forEach((lk) => {
+      page.links.push({
+        id: createUid('lnk'),
+        rect: { x: lk.rect.x + offset, y: lk.rect.y + offset, w: lk.rect.w, h: lk.rect.h },
+        target: { ...lk.target }
+      });
+    });
+    return covered.length;
+  }
+
+  function removePageLinksOfSelectionSilently(page) {
+    const covered = getPageLinksCoveredBySelection(page);
+    if (covered.length === 0) return 0;
+    const ids = new Set(covered.map((lk) => lk.id));
+    page.links = getPageLinks(page).filter((lk) => !ids.has(lk.id));
+    return covered.length;
+  }
+
+  /** À la duplication d'un cahier : les liens vers ses propres pages pointent vers les pages de la copie. */
+  function remapPageLinksForNotebookCopy(links, srcNotebookId, copyNotebookId, pageIdMap) {
+    return sanitizePageLinks(links).map((lk) => {
+      if (lk.target.notebookId === srcNotebookId && pageIdMap.has(lk.target.pageId)) {
+        return { ...lk, id: createUid('lnk'), target: { notebookId: copyNotebookId, pageId: pageIdMap.get(lk.target.pageId) } };
+      }
+      return { ...lk, id: createUid('lnk') };
+    });
   }
 
   // >>> MODULE: src/08-input-lasso-pdf.js
@@ -12481,6 +13139,7 @@
           state.activePointerId = null;
           dom.canvasViewport.classList.remove('panning');
         }
+        cancelPageLinkTap();
         state.isPinching = true;
         setCanvasInteractingClass(true);
         const pts = Array.from(state.touchPoints.values());
@@ -12498,6 +13157,9 @@
       // Rejet de paume bref juste après le stylet (tout en gardant le zoom 2 doigts)
       return;
     }
+
+    // Lien de page potentiellement touché : l'activation se décide au relâchement (appui bref sans glissement)
+    beginPageLinkTap(e);
 
     // Déplacement (Pan) : 1 doigt tactile automatiquement = bouger, Clic molette, Clic droit souris (hors bouton stylet !), Barre Espace, Outil Main, Mode Lecture seule
     const isMiddleOrMouseRight = (!isPen && (e.button === 1 || e.button === 2 || (e.buttons & 4) !== 0 || (e.buttons & 2) !== 0)) ||
@@ -12881,7 +13543,7 @@
       else if (erasedOnDown) requestStaticInkRender();
     } else if (state.tool === 'lasso') {
       handleLassoPointerDown(worldPt);
-      if (state.lassoAction === 'move' || state.lassoAction === 'scale') {
+      if (isLassoTransformActive()) {
         invalidateStaticInkCache();
         renderStaticInkLayerOnly();
         renderActiveCanvasOnly();
@@ -13008,6 +13670,9 @@
         } else if (dom.canvasViewport.style.cursor) {
           dom.canvasViewport.style.cursor = '';
         }
+      } else if (dom.canvasViewport && state.selectionBounds && canRotateLassoSelection() && e.pointerType !== 'touch') {
+        const point = screenToWorld(e.clientX, e.clientY);
+        dom.canvasViewport.style.cursor = isOnLassoRotationHandle(point) ? 'grab' : '';
       } else if (dom.canvasViewport && dom.canvasViewport.style.cursor) {
         dom.canvasViewport.style.cursor = '';
       }
@@ -13048,8 +13713,9 @@
       }
       return;
     }
-    if (state.lassoAction === 'move' || state.lassoAction === 'scale') {
-      handleLassoPointerMove(clampPointToPage(activePageForMove, screenToWorld(e.clientX, e.clientY)));
+    if (isLassoTransformActive()) {
+      const world = screenToWorld(e.clientX, e.clientY);
+      handleLassoPointerMove(state.lassoAction === 'rotate' ? world : clampPointToPage(activePageForMove, world));
       renderActiveCanvasOnly();
       return;
     }
@@ -13146,55 +13812,56 @@
             continue;
           }
 
-          // Retour dans la feuille après en être sorti : démarre un nouveau trait net depuis le point d'entrée sur le bord
-          if (state.drawingPausedOutsidePage) {
-            const isHl = state.tool === 'highlighter';
-            const isPencil = state.tool === 'pencil';
-            const entryPts = [];
-            if (state.lastOutsideRawPt) {
-              const hit = intersectSegmentWithRect(state.lastOutsideRawPt, rawPt, pageB.maxX, pageB.maxY);
-              if (hit && hit.entry) {
-                entryPts.push({
-                  x: hit.entry.x,
-                  y: hit.entry.y,
-                  pressure: p,
-                  tiltX: ce.tiltX || 0,
-                  tiltY: ce.tiltY || 0,
-                  t: ptTime
-                });
-              }
+        }
+
+        // Reprise au prochain point après une sortie de page ou un déplacement manuel.
+        if (state.drawingPausedOutsidePage) {
+          const isHl = state.tool === 'highlighter';
+          const isPencil = state.tool === 'pencil';
+          const entryPts = [];
+          if (state.lastOutsideRawPt) {
+            const hit = intersectSegmentWithRect(state.lastOutsideRawPt, rawPt, pageB.maxX, pageB.maxY);
+            if (hit && hit.entry) {
+              entryPts.push({
+                x: hit.entry.x,
+                y: hit.entry.y,
+                pressure: p,
+                tiltX: ce.tiltX || 0,
+                tiltY: ce.tiltY || 0,
+                t: ptTime
+              });
             }
-            entryPts.push({
-              x: rawPt.x,
-              y: rawPt.y,
-              pressure: p,
-              tiltX: ce.tiltX || 0,
-              tiltY: ce.tiltY || 0,
-              t: ptTime
-            });
-            state.currentStroke = {
-              id: createUid('st'),
-              tool: state.tool,
-              penStyle: isHl ? 'highlighter' : (isPencil ? 'pencil' : state.penStyle),
-              lineStyle: (isHl || isPencil) ? 'solid' : (state.penLineStyle || 'solid'),
-              color: isHl ? state.highlighterColor : (isPencil ? state.pencilColor : state.penColor),
-              size: isHl ? state.highlighterSize : (isPencil ? state.pencilSize : state.penSize),
-              smoothing: isHl ? (state.highlighterSmoothing ?? 0) : state.smoothing,
-              tipSharpness: state.tipSharpness ?? 0.5,
-              pressureSensitivity: state.pressureSensitivity ?? 0.5,
-              pressureMode: isHl ? 'uniform' : state.pressureMode,
-              simulatePressure: false,
-              points: entryPts,
-              _renderedUpToIndex: 0
-            };
-            initLiveStabilizer(state.currentStroke, rawPt.x, rawPt.y, ptTime);
-            state.drawingPausedOutsidePage = false;
-            state.lastOutsideRawPt = null;
-            state.lastPointerPoint = rawPt;
-            state.lastPointerTime = ptTime;
-            addedCount++;
-            continue;
           }
+          entryPts.push({
+            x: rawPt.x,
+            y: rawPt.y,
+            pressure: p,
+            tiltX: ce.tiltX || 0,
+            tiltY: ce.tiltY || 0,
+            t: ptTime
+          });
+          state.currentStroke = {
+            id: createUid('st'),
+            tool: state.tool,
+            penStyle: isHl ? 'highlighter' : (isPencil ? 'pencil' : state.penStyle),
+            lineStyle: (isHl || isPencil) ? 'solid' : (state.penLineStyle || 'solid'),
+            color: isHl ? state.highlighterColor : (isPencil ? state.pencilColor : state.penColor),
+            size: isHl ? state.highlighterSize : (isPencil ? state.pencilSize : state.penSize),
+            smoothing: isHl ? (state.highlighterSmoothing ?? 0) : state.smoothing,
+            tipSharpness: state.tipSharpness ?? 0.5,
+            pressureSensitivity: state.pressureSensitivity ?? 0.5,
+            pressureMode: isHl ? 'uniform' : state.pressureMode,
+            simulatePressure: false,
+            points: entryPts,
+            _renderedUpToIndex: 0
+          };
+          initLiveStabilizer(state.currentStroke, rawPt.x, rawPt.y, ptTime);
+          state.drawingPausedOutsidePage = false;
+          state.lastOutsideRawPt = null;
+          state.lastPointerPoint = rawPt;
+          state.lastPointerTime = ptTime;
+          addedCount++;
+          continue;
         }
 
         if (!state.currentStroke) continue;
@@ -13378,7 +14045,7 @@
         if (travel > state.lassoButtonMaxTravel) state.lassoButtonMaxTravel = travel;
       }
       handleLassoPointerMove(clampPointToPage(activePageForMove, screenToWorld(e.clientX, e.clientY)));
-      if (state.lassoAction === 'draw' || state.lassoAction === 'move' || state.lassoAction === 'scale') renderActiveCanvasOnly();
+      if (state.lassoAction === 'draw' || isLassoTransformActive()) renderActiveCanvasOnly();
       else requestRender();
     }
   }
@@ -13427,6 +14094,8 @@
       }
       if (wasPinching) return;
     }
+
+    if (finishPageLinkTap(e)) return;
 
     if (state.isPanning && (e.pointerId === state.activePointerId || state.activePointerId === null)) {
       state.isPanning = false;
@@ -13551,7 +14220,7 @@
     let mergedDirectlyIntoStatic = false;
     const page = getActivePage();
     if (page) {
-      if (state.lassoAction === 'move' || state.lassoAction === 'scale') {
+      if (isLassoTransformActive()) {
         handleLassoPointerUp();
       } else if ((state.tool === 'pen' || state.tool === 'pencil' || state.tool === 'highlighter' || (state.tool === 'shape' && state.shapeType === 'auto')) && state.currentStroke) {
         if (state.currentStrokeSnappedFromAutoShape && state.currentShape) {
@@ -14260,7 +14929,23 @@
         (!state.selectedIds.images || state.selectedIds.images.size === 0);
       btnEditShapeLasso.classList.toggle('hidden', !onlyOneShape);
     }
+    const btnQuickUnlinkLasso = document.getElementById('btnQuickUnlinkLasso');
+    if (btnQuickUnlinkLasso) btnQuickUnlinkLasso.classList.toggle('hidden', getPageLinksCoveredBySelection().length === 0);
     dom.lassoFloatingActions.classList.remove('hidden');
+  }
+
+  function isLassoTransformActive() {
+    return state.lassoAction === 'move' || state.lassoAction === 'scale' || state.lassoAction === 'rotate';
+  }
+
+  function canRotateLassoSelection() {
+    return (state.selectedIds.shapes.size > 0 || state.selectedIds.strokes.size > 0)
+      && !state.selectedIds.texts.size && !state.selectedIds.images?.size && !state.lassoPdfClip;
+  }
+
+  function isOnLassoRotationHandle(point) {
+    const bounds = state.selectionBounds;
+    return Math.hypot(point.x - bounds.minX, point.y - bounds.minY) <= 18 / Math.max(0.25, state.zoom);
   }
 
   function tryStartLassoSelectionTransform(worldPt) {
@@ -14268,14 +14953,16 @@
     if (!page || !state.selectionBounds || !hasAnyLassoSelection()) return false;
     const b = state.selectionBounds;
     const invZoom = 1 / Math.max(0.25, state.zoom);
-    if (Math.hypot(worldPt.x - b.maxX, worldPt.y - b.maxY) <= 18 * invZoom) {
+    const rotate = canRotateLassoSelection() && isOnLassoRotationHandle(worldPt);
+    if (rotate || Math.hypot(worldPt.x - b.maxX, worldPt.y - b.maxY) <= 18 * invZoom) {
       pushHistorySnapshot();
       materializePdfLassoClipIfNeeded(page);
-      state.lassoAction = 'scale';
+      state.lassoAction = rotate ? 'rotate' : 'scale';
       state.lassoDragStartWorld = worldPt;
       state.lassoLiveMoveDelta = null;
       state.lassoInitialBounds = { ...b };
       state.lassoInitialSnapshot = clonePageContent(page);
+      beginLassoPageLinkTransform(page);
       return true;
     }
     const pad = 10 * invZoom;
@@ -14292,6 +14979,7 @@
       state.lassoLiveMoveDelta = { dx: 0, dy: 0 };
       state.lassoInitialBounds = { ...b };
       state.lassoInitialSnapshot = clonePageContent(page);
+      beginLassoPageLinkTransform(page);
       return true;
     }
     return false;
@@ -14383,6 +15071,7 @@
           }
         });
       }
+      movePageLinksFromSnapshot(page, state.lassoInitialSnapshot, dx, dy);
       if (state.lassoInitialBounds) {
         const ib = state.lassoInitialBounds;
         state.selectionBounds = { minX: ib.minX + dx, minY: ib.minY + dy, maxX: ib.maxX + dx, maxY: ib.maxY + dy };
@@ -14390,6 +15079,27 @@
         computeSelectionBounds();
       }
       if (hasDomCardsSelected) renderWorldTextCards();
+    } else if (state.lassoAction === 'rotate' && state.lassoInitialSnapshot && state.lassoInitialBounds) {
+      const b = state.lassoInitialBounds;
+      const cx = (b.minX + b.maxX) / 2;
+      const cy = (b.minY + b.maxY) / 2;
+      const angle = getRotationDragAngle(cx, cy, state.lassoDragStartWorld, worldPt);
+      const rotatePoint = makePointRotation(cx, cy, angle);
+      page.strokes.forEach((stroke, index) => {
+        if (!state.selectedIds.strokes.has(stroke.id)) return;
+        const original = state.lassoInitialSnapshot.strokes[index];
+        stroke.points = original.points.map((point) => ({ ...point, ...rotatePoint(point) }));
+        invalidateStrokeCache(stroke);
+      });
+      page.shapes.forEach((shape, index) => {
+        if (state.selectedIds.shapes.has(shape.id)) {
+          rotateShapeFromSnapshot(shape, state.lassoInitialSnapshot.shapes[index], angle, rotatePoint);
+          if (shape.startConnection && !state.selectedIds.shapes.has(shape.startConnection.shapeId)) delete shape.startConnection;
+          if (shape.endConnection && !state.selectedIds.shapes.has(shape.endConnection.shapeId)) delete shape.endConnection;
+        }
+      });
+      updateConnectedShapesForPage(page, state.selectedIds.shapes);
+      computeSelectionBounds();
     } else if (state.lassoAction === 'scale' && state.lassoInitialSnapshot && state.lassoInitialBounds) {
       const b = state.lassoInitialBounds;
       const sx = Math.max(0.25, Math.min(4.0, (worldPt.x - b.minX) / Math.max(20, b.maxX - b.minX)));
@@ -14454,6 +15164,7 @@
         }
       }
     });
+    scalePageLinksFromSnapshot(page, state.lassoInitialSnapshot, ox, oy, sx, sy);
   }
 
   function handleLassoPointerUp() {
@@ -14528,7 +15239,7 @@
       computeSelectionBounds();
       updateLassoToolbarBadge();
       renderWorldTextCards();
-    } else if (state.lassoAction === 'move' || state.lassoAction === 'scale') {
+    } else if (isLassoTransformActive()) {
       commitPendingLassoMoveDelta(page);
       state.lassoAction = null;
       state.lassoLiveMoveDelta = null;
@@ -14542,6 +15253,7 @@
     state.lassoAction = null;
     state.lassoLiveMoveDelta = null;
     state.lassoInitialSnapshot = null;
+    endLassoPageLinkTransform();
     updateLassoFloatingBarPosition();
     if (typeof syncGnLassoSubBarUi === 'function') syncGnLassoSubBarUi();
   }
@@ -14731,6 +15443,7 @@
     pushHistorySnapshot();
     const ns = new Set(), nsh = new Set(), nt = new Set(), ni = new Set(), off = 28;
     if (!Array.isArray(page.images)) page.images = [];
+    duplicatePageLinksOfSelection(page, off);
     if (state.lassoPdfClip) {
       const clip = state.lassoPdfClip;
       const c = {
@@ -14791,7 +15504,9 @@
     const cx = (state.selectionBounds.minX + state.selectionBounds.maxX) / 2;
     const cy = (state.selectionBounds.minY + state.selectionBounds.maxY) / 2;
     state.lassoInitialSnapshot = clonePageContent(page);
+    beginLassoPageLinkTransform(page);
     scaleSelectedEntitiesFromSnapshot(cx, cy, factor, factor);
+    endLassoPageLinkTransform();
     state.lassoInitialSnapshot = null;
     invalidateStaticInkCache();
     computeSelectionBounds();
@@ -14814,6 +15529,7 @@
       return;
     }
     pushHistorySnapshot();
+    removePageLinksOfSelectionSilently(page);
     page.strokes = (page.strokes || []).filter((s) => !state.selectedIds.strokes.has(s.id));
     page.shapes = (page.shapes || []).filter((sh) => !state.selectedIds.shapes.has(sh.id));
     page.texts = (page.texts || []).filter((tb) => !state.selectedIds.texts.has(tb.id));
@@ -14968,37 +15684,34 @@
     return true;
   }
 
-  // Capture d'écran haute définition (2x) de la zone sélectionnée au Lasso (GoodNotes take_screenshot)
-  async function captureLassoSelectionScreenshot() {
+  // Rend la zone sélectionnée au Lasso (traits, formes, textes, images, zone PDF) dans un canvas HiDPI.
+  // Partagé par la capture d'écran (fond de page) et « Copier en image » (fond transparent).
+  function renderLassoSelectionToCanvas({ transparent = false, pad = 12, minScale = 2 } = {}) {
     const page = getActivePage();
-    if (!page || !state.selectionBounds || !hasAnyLassoSelection()) {
-      showToast('Sélectionnez d\'abord une zone au Lasso');
-      return false;
-    }
+    if (!page || !state.selectionBounds || !hasAnyLassoSelection()) return null;
     const b = state.selectionBounds;
-    const pad = 12;
     const w = Math.max(24, Math.round((b.maxX - b.minX) + pad * 2));
     const h = Math.max(24, Math.round((b.maxY - b.minY) + pad * 2));
-    const scale = 2;
+    // Netteté : au moins ×2 (ou le ratio de l'écran), borné pour rester sous les limites de canvas de WebView2
+    const dpr = Number(typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1;
+    const maxSide = 8192;
+    const maxPixels = 36e6;
+    const scale = Math.min(Math.max(minScale, dpr), maxSide / Math.max(w, h), Math.sqrt(maxPixels / (w * h)));
     const cap = document.createElement('canvas');
-    cap.width = Math.min(4096, Math.round(w * scale));
-    cap.height = Math.min(4096, Math.round(h * scale));
+    cap.width = Math.max(1, Math.round(w * scale));
+    cap.height = Math.max(1, Math.round(h * scale));
     const cCtx = cap.getContext('2d');
-    if (!cCtx) return false;
+    if (!cCtx) return null;
 
-    const effScaleX = cap.width / w;
-    const effScaleY = cap.height / h;
     cCtx.save();
-    cCtx.scale(effScaleX, effScaleY);
+    cCtx.scale(cap.width / w, cap.height / h);
     cCtx.translate(-(b.minX - pad), -(b.minY - pad));
 
     const boundsForSnap = getPageBounds(page);
-    const pw = boundsForSnap.width;
-    const ph = boundsForSnap.height;
-    drawPaperBackground(cCtx, page, pw, ph, true);
+    if (!transparent) drawPaperBackground(cCtx, page, boundsForSnap.width, boundsForSnap.height, true);
     if (page.pdfId) drawLockedPdfBackground(cCtx, page, false);
 
-    const isDark = !page.pdfId && (page.paperTone === 'dark' || page.paperTone === 'blueprint');
+    const isDark = !transparent && !page.pdfId && (page.paperTone === 'dark' || page.paperTone === 'blueprint');
     (page.images || []).forEach((imgItem) => {
       const imgEl = getCachedThumbnailImage(imgItem);
       if (imgEl && typeof cCtx.drawImage === 'function') {
@@ -15011,34 +15724,109 @@
     (page.tapes || []).forEach((tp) => { if (!tp.revealed) drawTapeItem(cCtx, tp, false); });
     drawTextBlocksOnCanvas(cCtx, page.texts);
     cCtx.restore();
+    return { canvas: cap, width: w, height: h, scale: cap.width / w };
+  }
 
-    let copied = false;
-    try {
-      const blob = await new Promise((resolve) => (typeof cap.toBlob === 'function' ? cap.toBlob(resolve, 'image/png') : resolve(null)));
-      if (blob && navigator.clipboard && typeof navigator.clipboard.write === 'function' && typeof ClipboardItem === 'function') {
-        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-        copied = true;
-      }
-    } catch (_) {
-      copied = false;
-    }
-
-    if (!copied) {
+  function canvasToPngBlob(canvas) {
+    return new Promise((resolve) => {
       try {
-        const dataUrl = cap.toDataURL('image/png');
-        const a = document.createElement('a');
-        a.href = dataUrl;
-        a.download = `capture-inkflow-${Date.now()}.png`;
-        a.click();
-        showToast('Capture PNG téléchargée');
+        if (canvas && typeof canvas.toBlob === 'function') canvas.toBlob((blob) => resolve(blob || null), 'image/png');
+        else resolve(null);
       } catch (_) {
-        showToast('Capture générée');
+        resolve(null);
       }
-    } else {
-      showToast('Capture copiée dans le presse-papiers');
+    });
+  }
+
+  // Écrit un PNG dans le presse-papiers (API asynchrone ; contexte sécurisé exigé).
+  // Renvoie { ok, reason } avec reason ∈ unsupported | insecure | denied | error | encode.
+  async function writePngBlobToClipboard(blob) {
+    if (!blob) return { ok: false, reason: 'encode' };
+    if (typeof window !== 'undefined' && window.isSecureContext === false) return { ok: false, reason: 'insecure' };
+    if (typeof navigator === 'undefined' || !navigator.clipboard || typeof navigator.clipboard.write !== 'function' || typeof ClipboardItem !== 'function') {
+      return { ok: false, reason: 'unsupported' };
     }
-    releaseCanvasMemory(cap);
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      return { ok: true, reason: null };
+    } catch (err) {
+      return { ok: false, reason: err && err.name === 'NotAllowedError' ? 'denied' : 'error' };
+    }
+  }
+
+  function downloadPngBlob(blob, baseName) {
+    const url = URL.createObjectURL(blob);
+    try {
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${baseName}-${Date.now()}.png`;
+      a.click();
+    } finally {
+      setTimeout(() => { try { URL.revokeObjectURL(url); } catch (_) {} }, 4000);
+    }
+  }
+
+  // Copie dans le presse-papiers ; en cas d'échec (contexte non sécurisé, refus…), repli sur le téléchargement du PNG
+  async function deliverLassoCapture(cap, { baseName, copiedMsg, downloadedMsg }) {
+    const blob = await canvasToPngBlob(cap);
+    const res = await writePngBlobToClipboard(blob);
+    if (res.ok) {
+      showToast(copiedMsg);
+      return { copied: true, downloaded: false, reason: null };
+    }
+    if (!blob) {
+      showToast('Impossible de générer l’image', 'error');
+      return { copied: false, downloaded: false, reason: res.reason };
+    }
+    try {
+      downloadPngBlob(blob, baseName);
+      showToast(`${downloadedMsg} (presse-papiers indisponible)`);
+      return { copied: false, downloaded: true, reason: res.reason };
+    } catch (_) {
+      showToast('Presse-papiers indisponible', 'error');
+      return { copied: false, downloaded: false, reason: res.reason };
+    }
+  }
+
+  // Capture d'écran haute définition de la zone sélectionnée au Lasso, avec le fond de la page (GoodNotes take_screenshot)
+  async function captureLassoSelectionScreenshot() {
+    if (!getActivePage() || !state.selectionBounds || !hasAnyLassoSelection()) {
+      showToast('Sélectionnez d\'abord une zone au Lasso');
+      return false;
+    }
+    const rendered = renderLassoSelectionToCanvas({ transparent: false });
+    if (!rendered) return false;
+    try {
+      await deliverLassoCapture(rendered.canvas, {
+        baseName: 'capture-inkflow',
+        copiedMsg: 'Capture copiée dans le presse-papiers',
+        downloadedMsg: 'Capture PNG téléchargée'
+      });
+    } finally {
+      releaseCanvasMemory(rendered.canvas);
+    }
     return true;
+  }
+
+  // « Copier en image » : PNG net à fond transparent de la sélection, placé dans le presse-papiers Windows (Ctrl+Maj+C)
+  async function copyLassoSelectionAsImage() {
+    if (!getActivePage() || !state.selectionBounds || !hasAnyLassoSelection()) {
+      showToast('Sélectionnez d\'abord une zone au Lasso');
+      return false;
+    }
+    const rendered = renderLassoSelectionToCanvas({ transparent: true });
+    if (!rendered) return false;
+    let result;
+    try {
+      result = await deliverLassoCapture(rendered.canvas, {
+        baseName: 'selection-inkflow',
+        copiedMsg: 'Image copiée dans le presse-papiers',
+        downloadedMsg: 'Image PNG téléchargée'
+      });
+    } finally {
+      releaseCanvasMemory(rendered.canvas);
+    }
+    return Boolean(result && (result.copied || result.downloaded));
   }
 
   // ============================================================================
@@ -15561,7 +16349,10 @@
       if (!silent) showToast('Erreur : pdf-lib non disponible');
       return null;
     }
-    const { PDFDocument, StandardFonts, rgb, LineCapStyle, LineJoinStyle, BlendMode, degrees } = window.PDFLib;
+    const {
+      PDFDocument, StandardFonts, rgb, LineCapStyle, LineJoinStyle, BlendMode, degrees,
+      pushGraphicsState, setLineJoin, popGraphicsState
+    } = window.PDFLib;
     const list = (Array.isArray(pagesToExport) ? pagesToExport : []).filter(Boolean);
     if (list.length === 0) {
       if (!silent) showToast('Aucune page à exporter');
@@ -15751,9 +16542,12 @@
           const maxY = Math.max(sh.y1, sh.y2);
           const rw = Math.max(1, Math.abs(sh.x2 - sh.x1)) * scaleX;
           const rh = Math.max(1, Math.abs(sh.y2 - sh.y1)) * scaleY;
+          const { cx, cy, angle } = getClosedShapeLocalFrame(sh);
+          const origin = makePointRotation(cx, cy, angle)({ x: minX, y: maxY });
           pdfPage.drawRectangle({
-            x: toPdfX(minX),
-            y: toPdfY(maxY),
+            x: toPdfX(origin.x),
+            y: toPdfY(origin.y),
+            rotate: angle && degrees ? degrees((-angle * 180) / Math.PI) : undefined,
             width: rw,
             height: rh,
             borderColor: col,
@@ -15781,43 +16575,38 @@
             rotate: sh.angle && degrees ? degrees((-sh.angle * 180) / Math.PI) : undefined,
             blendMode: bm
           });
-        } else if (sh.type === 'triangle' || sh.type === 'diamond' || sh.type === 'polygon') {
+        } else if (sh.type === 'triangle' || sh.type === 'diamond' || sh.type === 'polygon' || sh.type === 'polyline') {
+          const closed = sh.type !== 'polyline';
           const verts = getShapeVertices(sh);
-          if (verts && verts.length >= 3) {
-            let d = `M ${(verts[0].x * scaleX).toFixed(2)} ${(verts[0].y * scaleY).toFixed(2)}`;
-            for (let i = 1; i < verts.length; i++) {
-              d += ` L ${(verts[i].x * scaleX).toFixed(2)} ${(verts[i].y * scaleY).toFixed(2)}`;
+          if (verts && verts.length >= (closed ? 3 : 2)) {
+            const xy = ({ x, y }) => `${(x * scaleX).toFixed(2)} ${(y * scaleY).toFixed(2)}`;
+            const commands = [`M ${xy(verts[0])}`];
+            const segments = getSmoothShapeSegments(sh, verts, closed);
+            if (segments) {
+              for (const { control1, control2, end } of segments) {
+                commands.push(`C ${xy(control1)} ${xy(control2)} ${xy(end)}`);
+              }
+            } else {
+              for (const v of verts.slice(1)) commands.push(`L ${xy(v)}`);
             }
-            d += ' Z';
-            pdfPage.drawSvgPath(d, {
+            if (closed) commands.push('Z');
+            const rounded = sh.roundedCorners !== false;
+            const setRoundedJoin = rounded && LineJoinStyle && setLineJoin;
+            if (setRoundedJoin) {
+              pdfPage.pushOperators(pushGraphicsState(), setLineJoin(LineJoinStyle.Round));
+            }
+            pdfPage.drawSvgPath(commands.join(' '), {
               x: 0,
               y: pdfH,
               borderColor: col,
               borderWidth: strokeW,
               borderOpacity: op,
-              color: sh.filled ? col : undefined,
-              opacity: fillOp,
-              borderLineJoin: LineJoinStyle ? LineJoinStyle.Round : undefined,
+              color: closed && sh.filled ? col : undefined,
+              opacity: closed ? fillOp : undefined,
+              borderLineCap: !closed && rounded && LineCapStyle ? LineCapStyle.Round : undefined,
               blendMode: bm
             });
-          }
-        } else if (sh.type === 'polyline') {
-          const verts = getShapeVertices(sh);
-          if (verts && verts.length >= 2) {
-            let d = `M ${(verts[0].x * scaleX).toFixed(2)} ${(verts[0].y * scaleY).toFixed(2)}`;
-            for (let i = 1; i < verts.length; i++) {
-              d += ` L ${(verts[i].x * scaleX).toFixed(2)} ${(verts[i].y * scaleY).toFixed(2)}`;
-            }
-            pdfPage.drawSvgPath(d, {
-              x: 0,
-              y: pdfH,
-              borderColor: col,
-              borderWidth: strokeW,
-              borderOpacity: op,
-              borderLineCap: LineCapStyle ? LineCapStyle.Round : undefined,
-              borderLineJoin: LineJoinStyle ? LineJoinStyle.Round : undefined,
-              blendMode: bm
-            });
+            if (setRoundedJoin) pdfPage.pushOperators(popGraphicsState());
           }
         } else if (sh.type === 'arc') {
           const verts = getShapeVertices(sh);
@@ -16399,9 +17188,14 @@
         texts: cloned.texts,
         tapes: cloned.tapes,
         images: cloned.images,
+        links: [],
         createdAt: now,
         updatedAt: now
       };
+    });
+    // Les liens de la copie visent ses propres pages quand la cible était dans l'original
+    copiedPages.forEach((cp, idx) => {
+      cp.links = remapPageLinksForNotebookCopy(srcPages[idx].links, srcNb.id, copyNb.id, pageIdMap);
     });
     // Le plan de la copie pointe vers ses propres pages (et non vers celles de l'original)
     copyNb.outline = Array.isArray(srcNb.outline)
@@ -17170,6 +17964,7 @@
     }
     updateUndoRedoButtons();
     renderWorldTextCards();
+    updatePdfLinkBackPillUi();
     requestRender();
     // Mémorise le cahier ouvert et la vue associée pour les rouvrir à l'identique au prochain lancement
     Promise.resolve(db.saveWorkspaceState(getWorkspaceSnapshotForSave())).catch(() => {});
@@ -17202,6 +17997,7 @@
     renderPagesSidebar();
     updateUndoRedoButtons();
     renderWorldTextCards();
+    updatePdfLinkBackPillUi();
     requestRender();
   }
 
@@ -19783,6 +20579,7 @@
           page.texts = [];
           page.tapes = [];
           page.images = [];
+          page.links = [];
           state.gnEraserAdvPopoverOpen = false;
           invalidateStaticInkCache();
           renderWorldTextCards();
@@ -20567,6 +21364,10 @@
     setDisabled('btnGnLassoColor', !hasSel);
     setDisabled('btnGnLassoAlign', !hasStrokes);
     setDisabled('btnGnLassoScreenshot', !hasSel);
+    setDisabled('btnGnLassoCopyImage', !hasSel);
+    setDisabled('btnGnLassoLink', !hasSel);
+    const btnUnlink = document.getElementById('btnGnLassoUnlink');
+    if (btnUnlink) btnUnlink.classList.toggle('hidden', !(hasSel && getPageLinksCoveredBySelection().length > 0));
     setDisabled('btnGnLassoSaveElement', !hasSel);
     setDisabled('btnGnLassoFlashcard', !hasSel);
     setDisabled('btnGnLassoDup', !hasSel);
@@ -20680,6 +21481,20 @@
     const btnQuickShot = document.getElementById('btnQuickScreenshotLasso');
     if (btnQuickShot) btnQuickShot.addEventListener('click', (e) => { e.stopPropagation(); captureLassoSelectionScreenshot(); });
 
+    const btnCopyImage = document.getElementById('btnGnLassoCopyImage');
+    if (btnCopyImage) btnCopyImage.addEventListener('click', (e) => { e.stopPropagation(); copyLassoSelectionAsImage(); });
+    const btnQuickCopyImage = document.getElementById('btnQuickCopyImageLasso');
+    if (btnQuickCopyImage) btnQuickCopyImage.addEventListener('click', (e) => { e.stopPropagation(); copyLassoSelectionAsImage(); });
+
+    const btnLink = document.getElementById('btnGnLassoLink');
+    if (btnLink) btnLink.addEventListener('click', (e) => { e.stopPropagation(); openPageLinkPicker('btnGnLassoLink'); });
+    const btnQuickLink = document.getElementById('btnQuickLinkLasso');
+    if (btnQuickLink) btnQuickLink.addEventListener('click', (e) => { e.stopPropagation(); openPageLinkPicker('btnQuickLinkLasso'); });
+    const btnUnlinkSel = document.getElementById('btnGnLassoUnlink');
+    if (btnUnlinkSel) btnUnlinkSel.addEventListener('click', (e) => { e.stopPropagation(); removePageLinksInLassoSelection(); });
+    const btnQuickUnlink = document.getElementById('btnQuickUnlinkLasso');
+    if (btnQuickUnlink) btnQuickUnlink.addEventListener('click', (e) => { e.stopPropagation(); removePageLinksInLassoSelection(); });
+
     const btnQuickCopy = document.getElementById('btnQuickCopyLasso');
     if (btnQuickCopy) btnQuickCopy.addEventListener('click', (e) => { e.stopPropagation(); copyLassoSelection(); });
 
@@ -20733,6 +21548,7 @@
       autoAdvanceRuntime.penPointerId = null;
       autoAdvanceRuntime.penTipDown = false;
       autoAdvanceRuntime.penInRange = false;
+      syncWritingButtonAvailability();
     });
     dom.inkCanvas.addEventListener('pointerdown', handlePointerDown, { passive: false });
     dom.inkCanvas.addEventListener('pointermove', handlePointerMove, { passive: false });
@@ -21088,6 +21904,26 @@
           convertSelectedShapeType(btn.dataset.shapeConvert);
         });
       });
+      const cornerSelect = document.getElementById('shapeEditCornerStyle');
+      if (cornerSelect) {
+        cornerSelect.addEventListener('change', (e) => {
+          e.stopPropagation();
+          const page = getActivePage();
+          const sh = getSelectedShape(page);
+          const style = cornerSelect.value;
+          if (!page || !sh || !supportsShapeCornerStyle(sh.type)) return;
+          if (style === 'smooth' && !supportsSmoothShapeAnchors(sh.type)) return;
+          pushHistorySnapshot(page);
+          sh.smoothAnchors = style === 'smooth';
+          sh.roundedCorners = style !== 'sharp';
+          if (isConnectableTargetShape(sh)) updateConnectedShapesForPage(page, new Set([sh.id]));
+          invalidateStaticInkCache();
+          renderScene();
+          renderActiveCanvasOnly();
+          updateShapeEditFloatingBar();
+          scheduleSaveActivePage(page);
+        });
+      }
       const fillBtn = document.getElementById('btnShapeEditFill');
       if (fillBtn) {
         fillBtn.addEventListener('click', (e) => {
@@ -21202,7 +22038,7 @@
       const page = getActivePage();
       if (!page) return;
       pushHistorySnapshot();
-      page.strokes = []; page.shapes = []; page.texts = []; page.tapes = []; page.images = [];
+      page.strokes = []; page.shapes = []; page.texts = []; page.tapes = []; page.images = []; page.links = [];
       invalidateStaticInkCache();
       renderWorldTextCards();
       requestRender();
@@ -21929,6 +22765,7 @@
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) performRedo(); else performUndo(); return; }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); performRedo(); return; }
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'c' && hasAnyLassoSelection()) { e.preventDefault(); copyLassoSelectionAsImage(); return; }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c' && hasAnyLassoSelection()) { e.preventDefault(); copyLassoSelection(); return; }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v' && state.lassoClipboard) { e.preventDefault(); pasteLassoSelection(); return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedShapeId) { e.preventDefault(); deleteSelectedShape(); return; }
@@ -25350,7 +26187,8 @@
         tapes: (p.tapes || []).map((tp) => ({ ...tp })),
         images: (p.images || []).map((im) => ({
           id: im.id, x: im.x, y: im.y, width: im.width, height: im.height, src: im.src
-        }))
+        })),
+        links: sanitizePageLinks(p.links)
       }));
 
     return {
@@ -25453,6 +26291,7 @@
       if (p.shapes && p.shapes.length > 0) feedStr(JSON.stringify(p.shapes));
       if (p.texts && p.texts.length > 0) feedStr(JSON.stringify(p.texts));
       if (p.tapes && p.tapes.length > 0) feedStr(JSON.stringify(p.tapes));
+      if (p.links && p.links.length > 0) feedStr(JSON.stringify(p.links));
       if (p.images && p.images.length > 0) {
         feedInt(p.images.length);
         for (let ii = 0; ii < p.images.length; ii++) {
@@ -29330,8 +30169,23 @@
     }
     syncAutoAdvanceSwitchesUi();
     writingControls?.addEventListener('pointerdown', (event) => event.stopPropagation());
-    document.getElementById('btnWritingSpace')?.addEventListener('click', () => moveWritingPage(false));
-    document.getElementById('btnWritingNewLine')?.addEventListener('click', () => moveWritingPage(true));
+    for (const [id, action] of [['btnWritingBack', 'back'], ['btnWritingSpace', 'space'], ['btnWritingNewLine', 'newline']]) {
+      const button = document.getElementById(id);
+      button?.addEventListener('pointerdown', (event) => {
+        if (event.pointerType !== 'touch' || button.disabled) return;
+        event.preventDefault();
+        moveWritingPage(action);
+      });
+      button?.addEventListener('click', (event) => {
+        // Un contact tactile a déjà agi dès son arrivée, y compris si le stylet est posé.
+        if (event.pointerType !== 'touch' && !event.sourceCapabilities?.firesTouchEvents) moveWritingPage(action);
+      });
+    }
+    document.getElementById('settingsWritingPenThreshold')?.addEventListener('input', (event) => {
+      state.writingPenThreshold = normalizeWritingPenThreshold(event.target.value);
+      saveAutoAdvancePrefs();
+      syncAutoAdvanceSwitchesUi();
+    });
     document.getElementById('settingsWritingAdvance')?.addEventListener('change', (event) => {
       const mode = event.target.value;
       setAutoAdvanceWriting(mode === 'auto', { manualSide: mode });
@@ -33831,7 +34685,8 @@
   const splitPickerTriggerIds = {
     tab: 'btnDocTabAdd',
     primary: 'btnSplitPrimaryNotebookPicker',
-    split: 'btnSplitNotebookPicker'
+    split: 'btnSplitNotebookPicker',
+    link: 'btnGnLassoLink'
   };
 
   function syncSplitPickerTriggers() {
@@ -33847,7 +34702,12 @@
     const pop = document.getElementById('splitNotebookPopover');
     const caret = document.getElementById('splitNotebookPopoverCaret');
     const isTabMode = state.splitView && state.splitView.pickerMode === 'tab';
-    const anchor = document.getElementById(splitPickerTriggerIds[state.splitView.pickerMode]);
+    const anchorId = (state.splitView.pickerMode === 'link' && state.splitView.pickerAnchorId) || splitPickerTriggerIds[state.splitView.pickerMode];
+    let anchor = document.getElementById(anchorId);
+    // Barre du Lasso masquée : on se rabat sur l'autre bouton Lier (actions flottantes)
+    if (state.splitView.pickerMode === 'link' && anchor && typeof anchor.getBoundingClientRect === 'function' && anchor.getBoundingClientRect().width === 0) {
+      anchor = document.getElementById('btnQuickLinkLasso') || anchor;
+    }
     if (!pop || !anchor || typeof anchor.getBoundingClientRect !== 'function') return;
     const aR = anchor.getBoundingClientRect();
     const pane = isTabMode ? null : anchor.closest?.('.split-primary-pane, .split-secondary-pane');
@@ -33885,6 +34745,9 @@
   function closeSplitNotebookPopover() {
     if (!state.splitView) return;
     state.splitView.pickerOpen = false;
+    state.splitView.linkPickNotebookId = null;
+    state.splitView.pickerAnchorId = null;
+    if (typeof cancelPageLinkPicker === 'function') cancelPageLinkPicker();
     const pop = document.getElementById('splitNotebookPopover');
     if (pop) {
       pop.classList.add('hidden');
@@ -33904,6 +34767,13 @@
 
   function selectSplitNotebook(nbId) {
     if (!nbId) return;
+    if (state.splitView && state.splitView.pickerMode === 'link') {
+      // Sélecteur de lien : 1re étape (cahier) terminée, on propose ses pages dans la même fenêtre
+      state.splitView.linkPickNotebookId = nbId;
+      renderSplitNotebookPickerList();
+      positionSplitNotebookPopover();
+      return;
+    }
     if (state.splitView && state.splitView.pickerMode === 'tab') {
       closeSplitNotebookPopover();
       openNotebookInTab(nbId, true);
@@ -33934,11 +34804,96 @@
     fitSplitPaneToWidth();
   }
 
+  // Sélecteur de lien, 2e étape : pages du cahier choisi
+  function renderLinkPagePickerList(nbId) {
+    const listEl = document.getElementById('splitNbList');
+    const bcEl = document.getElementById('splitNbBreadcrumb');
+    const topEl = document.querySelector('#splitNotebookPopover .split-nb-pop-top');
+    if (!listEl) return;
+    const sv = state.splitView;
+    const nb = (state.notebooks || []).find((n) => n.id === nbId && !n.trashedAt);
+    if (topEl && topEl.style) topEl.style.display = 'none';
+    if (bcEl) {
+      bcEl.classList.remove('hidden');
+      bcEl.innerHTML = '';
+      const backBtn = document.createElement('button');
+      backBtn.type = 'button';
+      backBtn.className = 'split-nb-back-btn';
+      backBtn.title = 'Choisir un autre cahier';
+      backBtn.setAttribute('aria-label', 'Choisir un autre cahier');
+      backBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>';
+      backBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        sv.linkPickNotebookId = null;
+        renderSplitNotebookPickerList();
+        positionSplitNotebookPopover();
+      });
+      bcEl.appendChild(backBtn);
+      const crumb = document.createElement('span');
+      crumb.className = 'split-nb-crumb current';
+      crumb.textContent = nb ? (nb.title || 'Sans titre') : 'Cahier';
+      bcEl.appendChild(crumb);
+    }
+    listEl.innerHTML = '';
+    const pages = (state.pagesByNotebook.get(nbId) || []).filter((p) => !p.trashedAt);
+    if (!nb || pages.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'split-nb-empty';
+      empty.textContent = 'Aucune page disponible dans ce cahier.';
+      listEl.appendChild(empty);
+      return;
+    }
+    pages.forEach((pg, idx) => {
+      const isSource = nbId === state.activeNotebookId && pg.id === state.activePageId;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'split-nb-item';
+      btn.setAttribute('role', 'option');
+      btn.dataset.linkPageId = pg.id;
+      btn.disabled = isSource;
+      const main = document.createElement('span');
+      main.className = 'split-nb-item-main';
+      const titleEl = document.createElement('span');
+      titleEl.className = 'split-nb-item-title';
+      titleEl.textContent = `Page ${pg.pdfPageNumber || idx + 1}`;
+      main.appendChild(titleEl);
+      const label = String(pg.title || '').trim();
+      if (label) {
+        const subEl = document.createElement('span');
+        subEl.className = 'split-nb-item-sub';
+        subEl.textContent = label;
+        main.appendChild(subEl);
+      }
+      btn.appendChild(main);
+      if (isSource) {
+        const right = document.createElement('span');
+        right.className = 'split-nb-item-right';
+        const tag = document.createElement('span');
+        tag.className = 'split-nb-item-tag active-doc';
+        tag.textContent = 'Page actuelle';
+        right.appendChild(tag);
+        btn.appendChild(right);
+      }
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        commitPageLinkFromPicker(nbId, pg.id);
+        closeSplitNotebookPopover();
+      });
+      listEl.appendChild(btn);
+    });
+  }
+
   function renderSplitNotebookPickerList() {
     const listEl = document.getElementById('splitNbList');
     const bcEl = document.getElementById('splitNbBreadcrumb');
     if (!listEl) return;
     const sv = state.splitView;
+    const topElForLink = document.querySelector('#splitNotebookPopover .split-nb-pop-top');
+    if (topElForLink && topElForLink.style) topElForLink.style.display = '';
+    if (sv.pickerMode === 'link' && sv.linkPickNotebookId) {
+      renderLinkPagePickerList(sv.linkPickNotebookId);
+      return;
+    }
     const sortMode = sv.sortMode || 'folders';
     const q = String(sv.searchQuery || '').trim().toLowerCase();
 
@@ -34242,7 +35197,8 @@
     state.splitView.pickerMode = nextMode;
     state.splitView.searchQuery = '';
     state.splitView.browseFolderId = null;
-    pop.setAttribute('aria-label', nextMode === 'tab' ? 'Ouvrir un cahier dans un onglet' : 'Choisir un cahier ou un PDF');
+    if (nextMode !== 'link') state.splitView.linkPickNotebookId = null;
+    pop.setAttribute('aria-label', nextMode === 'tab' ? 'Ouvrir un cahier dans un onglet' : (nextMode === 'link' ? 'Choisir la cible du lien' : 'Choisir un cahier ou un PDF'));
     const footer = document.getElementById('splitNbFooter');
     if (footer) footer.classList.toggle('hidden', nextMode !== 'tab');
     syncSplitPickerTriggers();
@@ -34384,6 +35340,8 @@
         e.target.closest('#splitNotebookPopover') ||
         e.target.closest('#btnSplitPrimaryNotebookPicker') ||
         e.target.closest('#btnSplitNotebookPicker') ||
+        e.target.closest('#btnGnLassoLink') ||
+        e.target.closest('#btnQuickLinkLasso') ||
         e.target.closest('#btnDocTabAdd')
       )) {
         return;
@@ -37559,6 +38517,19 @@
       applyColorFromGnPopover,
       duplicateLassoSelection,
       copyLassoSelection,
+      copyLassoSelectionAsImage,
+      renderLassoSelectionToCanvas,
+      openPageLinkPicker,
+      commitPageLinkFromPicker,
+      createPageLinkOnPage,
+      removePageLinksInLassoSelection,
+      getPageLinksCoveredBySelection,
+      findPageLinkAtWorldPoint,
+      resolvePageLinkTarget,
+      activatePageLink,
+      renderPageLinksOverlay,
+      updatePdfLinkBackPillUi,
+      navigateBackFromPdfLink,
       pasteLassoSelection,
       handleLassoPointerUp,
       deleteLassoSelection,
@@ -38766,6 +39737,101 @@
       flashcardDraft,
       flashcardReview
     });
+  }
+
+  // >>> MODULE: src/14-ouvrir-avec.js
+  // ========================================================================
+  // « Ouvrir avec InkFlow » (Tauri uniquement) : les PDF transmis par le système (double-clic,
+  // menu « Ouvrir avec », seconde instance) sont importés dans un NOUVEAU cahier nommé d'après le fichier.
+  // Le chemin reste côté Rust : le JS ne peut lire que la file `open_file_peek` / `open_file_read`.
+  // Hors Tauri (navigateur, tests sans __TAURI__), rien ne change.
+  // ========================================================================
+  const OPEN_WITH_FILE_EVENT = 'inkflow://open-file';
+  let openWithFileListening = false;
+  let openWithFileDraining = false;
+  let openWithFileRerun = false;
+
+  function getOpenWithTauriCore() {
+    const t = typeof window !== 'undefined' ? window.__TAURI__ : null;
+    return t && t.core && typeof t.core.invoke === 'function' ? t : null;
+  }
+
+  function openWithRawToArrayBuffer(raw) {
+    if (raw instanceof ArrayBuffer) return raw;
+    if (ArrayBuffer.isView(raw)) return raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
+    if (Array.isArray(raw)) return new Uint8Array(raw).buffer;
+    return null;
+  }
+
+  // Importe, un par un, les fichiers en attente côté Rust. Retourne le nombre de PDF importés.
+  // Appels concurrents (démarrage + événement) : un seul parcours à la fois, relancé si besoin.
+  async function openPendingFilesFromSystem() {
+    const tauri = getOpenWithTauriCore();
+    if (!tauri) return 0;
+    if (openWithFileDraining) {
+      openWithFileRerun = true;
+      return 0;
+    }
+    openWithFileDraining = true;
+    let opened = 0;
+    try {
+      // Le cahier importé s'ajoute à l'espace de travail : il doit être chargé avant
+      if (initialDbLoadPromise) {
+        try { await initialDbLoadPromise; } catch (_) {}
+      }
+      do {
+        openWithFileRerun = false;
+        for (let guard = 0; guard < 50; guard++) {
+          let info = null;
+          try { info = await tauri.core.invoke('open_file_peek'); } catch (_) { break; }
+          if (!info || typeof info.seq !== 'number') break;
+          const name = String(info.name || 'Document.pdf');
+          if (!/\.pdf$/i.test(name)) {
+            // Refusé sans lecture ; la lecture Rust (qui refuse aussi) fait avancer la file
+            try { await tauri.core.invoke('open_file_read', { seq: info.seq }); } catch (_) {}
+            showPdfImportError(`« ${name} » n'est pas un fichier PDF : seul le format .pdf peut être ouvert.`);
+            continue;
+          }
+          let buffer = null;
+          try {
+            buffer = openWithRawToArrayBuffer(await tauri.core.invoke('open_file_read', { seq: info.seq }));
+          } catch (err) {
+            showPdfImportError(typeof err === 'string' ? err : (err && err.message) || `Impossible d'ouvrir « ${name} ».`);
+            continue;
+          }
+          try {
+            // Même chemin que l'import PDF de l'interface : nouveau cahier, garde-fous et bannière d'erreur
+            const ok = await paidImportPdf(buffer, name, 'new-notebook');
+            if (ok) opened += 1;
+          } catch (_) {
+            // importPdfFromBuffer a déjà affiché l'erreur dans #pdfImportErrorBanner
+          }
+        }
+      } while (openWithFileRerun);
+    } finally {
+      openWithFileDraining = false;
+    }
+    return opened;
+  }
+
+  // Branche l'écoute de l'événement et traite le fichier éventuellement reçu au lancement.
+  async function initOpenWithFileBridge() {
+    const tauri = getOpenWithTauriCore();
+    if (!tauri || openWithFileListening) return false;
+    openWithFileListening = true;
+    try {
+      if (tauri.event && typeof tauri.event.listen === 'function') {
+        await tauri.event.listen(OPEN_WITH_FILE_EVENT, () => { openPendingFilesFromSystem().catch(() => {}); });
+      }
+    } catch (_) {}
+    openPendingFilesFromSystem().catch(() => {});
+    return true;
+  }
+
+  initOpenWithFileBridge().catch(() => {});
+
+  if (typeof window !== 'undefined' && window.__plumeStudioApi) {
+    Object.assign(window.__plumeStudioApi, { initOpenWithFileBridge, openPendingFilesFromSystem });
   }
 
 })();
