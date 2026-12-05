@@ -106,7 +106,9 @@ function createRealisticAsyncIndexedDB() {
           },
           createObjectStore: (s) => {
             if (!stores[s]) stores[s] = new Map();
-            return { createIndex() {} };
+            const created = stores[s];
+            created.indexes = created.indexes || {};
+            return { createIndex(idxName, keyPath) { created.indexes[idxName] = keyPath; } };
           },
           transaction: (storeNames, _mode) => {
             const names = Array.isArray(storeNames) ? storeNames : [storeNames];
@@ -152,12 +154,13 @@ function createRealisticAsyncIndexedDB() {
                     }, 5);
                     return r;
                   },
-                  index: (_idxName) => ({
-                    getAll: (notebookId) => {
+                  index: (idxName) => ({
+                    getAll: (indexValue) => {
                       const r = { result: [], onsuccess: null, onerror: null };
+                      const keyPath = (map.indexes && map.indexes[idxName]) || 'notebookId';
                       setTimeout(() => {
                         r.result = Array.from(map.values())
-                          .filter((item) => item.notebookId === notebookId)
+                          .filter((item) => item[keyPath] === indexValue)
                           .map((v) => (typeof structuredClone === 'function' ? structuredClone(v) : JSON.parse(JSON.stringify(v))));
                         if (r.onsuccess) r.onsuccess({ target: r });
                       }, 5);
@@ -179,6 +182,115 @@ function createRealisticAsyncIndexedDB() {
         if (req.onsuccess) req.onsuccess({ target: req });
       }, 5);
       return req;
+    }
+  };
+}
+
+/**
+ * IndexedDB simulé avec versions : onupgradeneeded, onblocked, versionchange et connexions qui restent ouvertes.
+ * Sert à vérifier la montée de version de la base (données existantes intactes, aucun blocage).
+ */
+function createVersionedFakeIndexedDB() {
+  const rec = { version: 0, stores: new Map(), conns: new Set() };
+  const clone = (v) => structuredClone(v);
+  const later = (fn, ms = 1) => setTimeout(fn, ms);
+
+  function storeApi(name) {
+    const st = rec.stores.get(name);
+    const request = (compute) => {
+      const r = { result: undefined, onsuccess: null, onerror: null };
+      later(() => { r.result = compute(); if (r.onsuccess) r.onsuccess({ target: r }); });
+      return r;
+    };
+    return {
+      put: (val) => request(() => { st.records.set(val[st.keyPath], clone(val)); return val[st.keyPath]; }),
+      get: (key) => request(() => (st.records.has(key) ? clone(st.records.get(key)) : undefined)),
+      getAll: () => request(() => Array.from(st.records.values()).map(clone)),
+      delete: (key) => request(() => { st.records.delete(key); }),
+      index: (idx) => ({
+        getAll: (value) => request(() => Array.from(st.records.values()).filter((x) => x[st.indexes[idx]] === value).map(clone))
+      })
+    };
+  }
+
+  function makeConnection() {
+    const conn = {
+      onversionchange: null,
+      closed: false,
+      objectStoreNames: { contains: (n) => rec.stores.has(n) },
+      createObjectStore: (name, opts = {}) => {
+        if (rec.stores.has(name)) throw new Error('ConstraintError : store déjà présent');
+        const st = { keyPath: opts.keyPath || 'id', records: new Map(), indexes: {} };
+        rec.stores.set(name, st);
+        return { createIndex: (idx, keyPath) => { st.indexes[idx] = keyPath; } };
+      },
+      transaction: (names) => {
+        const list = Array.isArray(names) ? names : [names];
+        list.forEach((n) => { if (!rec.stores.has(n)) throw new Error('NotFoundError : ' + n); });
+        const tx = { oncomplete: null, onerror: null, onabort: null, objectStore: (n) => storeApi(n) };
+        later(() => { if (tx.oncomplete) tx.oncomplete(); }, 8);
+        return tx;
+      },
+      close: () => { conn.closed = true; rec.conns.delete(conn); }
+    };
+    return conn;
+  }
+
+  const idb = {
+    open(_name, version) {
+      const req = { result: null, onupgradeneeded: null, onsuccess: null, onerror: null, onblocked: null };
+      const target = version || rec.version || 1;
+      later(() => {
+        if (target < rec.version) {
+          if (req.onerror) req.onerror({ target: { error: Object.assign(new Error('VersionError'), { name: 'VersionError' }) } });
+          return;
+        }
+        const finish = () => {
+          const conn = makeConnection();
+          const oldVersion = rec.version;
+          if (target > rec.version) {
+            rec.version = target;
+            req.result = conn;
+            if (req.onupgradeneeded) req.onupgradeneeded({ target: req, oldVersion, newVersion: target });
+          }
+          rec.conns.add(conn);
+          req.result = conn;
+          later(() => { if (req.onsuccess) req.onsuccess({ target: req }); });
+        };
+        if (target === rec.version) { finish(); return; }
+        // Mise à niveau : prévient les autres connexions, puis attend qu'elles soient toutes fermées
+        Array.from(rec.conns).forEach((c) => { if (typeof c.onversionchange === 'function') c.onversionchange({ newVersion: target }); });
+        let blockedNotified = false;
+        const waitClosed = () => {
+          if (rec.conns.size === 0) { finish(); return; }
+          if (!blockedNotified) { blockedNotified = true; if (req.onblocked) req.onblocked({}); }
+          later(waitClosed, 10);
+        };
+        waitClosed();
+      }, 2);
+      return req;
+    }
+  };
+
+  return {
+    idb,
+    state: rec,
+    // Prépare une base « ancienne version » avec des données, comme laissée par une version précédente d'InkFlow
+    seed(version, storeDefs) {
+      rec.version = version;
+      for (const [name, def] of Object.entries(storeDefs)) {
+        const st = { keyPath: def.keyPath || 'id', records: new Map(), indexes: def.indexes || {} };
+        (def.items || []).forEach((it) => st.records.set(it[st.keyPath], clone(it)));
+        rec.stores.set(name, st);
+      }
+    },
+    // Ouvre une connexion comme le ferait un autre onglet resté sur l'ancienne version
+    openOtherTab({ cooperative }) {
+      const conn = makeConnection();
+      rec.conns.add(conn);
+      const tab = { conn, versionChanges: 0 };
+      conn.onversionchange = () => { tab.versionChanges++; if (cooperative) conn.close(); };
+      return tab;
     }
   };
 }
@@ -357,7 +469,7 @@ function createAppSandbox(localStorage = { getItem: () => null, setItem: () => {
     requestAnimationFrame: options.timers ? options.timers.requestAnimationFrame : (cb) => setTimeout(() => cb(Date.now()), 4),
     performance: { now: () => Date.now() },
     devicePixelRatio: 2.0,
-    indexedDB: createRealisticAsyncIndexedDB(),
+    indexedDB: options.indexedDB || createRealisticAsyncIndexedDB(),
     Path2D: class Path2D {
       constructor(d) { this.d = d || ''; }
       moveTo() {}
@@ -3599,6 +3711,376 @@ async function runTests() {
     }
 
     return 'Position sous Révision / avant Corbeille, rendu de l’Atelier (thème, accentuation, barre d’outils, modèles, roue radiale) et réinitialisation vérifiés.';
+  });
+
+  // ------------------------------------------------------------------------
+  // TEST feat/historique-versions : historique des versions de page
+  // ------------------------------------------------------------------------
+  await runStep('Test feat/historique-versions : montée de version IndexedDB (données intactes, sans blocage)', async () => {
+    const mkStroke = (id) => ({ id, tool: 'pen', color: '#1e293b', size: 3, points: [{ x: 10, y: 10, pressure: 0.5 }, { x: 40, y: 30, pressure: 0.6 }] });
+    const seedStores = () => ({
+      notebooks: { items: [{ id: 'nb_old', title: 'Cahier d’avant', createdAt: 1, updatedAt: 1 }] },
+      pages: {
+        indexes: { notebookId: 'notebookId' },
+        items: [
+          { id: 'pg_old_1', notebookId: 'nb_old', title: '1. Ancienne page', order: 0, paperType: 'grid', strokes: [mkStroke('old_s1'), mkStroke('old_s2')], shapes: [], texts: [], tapes: [], images: [], updatedAt: 1 },
+          { id: 'pg_old_2', notebookId: 'nb_old', title: '2. Page PDF', order: 1, pdfId: 'pdf_old', pdfPageNumber: 3, strokes: [], shapes: [], texts: [], tapes: [], images: [], updatedAt: 1 }
+        ]
+      },
+      pdfs: { indexes: { notebookId: 'notebookId' }, items: [{ id: 'pdf_old', notebookId: 'nb_old', fileName: 'cours.pdf', pageCount: 3, data: new Uint8Array([37, 80, 68, 70, 45]), createdAt: 1 }] },
+      workspace: { items: [{ id: 'current', activeNotebookId: 'nb_old', activePageId: 'pg_old_1' }] },
+      flashcards: { indexes: { notebookId: 'notebookId' }, items: [{ id: 'fc_old', notebookId: 'nb_old', front: 'data:image/png;base64,AAAA', back: 'data:image/png;base64,BBBB' }] }
+    });
+
+    // Cas 1 : un autre onglet InkFlow garde la version 3 ouverte et la ferme dès qu'il reçoit « versionchange »
+    const fake = createVersionedFakeIndexedDB();
+    fake.seed(3, seedStores());
+    const coopTab = fake.openOtherTab({ cooperative: true });
+    const sbA = createAppSandbox(undefined, { indexedDB: fake.idb });
+    await sbA.__plumeStudioApi.waitForInitialDbLoad();
+    const dbA = sbA.__plumeStudioApi.db;
+    assert.equal(fake.state.version, 4, 'La base doit passer en version 4');
+    assert.equal(coopTab.versionChanges, 1, 'L’autre onglet reçoit « versionchange »');
+    assert.equal(coopTab.conn.closed, true, 'et se ferme : la mise à niveau n’est jamais bloquée');
+    assert.equal(dbA.hasHistoryStores(), true, 'Les stores de l’historique sont créés');
+    assert.equal(fake.state.stores.get('pageVersions').indexes.pageId, 'pageId', 'Index pageId sur pageVersions');
+    const nbsA = await dbA.getAllNotebooks();
+    assert.ok(nbsA.some((n) => n.id === 'nb_old' && n.title === 'Cahier d’avant'), 'Le cahier existant est intact');
+    const pagesA = await dbA.getPagesForNotebook('nb_old');
+    assert.equal(pagesA.length, 2, 'Les deux pages existantes sont intactes');
+    assert.equal(pagesA.find((p) => p.id === 'pg_old_1').strokes.length, 2, 'Les traits existants sont intacts');
+    const pdfA = await dbA.getPdfBinary('pdf_old');
+    assert.deepEqual(Array.from(pdfA.data), [37, 80, 68, 70, 45], 'Le binaire PDF existant est intact');
+    assert.equal((await dbA.getAllFlashcards()).some((f) => f.id === 'fc_old'), true, 'Les fiches existantes sont intactes');
+    assert.equal((await dbA.getWorkspaceState()).activePageId, 'pg_old_1', 'L’état de l’espace de travail est intact');
+    assert.equal((await dbA.getPageVersions('pg_old_1')).length, 0, 'Aucune version au départ');
+
+    // Cas 2 : un onglet obstiné (ancien code) ne répond pas à « versionchange » : onblocked prévient, l'app attend sans rien casser
+    const fake2 = createVersionedFakeIndexedDB();
+    fake2.seed(3, seedStores());
+    const stubbornTab = fake2.openOtherTab({ cooperative: false });
+    const sbB = createAppSandbox(undefined, { indexedDB: fake2.idb });
+    await new Promise((r) => setTimeout(r, 120));
+    assert.equal(fake2.state.version, 3, 'Tant que l’autre onglet garde la base, rien n’est modifié');
+    assert.equal(stubbornTab.versionChanges, 1);
+    const toasts = sbB.document.getElementById('toastContainer').children.map((c) => c.textContent).join('|');
+    assert.ok(toasts.includes('Ferme les autres fenêtres InkFlow'), 'onblocked affiche le message d’aide');
+    stubbornTab.conn.close();
+    await sbB.__plumeStudioApi.waitForInitialDbLoad();
+    assert.equal(fake2.state.version, 4, 'La mise à niveau reprend dès que l’onglet se ferme');
+    assert.equal(sbB.__plumeStudioApi.db.hasHistoryStores(), true);
+    assert.equal((await sbB.__plumeStudioApi.db.getPagesForNotebook('nb_old')).length, 2, 'Données intactes après un blocage');
+
+    // Cas 3 : base déjà en version 4 : l'ouverture ne touche à rien (idempotent)
+    const sbC = createAppSandbox(undefined, { indexedDB: fake.idb });
+    await sbC.__plumeStudioApi.waitForInitialDbLoad();
+    assert.equal(fake.state.version, 4);
+    assert.equal((await sbC.__plumeStudioApi.db.getPagesForNotebook('nb_old')).length, 2);
+    return 'v3 -> v4 avec cahiers, pages, PDF, fiches et espace de travail intacts ; onglet coopératif fermé par versionchange ; onglet obstiné : onblocked + reprise sans perte ; ouverture idempotente.';
+  });
+
+  await runStep('Test feat/historique-versions : instantanés (délai de 10 min, fermeture, jamais pendant un tracé), rétention et plafond', async () => {
+    const st = api.getState();
+    const waitUntil = async (cond, ms = 4000) => {
+      const t0 = Date.now();
+      while (Date.now() - t0 < ms) { if (await cond()) return true; await new Promise((r) => setTimeout(r, 25)); }
+      return false;
+    };
+    const settle = (ms = 700) => new Promise((r) => setTimeout(r, ms));
+    const mkStroke = (id, x) => ({ id, tool: 'pen', color: '#1e293b', size: 3, pressureMode: 'uniform', points: [{ x, y: 20, pressure: 0.5 }, { x: x + 30, y: 50, pressure: 0.6 }, { x: x + 60, y: 30, pressure: 0.5 }] });
+    let clock = Date.now();
+    api.setPageHistoryClockForTests(() => clock);
+    api.setPageHistoryEnabled(true);
+    const { notebook: nb, firstPage: pg } = await api.createNotebookProgrammatically('Cahier Historique', 'grid', '#0072ce');
+    const p2 = await api.addNewPageToActiveNotebook();
+    api.selectPage(pg.id);
+    const versions = () => api.db.getPageVersions(pg.id);
+    const editAndSave = async (strokeId, x) => {
+      pg.strokes.push(mkStroke(strokeId, x));
+      api.scheduleSaveActivePage(pg, 0);
+      await api.flushPendingPageSaves();
+    };
+    try {
+      // 1. Création conditionnelle : premier instantané après la première sauvegarde modifiée
+      await editAndSave('h_s1', 20);
+      assert.equal(await waitUntil(async () => (await versions()).length === 1), true, 'Un premier instantané est créé en tâche de fond');
+      const first = (await versions())[0];
+      assert.equal(first.counts.strokes, 1);
+      assert.equal(first.reason, 'auto');
+      assert.equal(first.pdfId, null);
+
+      // 2. Moins de 10 min plus tard : pas de nouvel instantané malgré la sauvegarde
+      clock += 2 * 60 * 1000;
+      await editAndSave('h_s2', 120);
+      await settle();
+      assert.equal((await versions()).length, 1, 'Pas d’instantané avant 10 min');
+
+      // 3. Plus de 10 min : un nouvel instantané contenant tout le contenu courant
+      clock += 9 * 60 * 1000;
+      await editAndSave('h_s3', 220);
+      assert.equal(await waitUntil(async () => (await versions()).length === 2), true, 'Instantané créé après 10 min');
+      assert.equal((await versions())[0].counts.strokes, 3);
+
+      // 4. Sauvegarde sans changement de contenu (signet) : aucun instantané même après 10 min
+      clock += 15 * 60 * 1000;
+      pg.bookmarked = !pg.bookmarked;
+      api.scheduleSaveActivePage(pg, 0);
+      await api.flushPendingPageSaves();
+      await settle();
+      assert.equal((await versions()).length, 2, 'Un simple changement de métadonnée ne crée rien');
+
+      // 5. Changement de page : instantané « close » si modifiée depuis, même sous les 10 min
+      await editAndSave('h_s4', 320);
+      assert.equal(await waitUntil(async () => (await versions()).length === 3), true, 'Instantané automatique après plus de 10 min');
+      clock += 1000;
+      await editAndSave('h_s4b', 340);
+      await settle();
+      assert.equal((await versions()).length, 3, 'Dans les 10 min, la sauvegarde seule ne crée rien');
+      api.selectPage(p2.id);
+      assert.equal(await waitUntil(async () => (await versions()).length === 4), true, 'Instantané en quittant la page modifiée');
+      const closeVersion = (await versions())[0];
+      assert.equal(closeVersion.reason, 'close');
+      assert.equal(closeVersion.counts.strokes, 5);
+      api.selectPage(pg.id);
+      api.selectPage(p2.id);
+      await settle();
+      assert.equal((await versions()).length, 4, 'Quitter une page non modifiée depuis ne crée rien');
+      api.selectPage(pg.id);
+
+      // 6. Jamais pendant un tracé
+      clock += 11 * 60 * 1000;
+      st.isDrawing = true;
+      pg.strokes.push(mkStroke('h_s5', 420));
+      api.scheduleSaveActivePage(pg, 0);
+      await api.flushPendingPageSaves();
+      assert.equal(await api.capturePageSnapshot(pg, 'auto'), 'busy', 'Pas de capture quand state.isDrawing est vrai');
+      await settle(900);
+      assert.equal((await versions()).length, 4, 'Aucun instantané n’est pris pendant un tracé');
+      st.isDrawing = false;
+      assert.equal(await waitUntil(async () => (await versions()).length === 5, 5000), true, 'La capture reprend après le tracé');
+
+      // 7. Pas de coût sur le fil d'écriture : la notification de sauvegarde est quasi instantanée
+      const t0 = performance.now();
+      for (let i = 0; i < 200; i++) api.notePageSavedForHistory(pg);
+      const noteMs = performance.now() - t0;
+      assert.ok(noteMs < 30, `notePageSavedForHistory doit rester négligeable (${noteMs.toFixed(2)} ms pour 200 appels)`);
+
+      // 8. Fermeture de l'application : instantané synchrone des pages modifiées
+      clock += 1000;
+      pg.strokes.push(mkStroke('h_s6', 520));
+      api.scheduleSaveActivePage(pg, 0);
+      api.snapshotPagesHistoryOnExit();
+      assert.equal(await waitUntil(async () => (await versions()).length === 6), true, 'Instantané à la fermeture de l’application');
+      await api.flushPendingPageSaves();
+
+      // 9. Désactivé dans les Paramètres : plus aucun instantané automatique
+      api.setPageHistoryEnabled(false);
+      clock += 60 * 60 * 1000;
+      await editAndSave('h_s7', 620);
+      api.selectPage(p2.id);
+      await settle();
+      assert.equal((await versions()).length, 6, 'Historique désactivé : rien n’est créé');
+      api.setPageHistoryEnabled(true);
+      api.selectPage(pg.id);
+
+      // 10. Rétention : fonction pure
+      const H = 3600 * 1000;
+      const D = 24 * H;
+      const now = new Date(2026, 5, 20, 15, 0, 0).getTime();
+      const mk = (id, ageMs) => ({ id, createdAt: now - ageMs });
+      const recent = Array.from({ length: 12 }, (_, i) => mk(`r${i}`, (i + 1) * 1.5 * H));
+      assert.equal(api.computePageVersionsToPurge(recent, now).length, 0, 'Tout est gardé sur 24 h');
+      const older = [mk('d3a', 3 * D + 2 * H), mk('d3b', 3 * D + 5 * H), mk('d3c', 3 * D + 8 * H), mk('d9', 9 * D), mk('d29', 29 * D), mk('d31', 31 * D), mk('d45', 45 * D)];
+      const purged = Array.from(api.computePageVersionsToPurge([...recent, ...older], now)).sort();
+      assert.deepEqual(purged, ['d3b', 'd3c', 'd31', 'd45'].sort(), '1 par jour entre 1 et 30 jours (le plus récent du jour), au-delà de 30 jours : supprimé');
+      const sameDay = [mk('today1', 2 * H), mk('today2', 5 * H), mk('y_old', 27 * H)];
+      assert.equal(api.computePageVersionsToPurge(sameDay, new Date(2026, 5, 20, 15, 0, 0).getTime()).length, 0, 'Un jour hors des 24 h sans autre instantané garde le sien');
+      const many = Array.from({ length: 75 }, (_, i) => mk(`m${i}`, (i + 1) * 10 * 60 * 1000));
+      const overflow = api.computePageVersionsToPurge(many.filter((m) => now - m.createdAt <= D), now);
+      const within = many.filter((m) => now - m.createdAt <= D).length;
+      assert.equal(overflow.length, Math.max(0, within - api.PAGE_HISTORY_MAX_PER_PAGE), 'Plafond de 60 instantanés par page');
+      assert.ok(!overflow.includes('m0') && !overflow.includes('m59'), 'Les plus récents sont conservés');
+      assert.ok(overflow.includes('m60') || within <= 60, 'Les plus anciens partent en premier');
+
+      // 11. Rétention et plafond appliqués à la volée sur la base
+      await api.clearAllPageHistory();
+      const base = clock;
+      for (let i = 0; i < 70; i++) {
+        const id = `bulk_${i}`;
+        await api.db.savePageVersion(
+          { id, pageId: pg.id, notebookId: nb.id, createdAt: base - i * 60 * 1000, reason: 'auto', sig: `s${i}`, counts: { strokes: i } },
+          { id, pageId: pg.id, content: { strokes: [], shapes: [], texts: [], tapes: [], images: [] } }
+        );
+      }
+      assert.equal((await versions()).length, 70);
+      await api.purgePageHistory(pg.id, base);
+      const afterPurge = await versions();
+      assert.equal(afterPurge.length, 60, 'Purge à la volée : 60 instantanés au plus');
+      assert.equal(afterPurge[0].id, 'bulk_0');
+      assert.equal(await api.db.getPageVersionData('bulk_69'), null, 'Le contenu des versions purgées est supprimé aussi');
+
+      // 12. Libellés horodatés
+      const nowTs = new Date(2026, 5, 20, 15, 0, 0).getTime();
+      assert.equal(api.formatPageHistoryTimestamp(new Date(2026, 5, 20, 14, 32).getTime(), nowTs), 'aujourd’hui 14:32');
+      assert.equal(api.formatPageHistoryTimestamp(new Date(2026, 5, 19, 9, 5).getTime(), nowTs), 'hier 09:05');
+      assert.equal(api.formatPageHistoryTimestamp(new Date(2026, 5, 3, 18, 0).getTime(), nowTs), '3 juin 18:00');
+    } finally {
+      st.isDrawing = false;
+      api.setPageHistoryEnabled(true);
+      api.setPageHistoryClockForTests(null);
+      await api.deleteNotebookById(nb.id);
+    }
+    return 'Création après 10 min seulement, rien si seule une métadonnée change, instantané en quittant la page / à la fermeture, aucun pendant un tracé (reprise ensuite), notification de sauvegarde négligeable, désactivation, rétention 24 h / 1 par jour / 30 jours, plafond 60 et libellés vérifiés.';
+  });
+
+  await runStep('Test feat/historique-versions : restauration (instantané préalable, Annuler, caches) et suppression liée', async () => {
+    const waitUntil = async (cond, ms = 4000) => {
+      const t0 = Date.now();
+      while (Date.now() - t0 < ms) { if (await cond()) return true; await new Promise((r) => setTimeout(r, 25)); }
+      return false;
+    };
+    const mkStroke = (id, x) => ({ id, tool: 'pen', color: '#1e293b', size: 3, pressureMode: 'uniform', points: [{ x, y: 20, pressure: 0.5 }, { x: x + 30, y: 50, pressure: 0.6 }] });
+    api.setPageHistoryEnabled(true);
+    const { notebook: nb, firstPage: pg } = await api.createNotebookProgrammatically('Cahier Restauration', 'grid', '#0072ce');
+    const nb2Res = await api.createNotebookProgrammatically('Cahier Corbeille', 'grid', '#047857');
+    api.selectNotebook(nb.id);
+    const p2 = await api.addNewPageToActiveNotebook();
+    api.selectPage(pg.id);
+    const st = api.getState();
+    try {
+      // État A, capturé
+      pg.strokes = [mkStroke('A1', 20), mkStroke('A2', 120)];
+      pg.texts = [{ id: 'tx_A', x: 40, y: 200, width: 200, text: 'Version A', color: '#1e293b', fontSize: 16, style: 'card' }];
+      pg.links = [{ id: 'lk_A', rect: { x: 10, y: 300, width: 80, height: 24 }, target: { notebookId: nb.id, pageId: pg.id } }];
+      api.scheduleSaveActivePage(pg, 0);
+      await api.flushPendingPageSaves();
+      assert.equal(await waitUntil(async () => (await api.db.getPageVersions(pg.id)).length === 1), true);
+      const versionA = (await api.db.getPageVersions(pg.id))[0];
+      const sigA = api.computePageContentSignature(pg);
+
+      // État B : plus de traits, texte différent, rendu statique mis en cache
+      pg.strokes = [mkStroke('B1', 300), mkStroke('B2', 340), mkStroke('B3', 380)];
+      pg.texts = [{ id: 'tx_B', x: 40, y: 200, width: 200, text: 'Version B', color: '#1e293b', fontSize: 16, style: 'card' }];
+      pg.links = [];
+      api.scheduleSaveActivePage(pg, 0);
+      await api.flushPendingPageSaves();
+      const sigB = api.computePageContentSignature(pg);
+      assert.notEqual(sigA, sigB);
+      api.renderStaticInkLayerOnly();
+      const staticBefore = api.getRenderPerfStats().staticRenderCount;
+
+      // Restauration de A depuis la fenêtre « Historique de la page »
+      assert.equal(await api.openPageHistoryModal(pg.id), true);
+      const ui = api.getPageHistoryUiState();
+      assert.equal(ui.pageId, pg.id);
+      assert.equal(ui.versions.length, 1, 'La liste contient la version A');
+      const listHtml = sandbox.document.getElementById('pageHistoryList').innerHTML;
+      assert.ok(listHtml.includes('aujourd’hui'), 'Les versions sont horodatées en clair (« aujourd’hui HH:MM »)');
+      assert.ok(listHtml.includes('data-version-id="' + versionA.id + '"'));
+      assert.equal(sandbox.document.getElementById('modalPageHistory').classList.contains('hidden'), false, 'La fenêtre est ouverte');
+      assert.equal(sandbox.document.getElementById('btnRestorePageVersion').disabled, false, 'Restaurer est actif quand une version est choisie');
+
+      const restored = await api.confirmRestoreSelectedPageVersion();
+      assert.equal(restored, true);
+      assert.deepEqual(pg.strokes.map((s) => s.id), ['A1', 'A2'], 'Le contenu de la version A est restauré');
+      assert.equal(pg.texts[0].text, 'Version A');
+      assert.deepEqual(pg.links.map((l) => l.id), ['lk_A'], 'Les liens de la page (page.links) sont inclus dans l’instantané et restaurés');
+      assert.equal(api.computePageContentSignature(pg), sigA);
+      assert.equal(sandbox.document.getElementById('modalPageHistory').classList.contains('hidden'), true, 'La fenêtre se ferme après la restauration');
+
+      const afterRestore = await api.db.getPageVersions(pg.id);
+      assert.equal(afterRestore.length, 2, 'Un instantané de l’état actuel est créé avant la restauration');
+      const safety = afterRestore.find((v) => v.reason === 'before-restore');
+      assert.ok(safety, 'Instantané « avant restauration » présent');
+      assert.equal(safety.counts.strokes, 3, 'Il contient bien l’état B');
+      assert.equal(safety.sig, sigB);
+
+      // Sauvegarde IndexedDB et caches
+      const dbPage = (await api.db.getPagesForNotebook(nb.id)).find((p) => p.id === pg.id);
+      assert.deepEqual(dbPage.strokes.map((s) => s.id), ['A1', 'A2'], 'La page restaurée est sauvegardée dans IndexedDB');
+      assert.equal(dbPage.texts[0].text, 'Version A');
+      api.renderStaticInkLayerOnly();
+      assert.ok(api.getRenderPerfStats().staticRenderCount > staticBefore, 'Le cache statique est invalidé : le calque d’encre est redessiné');
+
+      // Annuler (Ctrl+Z) revient à B ; Rétablir revient à A
+      assert.equal(api.performUndo(), true);
+      assert.deepEqual(pg.strokes.map((s) => s.id), ['B1', 'B2', 'B3'], 'Ctrl+Z annule la restauration');
+      assert.equal(pg.texts[0].text, 'Version B');
+      assert.equal(pg.links.length, 0);
+      assert.equal(api.performRedo(), true);
+      assert.deepEqual(pg.strokes.map((s) => s.id), ['A1', 'A2']);
+      api.performUndo();
+      await api.flushPendingPageSaves();
+
+      // Restaurer une version disparue ou en lecture seule est refusé sans rien casser
+      assert.equal(await api.restorePageVersion(pg.id, 'pv_inexistant'), false);
+      st.readOnlyMode = true;
+      assert.equal(await api.restorePageVersion(pg.id, versionA.id), false, 'Lecture seule : pas de restauration');
+      st.readOnlyMode = false;
+      assert.deepEqual(pg.strokes.map((s) => s.id), ['B1', 'B2', 'B3']);
+
+      // Le binaire PDF n'est jamais copié : seules les références figurent dans l'instantané
+      p2.pdfId = 'pdf_ref_test';
+      p2.pdfPageNumber = 7;
+      p2.strokes = [mkStroke('P1', 10)];
+      const pdfStatus = await api.capturePageSnapshot(p2, 'auto', { force: true });
+      assert.equal(pdfStatus, 'saved');
+      const pdfMeta = (await api.db.getPageVersions(p2.id))[0];
+      const pdfData = await api.db.getPageVersionData(pdfMeta.id);
+      assert.equal(pdfMeta.pdfId, 'pdf_ref_test');
+      assert.equal(pdfMeta.pdfPageNumber, 7);
+      assert.deepEqual(Object.keys(pdfData).sort(), ['content', 'id', 'pageId'], 'L’enregistrement de contenu ne porte aucun binaire de PDF');
+      p2.pdfId = null;
+      p2.pdfPageNumber = null;
+
+      // Corbeille : un cahier à la corbeille garde son historique, la corbeille vidée le supprime
+      const pgTrash = nb2Res.firstPage;
+      assert.equal(await api.capturePageSnapshot(pgTrash, 'auto', { force: true }), 'saved');
+      await api.moveNotebookToTrash(nb2Res.notebook.id);
+      assert.equal((await api.db.getPageVersions(pgTrash.id)).length, 1, 'Un cahier à la corbeille garde ses versions');
+      await api.restoreNotebookFromTrash(nb2Res.notebook.id);
+
+      // Suppression d'une page : son historique part avec elle
+      assert.equal((await api.db.getPageVersions(p2.id)).length, 1);
+      assert.equal(await api.deletePageById(p2.id), true);
+      assert.equal((await api.db.getPageVersions(p2.id)).length, 0, 'Page supprimée : ses versions sont supprimées');
+      assert.equal((await api.db.getPageVersions(pg.id)).length >= 2, true, 'Les autres pages gardent les leurs');
+
+      // Un instantané en vol pour une page supprimée ne ressuscite pas
+      const p3 = await api.addNewPageToActiveNotebook();
+      p3.strokes = [mkStroke('Q1', 10)];
+      const racing = api.capturePageSnapshot(p3, 'auto', { force: true });
+      const deletion = api.deletePageById(p3.id);
+      await Promise.all([racing, deletion]);
+      assert.equal((await api.db.getPageVersions(p3.id)).length, 0, 'Aucune version orpheline après suppression');
+
+      // Suppression définitive d'un cahier (corbeille vidée) : toutes ses versions sont supprimées
+      api.selectNotebook(nb.id);
+      await api.deleteNotebookById(nb2Res.notebook.id);
+      assert.equal((await api.db.getPageVersions(pgTrash.id)).length, 0, 'Cahier supprimé : ses versions sont supprimées');
+      const orphans = (await api.db.getAllPageVersionMetas()).filter((m) => m.notebookId === nb2Res.notebook.id);
+      assert.equal(orphans.length, 0);
+
+      // Paramètres : « Effacer l'historique » demande une confirmation, puis vide tout
+      assert.equal(await api.requestClearPageHistoryFromSettings(), false, 'Premier clic : demande de confirmation');
+      assert.ok((await api.db.getAllPageVersionMetas()).length > 0, 'Rien n’est effacé au premier clic');
+      assert.equal(await api.requestClearPageHistoryFromSettings(), true);
+      assert.equal((await api.db.getAllPageVersionMetas()).length, 0, 'L’historique est entièrement effacé');
+      assert.deepEqual(pg.strokes.map((s) => s.id), ['B1', 'B2', 'B3'], 'Effacer l’historique ne touche pas aux pages');
+
+      // Interface : la fenêtre, l'entrée du menu de la page et les réglages existent
+      const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+      for (const id of ['modalPageHistory', 'pageHistoryList', 'btnRestorePageVersion', 'chkSettingsPageHistory', 'btnSettingsClearPageHistory']) {
+        assert.ok(html.includes(`id="${id}"`), `#${id} doit exister dans index.html`);
+      }
+      const appSrc = fs.readFileSync(resolveAppTargetPath(path.resolve(__dirname, '..')), 'utf8');
+      assert.ok(/data-page-action="history"/.test(appSrc), 'Le menu de la page propose « Historique de la page »');
+    } finally {
+      st.readOnlyMode = false;
+      await api.deleteNotebookById(nb.id).catch(() => {});
+      await api.deleteNotebookById(nb2Res.notebook.id).catch(() => {});
+    }
+    return 'Restauration depuis la fenêtre (liste horodatée, instantané « avant restauration », sauvegarde IndexedDB, cache statique invalidé), Ctrl+Z / Ctrl+Y, refus en lecture seule, références PDF sans binaire, corbeille de cahier, suppression de page et de cahier (sans orphelin), Effacer l’historique confirmé.';
   });
 
   // ------------------------------------------------------------------------

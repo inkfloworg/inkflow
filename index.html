@@ -3308,6 +3308,27 @@ npm run build:linux  # Exporter en .AppImage / .deb</pre>
         </section>
 
         <section class="app-settings-section">
+          <h4 class="app-settings-section-title">Historique des pages</h4>
+          <label class="app-settings-row app-settings-toggle-row">
+            <span class="app-settings-row-info">
+              <span class="app-settings-label">Garder l’historique des versions</span>
+              <span class="app-settings-sub">Enregistre des versions de chaque page pour revenir à un état précédent, en plus d’Annuler</span>
+            </span>
+            <span class="gn-ios-switch">
+              <input type="checkbox" id="chkSettingsPageHistory" checked />
+              <span class="gn-ios-slider"></span>
+            </span>
+          </label>
+          <div class="app-settings-row">
+            <div class="app-settings-row-info">
+              <span class="app-settings-label">Effacer l’historique</span>
+              <span class="app-settings-sub" id="settingsPageHistorySub">Supprime toutes les versions enregistrées. Les pages ne changent pas.</span>
+            </div>
+            <button type="button" class="cloud-btn-secondary cloud-btn-compact" id="btnSettingsClearPageHistory">Effacer l’historique</button>
+          </div>
+        </section>
+
+        <section class="app-settings-section">
           <h4 class="app-settings-section-title">Sauvegarde locale</h4>
           <div class="app-settings-row">
             <div class="app-settings-row-info">
@@ -3435,6 +3456,37 @@ npm run build:linux  # Exporter en .AppImage / .deb</pre>
       <div class="modal-actions">
         <button class="btn-secondary" id="btnCancelRenameModal">Annuler</button>
         <button class="btn-primary" id="btnConfirmRenameModal">Enregistrer</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL : HISTORIQUE DES VERSIONS DE LA PAGE -->
+  <div class="modal-backdrop hidden" id="modalPageHistory" role="dialog" aria-modal="true" aria-labelledby="pageHistoryTitle">
+    <div class="modal-card page-history-card">
+      <div class="modal-header">
+        <h3 id="pageHistoryTitle">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+          Historique de la page
+        </h3>
+        <button class="icon-btn-tiny" id="btnClosePageHistory" type="button" title="Fermer" aria-label="Fermer">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+      <p class="page-history-sub" id="pageHistorySub"></p>
+      <div class="page-history-body">
+        <div class="page-history-list" id="pageHistoryList" role="listbox" aria-label="Versions enregistrées de la page"></div>
+        <div class="page-history-preview">
+          <div class="page-history-preview-frame">
+            <img id="pageHistoryPreviewImg" class="hidden" alt="Aperçu de la version" />
+            <span id="pageHistoryPreviewHint">Survole ou choisis une version pour la voir.</span>
+          </div>
+          <span class="page-history-preview-meta" id="pageHistoryPreviewMeta"></span>
+        </div>
+      </div>
+      <p class="page-history-note">Restaurer remplace le contenu de la page. L’état actuel est gardé comme version, et Ctrl+Z annule la restauration.</p>
+      <div class="modal-actions">
+        <button class="btn-secondary" id="btnCancelPageHistory" type="button">Fermer</button>
+        <button class="btn-primary" id="btnRestorePageVersion" type="button" disabled>Restaurer</button>
       </div>
     </div>
   </div>
