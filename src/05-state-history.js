@@ -72,6 +72,7 @@
     eraserAutoDeselect: false,
     autoAdvanceWriting: false,
     manualAdvanceSide: null,
+    writingPenThreshold: 0,
     autoAdvanceSpeed: 'normal',
     autoAdvanceDelayMs: null,
     eraserFilters: { pen: true, pencil: true, highlighter: true, tape: true },
@@ -905,6 +906,7 @@
     activeInkCanvas: document.getElementById('activeInkCanvas'),
     worldObjectsLayer: document.getElementById('worldObjectsLayer'),
     revealMasksLayer: document.getElementById('revealMasksLayer'),
+    worldLinksLayer: document.getElementById('worldLinksLayer'),
     eraserCursor: document.getElementById('eraserCursor'),
     colorDotCursor: document.getElementById('colorDotCursor'),
     lassoFloatingActions: document.getElementById('lassoFloatingActions'),
@@ -1054,7 +1056,7 @@
   }
 
   function clonePageContent(page) {
-    if (!page) return { strokes: [], shapes: [], texts: [], tapes: [], images: [], masks: [] };
+    if (!page) return { strokes: [], shapes: [], texts: [], tapes: [], images: [], masks: [], links: [] };
     return {
       strokes: (page.strokes || []).map(cloneStrokeFast),
       shapes: (page.shapes || []).map((sh) => ({
@@ -1072,7 +1074,8 @@
         points: Array.isArray(tp.points) ? tp.points.map((p) => ({ x: p.x, y: p.y })) : undefined
       })),
       images: (page.images || []).map((img) => ({ ...img })),
-      masks: (page.masks || []).map((m) => ({ ...m, rect: m.rect ? { ...m.rect } : m.rect }))
+      masks: (page.masks || []).map((m) => ({ ...m, rect: m.rect ? { ...m.rect } : m.rect })),
+      links: (page.links || []).map((lk) => ({ ...lk, rect: { ...lk.rect }, target: { ...lk.target } }))
     };
   }
   function getPageHistory(pageId) {
@@ -1282,6 +1285,7 @@
       page.tapes = restored.tapes;
       page.images = restored.images;
       page.masks = restored.masks;
+      page.links = restored.links;
       invalidateStaticInkCache();
       clearLassoSelection();
       updateUndoRedoButtons();
@@ -1326,6 +1330,7 @@
       page.tapes = restored.tapes;
       page.images = restored.images;
       page.masks = restored.masks;
+      page.links = restored.links;
       invalidateStaticInkCache();
       clearLassoSelection();
       updateUndoRedoButtons();
@@ -1395,6 +1400,13 @@
         lastAppliedWorldTransform = nextTransform;
         dom.worldObjectsLayer.style.transform = nextTransform;
         if (dom.revealMasksLayer) dom.revealMasksLayer.style.transform = nextTransform;
+        if (dom.worldLinksLayer) {
+          dom.worldLinksLayer.style.transform = nextTransform;
+          // Trait et icône des liens gardent une taille constante à l'écran quel que soit le zoom
+          if (dom.worldLinksLayer.style && typeof dom.worldLinksLayer.style.setProperty === 'function') {
+            dom.worldLinksLayer.style.setProperty('--ink-link-inv-zoom', String(Math.round(1000 / Math.max(0.05, state.zoom)) / 1000));
+          }
+        }
       }
     }
   }
@@ -2146,6 +2158,8 @@
     penInRange: false,
     penPointerId: null,
     penTipDown: false,
+    hoverStartedAt: 0,
+    hoverTimer: null,
     pageId: null,
     anchorScreenX: null,
     lineOriginWorldX: null,
@@ -2165,6 +2179,7 @@
           if (parsed && typeof parsed === 'object') {
             state.autoAdvanceWriting = Boolean(parsed.enabled);
             if (!state.autoAdvanceWriting && ['left', 'right'].includes(parsed.manualSide)) state.manualAdvanceSide = parsed.manualSide;
+            state.writingPenThreshold = normalizeWritingPenThreshold(parsed.penThresholdPercent ?? (parsed.penThreshold === 2 ? 100 : parsed.penThreshold));
             state.autoAdvanceDelayMs = normalizeAutoAdvanceDelay(parsed.delayMs);
             if (parsed.speed === 'fast' || parsed.speed === 'normal' || parsed.speed === 'slow') {
               state.autoAdvanceSpeed = parsed.speed;
@@ -2182,6 +2197,7 @@
         localStorage.setItem(AUTO_ADVANCE_STORAGE_KEY, JSON.stringify({
           enabled: Boolean(state.autoAdvanceWriting),
           manualSide: state.manualAdvanceSide,
+          penThresholdPercent: state.writingPenThreshold,
           speed: state.autoAdvanceSpeed || 'normal',
           delayMs: state.autoAdvanceDelayMs
         }));
@@ -2240,6 +2256,7 @@
   function updateAutoAdvancePenPresence(e) {
     if (e.pointerType !== 'pen') return;
     const runtime = autoAdvanceRuntime;
+    const wasDown = runtime.penTipDown;
     if (e.type === 'pointerout') {
       // Un déplacement vers un autre élément ou une sortie pendant le tracé ne suffit pas.
       if (e.relatedTarget != null || runtime.penTipDown || runtime.penPointerId !== e.pointerId) return;
@@ -2250,9 +2267,36 @@
       if (e.type === 'pointerup' || e.type === 'pointercancel') runtime.penTipDown = false;
     }
     const inRange = e.type !== 'pointerout';
-    if (autoAdvanceRuntime.penInRange === inRange) return;
-    autoAdvanceRuntime.penInRange = inRange;
-    startAutoAdvanceDelay();
+    const rangeChanged = runtime.penInRange !== inRange;
+    if (!rangeChanged && wasDown === runtime.penTipDown) return;
+    runtime.penInRange = inRange;
+    runtime.hoverStartedAt = performance.now();
+    if (state.manualAdvanceSide && state.writingPenThreshold) syncWritingButtonAvailability();
+    if (rangeChanged) startAutoAdvanceDelay();
+  }
+
+  function normalizeWritingPenThreshold(value) {
+    return Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+  }
+
+  function writingButtonsBlocked() {
+    const percent = state.writingPenThreshold;
+    if (!percent || !autoAdvanceRuntime.penInRange) return false;
+    if (percent === 100 || autoAdvanceRuntime.penTipDown) return true;
+    return performance.now() - autoAdvanceRuntime.hoverStartedAt < (percent - 1) * 5;
+  }
+
+  function syncWritingButtonAvailability() {
+    clearTimeout(autoAdvanceRuntime.hoverTimer);
+    const blocked = writingButtonsBlocked();
+    if (blocked && state.manualAdvanceSide && !autoAdvanceRuntime.penTipDown && state.writingPenThreshold < 100) {
+      const remaining = (state.writingPenThreshold - 1) * 5 - (performance.now() - autoAdvanceRuntime.hoverStartedAt);
+      autoAdvanceRuntime.hoverTimer = setTimeout(syncWritingButtonAvailability, Math.max(1, Math.ceil(remaining)));
+    }
+    for (const id of ['btnWritingBack', 'btnWritingSpace', 'btnWritingNewLine']) {
+      const button = document.getElementById(id);
+      if (button) button.disabled = blocked;
+    }
   }
 
   function syncAutoAdvanceSwitchesUi() {
@@ -2270,6 +2314,16 @@
       controls.hidden = !state.manualAdvanceSide;
       controls.classList.toggle('on-right', state.manualAdvanceSide === 'right');
     }
+    const threshold = document.getElementById('settingsWritingPenThreshold');
+    if (threshold) {
+      threshold.value = String(state.writingPenThreshold);
+      threshold.disabled = !state.manualAdvanceSide;
+      const label = state.writingPenThreshold + ' %';
+      threshold.setAttribute('aria-valuetext', label);
+      const output = document.getElementById('writingPenThresholdValue');
+      if (output) output.textContent = label;
+    }
+    syncWritingButtonAvailability();
     const speedRow = document.getElementById('settingsAutoAdvanceSpeedRow');
     if (speedRow && speedRow.classList) {
       speedRow.classList.toggle('is-disabled', !enabled);
@@ -2489,20 +2543,44 @@
     return { action: 'none' };
   }
 
-  function moveWritingPage(newLine) {
+  function moveWritingPage(action) {
     const page = getActivePage();
-    if (!page || !state.manualAdvanceSide || state.readOnlyMode || state.isDrawing || state.isPanning || state.isPinching) return;
-    if (!manualWritingLine || manualWritingLine.pageId !== page.id) {
-      showToast('Écrivez un premier trait pour placer le curseur.');
-      return;
+    if (!page || !state.manualAdvanceSide || state.readOnlyMode || writingButtonsBlocked()) return;
+    if (state.isDrawing && ['pen', 'pencil', 'highlighter'].includes(state.tool) && !state.currentStrokeSnappedFromAutoShape) {
+      const stroke = state.currentStroke;
+      if (stroke?.points.length) {
+        cancelHoldShapeTimer();
+        page.strokes.push(stroke);
+        scheduleAutoAdvanceAfterStroke(stroke, page);
+        state.currentStroke = null;
+        state.predictedPoints = [];
+        state.drawingPausedOutsidePage = true;
+        state.lastOutsideRawPt = null;
+        invalidateStaticInkCache();
+        clearActiveCanvas();
+        scheduleSaveActivePage(page);
+      }
+    } else if (state.isDrawing) {
+      const stroke = state.currentStroke;
+      if (finalizeActiveDrawingOnCurrentPage()) {
+        scheduleAutoAdvanceAfterStroke(stroke, page);
+        invalidateStaticInkCache();
+        clearActiveCanvas();
+      }
     }
+    if (!manualWritingLine || manualWritingLine.pageId !== page.id) {
+      const anchorX = getCachedViewportRect().width * 0.35;
+      const originX = (anchorX - state.panX) / state.zoom;
+      manualWritingLine = { pageId: page.id, originX, anchorX, cursorX: originX };
+    }
+    const newLine = action === 'newline';
     const line = manualWritingLine;
     const spacing = getVisiblePaperSpacing(page);
     const metrics = getAutoAdvancePageMetrics(page, spacing);
     const step = metrics.snapGridStep || spacing;
     const cursorScreenX = line.cursorX * state.zoom + state.panX;
-    const targetX = newLine ? line.originX : line.cursorX + step * 0.45;
-    const anchorX = newLine ? cursorScreenX : Math.min(cursorScreenX, line.anchorX);
+    const targetX = newLine ? line.originX : line.cursorX + (action === 'back' ? -1 : 1) * step * 0.45;
+    const anchorX = action === 'space' ? Math.min(cursorScreenX, line.anchorX) : cursorScreenX;
     const panY = newLine ? state.panY - step * state.zoom : state.panY;
     animateViewportTo(state.zoom, anchorX - targetX * state.zoom, panY, 0);
     line.cursorX = targetX;

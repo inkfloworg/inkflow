@@ -1455,20 +1455,24 @@ html, body {
 
 #manualWritingControls {
   position: absolute;
-  top: calc(var(--writing-header-height, 0px) + 8px);
-  left: 8px;
+  --writing-inset: clamp(18px, 3vw, 32px);
+  top: calc(var(--writing-header-height, 0px) + var(--writing-inset));
+  left: var(--writing-inset);
   z-index: 20;
   display: flex;
-  gap: 4px;
+  gap: 8px;
   cursor: default;
 }
-.toolbar-pos-bottom #manualWritingControls, .split-workspace #manualWritingControls { top: 8px; }
-#manualWritingControls.on-right { left: auto; right: 8px; }
+.toolbar-pos-bottom #manualWritingControls, .split-workspace #manualWritingControls { top: var(--writing-inset); }
+#manualWritingControls.on-right { left: auto; right: var(--writing-inset); }
 #manualWritingControls[hidden], .read-only-mode #manualWritingControls { display: none; }
 #manualWritingControls button {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  padding: 0;
+  border-radius: 50%;
   background: var(--surface-panel-solid);
   color: var(--text-primary);
   border: 1px solid var(--border-strong);
@@ -1476,7 +1480,8 @@ html, body {
   cursor: pointer;
   touch-action: manipulation;
 }
-#manualWritingControls button:active { background: var(--surface-hover); }
+#manualWritingControls button:disabled { opacity: .5; cursor: default; }
+#manualWritingControls button:not(:disabled):active { background: var(--surface-hover); }
 
 .canvas-viewport.pan-cursor {
   cursor: grab;
@@ -2369,6 +2374,11 @@ html, body {
   position: absolute;
   z-index: 38;
   display: inline-flex;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  box-sizing: border-box;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
   gap: 5px;
   padding: 5px 8px;
@@ -2395,6 +2405,18 @@ html, body {
 
 .shape-edit-group.hidden {
   display: none !important;
+}
+
+.shape-edit-corner-select {
+  height: 28px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  padding: 0 5px 0 8px;
+  background: var(--surface-panel-solid);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
 }
 
 .shape-edit-sep {
@@ -17427,4 +17449,78 @@ html[data-toolbar-layout="bubbles"][data-toolbar-finish="material-expressive"] :
   .reveal-masks-layer .reveal-mask {
     transition: none;
   }
+/* ==================== LIENS ENTRE PAGES ET CAHIERS ==================== */
+.world-links-layer {
+  --ink-link-inv-zoom: 1;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+  backface-visibility: hidden;
+  pointer-events: none;
+  z-index: 9;
+}
+
+.world-page-link {
+  position: absolute;
+  box-sizing: border-box;
+  border: calc(1.2px * var(--ink-link-inv-zoom)) dashed var(--accent-primary, #0072ce);
+  border-radius: calc(5px * var(--ink-link-inv-zoom));
+  opacity: 0.8;
+  pointer-events: none;
+}
+
+.world-page-link-ico {
+  position: absolute;
+  top: calc(3px * var(--ink-link-inv-zoom));
+  right: calc(3px * var(--ink-link-inv-zoom));
+  width: calc(13px * var(--ink-link-inv-zoom));
+  height: calc(13px * var(--ink-link-inv-zoom));
+  color: var(--accent-primary, #0072ce);
+  display: block;
+}
+
+.world-page-link-ico svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.world-page-link.broken {
+  border-color: var(--text-secondary, #64748b);
+  opacity: 0.45;
+}
+
+.world-page-link.broken .world-page-link-ico {
+  color: var(--text-secondary, #64748b);
+}
+
+.gn-lasso-act-btn.gn-lasso-text-act {
+  width: auto;
+  padding: 0 9px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.lasso-fab-btn.lasso-fab-text {
+  width: auto;
+  padding: 0 10px;
+  border-radius: 14px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+#btnGnLassoUnlink.hidden,
+#btnQuickUnlinkLasso.hidden {
+  display: none !important;
+}
+
+.split-nb-link-hint {
+  padding: 4px 10px 8px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
 }

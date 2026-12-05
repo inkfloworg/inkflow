@@ -2031,7 +2031,8 @@
   const splitPickerTriggerIds = {
     tab: 'btnDocTabAdd',
     primary: 'btnSplitPrimaryNotebookPicker',
-    split: 'btnSplitNotebookPicker'
+    split: 'btnSplitNotebookPicker',
+    link: 'btnGnLassoLink'
   };
 
   function syncSplitPickerTriggers() {
@@ -2047,7 +2048,12 @@
     const pop = document.getElementById('splitNotebookPopover');
     const caret = document.getElementById('splitNotebookPopoverCaret');
     const isTabMode = state.splitView && state.splitView.pickerMode === 'tab';
-    const anchor = document.getElementById(splitPickerTriggerIds[state.splitView.pickerMode]);
+    const anchorId = (state.splitView.pickerMode === 'link' && state.splitView.pickerAnchorId) || splitPickerTriggerIds[state.splitView.pickerMode];
+    let anchor = document.getElementById(anchorId);
+    // Barre du Lasso masquée : on se rabat sur l'autre bouton Lier (actions flottantes)
+    if (state.splitView.pickerMode === 'link' && anchor && typeof anchor.getBoundingClientRect === 'function' && anchor.getBoundingClientRect().width === 0) {
+      anchor = document.getElementById('btnQuickLinkLasso') || anchor;
+    }
     if (!pop || !anchor || typeof anchor.getBoundingClientRect !== 'function') return;
     const aR = anchor.getBoundingClientRect();
     const pane = isTabMode ? null : anchor.closest?.('.split-primary-pane, .split-secondary-pane');
@@ -2085,6 +2091,9 @@
   function closeSplitNotebookPopover() {
     if (!state.splitView) return;
     state.splitView.pickerOpen = false;
+    state.splitView.linkPickNotebookId = null;
+    state.splitView.pickerAnchorId = null;
+    if (typeof cancelPageLinkPicker === 'function') cancelPageLinkPicker();
     const pop = document.getElementById('splitNotebookPopover');
     if (pop) {
       pop.classList.add('hidden');
@@ -2104,6 +2113,13 @@
 
   function selectSplitNotebook(nbId) {
     if (!nbId) return;
+    if (state.splitView && state.splitView.pickerMode === 'link') {
+      // Sélecteur de lien : 1re étape (cahier) terminée, on propose ses pages dans la même fenêtre
+      state.splitView.linkPickNotebookId = nbId;
+      renderSplitNotebookPickerList();
+      positionSplitNotebookPopover();
+      return;
+    }
     if (state.splitView && state.splitView.pickerMode === 'tab') {
       closeSplitNotebookPopover();
       openNotebookInTab(nbId, true);
@@ -2134,11 +2150,96 @@
     fitSplitPaneToWidth();
   }
 
+  // Sélecteur de lien, 2e étape : pages du cahier choisi
+  function renderLinkPagePickerList(nbId) {
+    const listEl = document.getElementById('splitNbList');
+    const bcEl = document.getElementById('splitNbBreadcrumb');
+    const topEl = document.querySelector('#splitNotebookPopover .split-nb-pop-top');
+    if (!listEl) return;
+    const sv = state.splitView;
+    const nb = (state.notebooks || []).find((n) => n.id === nbId && !n.trashedAt);
+    if (topEl && topEl.style) topEl.style.display = 'none';
+    if (bcEl) {
+      bcEl.classList.remove('hidden');
+      bcEl.innerHTML = '';
+      const backBtn = document.createElement('button');
+      backBtn.type = 'button';
+      backBtn.className = 'split-nb-back-btn';
+      backBtn.title = 'Choisir un autre cahier';
+      backBtn.setAttribute('aria-label', 'Choisir un autre cahier');
+      backBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>';
+      backBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        sv.linkPickNotebookId = null;
+        renderSplitNotebookPickerList();
+        positionSplitNotebookPopover();
+      });
+      bcEl.appendChild(backBtn);
+      const crumb = document.createElement('span');
+      crumb.className = 'split-nb-crumb current';
+      crumb.textContent = nb ? (nb.title || 'Sans titre') : 'Cahier';
+      bcEl.appendChild(crumb);
+    }
+    listEl.innerHTML = '';
+    const pages = (state.pagesByNotebook.get(nbId) || []).filter((p) => !p.trashedAt);
+    if (!nb || pages.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'split-nb-empty';
+      empty.textContent = 'Aucune page disponible dans ce cahier.';
+      listEl.appendChild(empty);
+      return;
+    }
+    pages.forEach((pg, idx) => {
+      const isSource = nbId === state.activeNotebookId && pg.id === state.activePageId;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'split-nb-item';
+      btn.setAttribute('role', 'option');
+      btn.dataset.linkPageId = pg.id;
+      btn.disabled = isSource;
+      const main = document.createElement('span');
+      main.className = 'split-nb-item-main';
+      const titleEl = document.createElement('span');
+      titleEl.className = 'split-nb-item-title';
+      titleEl.textContent = `Page ${pg.pdfPageNumber || idx + 1}`;
+      main.appendChild(titleEl);
+      const label = String(pg.title || '').trim();
+      if (label) {
+        const subEl = document.createElement('span');
+        subEl.className = 'split-nb-item-sub';
+        subEl.textContent = label;
+        main.appendChild(subEl);
+      }
+      btn.appendChild(main);
+      if (isSource) {
+        const right = document.createElement('span');
+        right.className = 'split-nb-item-right';
+        const tag = document.createElement('span');
+        tag.className = 'split-nb-item-tag active-doc';
+        tag.textContent = 'Page actuelle';
+        right.appendChild(tag);
+        btn.appendChild(right);
+      }
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        commitPageLinkFromPicker(nbId, pg.id);
+        closeSplitNotebookPopover();
+      });
+      listEl.appendChild(btn);
+    });
+  }
+
   function renderSplitNotebookPickerList() {
     const listEl = document.getElementById('splitNbList');
     const bcEl = document.getElementById('splitNbBreadcrumb');
     if (!listEl) return;
     const sv = state.splitView;
+    const topElForLink = document.querySelector('#splitNotebookPopover .split-nb-pop-top');
+    if (topElForLink && topElForLink.style) topElForLink.style.display = '';
+    if (sv.pickerMode === 'link' && sv.linkPickNotebookId) {
+      renderLinkPagePickerList(sv.linkPickNotebookId);
+      return;
+    }
     const sortMode = sv.sortMode || 'folders';
     const q = String(sv.searchQuery || '').trim().toLowerCase();
 
@@ -2442,7 +2543,8 @@
     state.splitView.pickerMode = nextMode;
     state.splitView.searchQuery = '';
     state.splitView.browseFolderId = null;
-    pop.setAttribute('aria-label', nextMode === 'tab' ? 'Ouvrir un cahier dans un onglet' : 'Choisir un cahier ou un PDF');
+    if (nextMode !== 'link') state.splitView.linkPickNotebookId = null;
+    pop.setAttribute('aria-label', nextMode === 'tab' ? 'Ouvrir un cahier dans un onglet' : (nextMode === 'link' ? 'Choisir la cible du lien' : 'Choisir un cahier ou un PDF'));
     const footer = document.getElementById('splitNbFooter');
     if (footer) footer.classList.toggle('hidden', nextMode !== 'tab');
     syncSplitPickerTriggers();
@@ -2584,6 +2686,8 @@
         e.target.closest('#splitNotebookPopover') ||
         e.target.closest('#btnSplitPrimaryNotebookPicker') ||
         e.target.closest('#btnSplitNotebookPicker') ||
+        e.target.closest('#btnGnLassoLink') ||
+        e.target.closest('#btnQuickLinkLasso') ||
         e.target.closest('#btnDocTabAdd')
       )) {
         return;
@@ -5759,6 +5863,19 @@
       applyColorFromGnPopover,
       duplicateLassoSelection,
       copyLassoSelection,
+      copyLassoSelectionAsImage,
+      renderLassoSelectionToCanvas,
+      openPageLinkPicker,
+      commitPageLinkFromPicker,
+      createPageLinkOnPage,
+      removePageLinksInLassoSelection,
+      getPageLinksCoveredBySelection,
+      findPageLinkAtWorldPoint,
+      resolvePageLinkTarget,
+      activatePageLink,
+      renderPageLinksOverlay,
+      updatePdfLinkBackPillUi,
+      navigateBackFromPdfLink,
       pasteLassoSelection,
       handleLassoPointerUp,
       deleteLassoSelection,

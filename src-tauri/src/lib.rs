@@ -1,5 +1,6 @@
 mod fullscreen;
 mod gdrive_oauth;
+mod open_file;
 
 use std::fs;
 use std::path::PathBuf;
@@ -92,6 +93,11 @@ pub fn run() {
     std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", webview2_args);
 
     tauri::Builder::default()
+        // Doit rester le premier plugin : un second lancement (ex. double-clic sur un PDF alors
+        // qu'InkFlow est ouvert) transmet son fichier à cette instance puis se termine, sans fenêtre.
+        .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            open_file::handle_second_instance(app, &argv, &cwd);
+        }))
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -103,6 +109,15 @@ pub fn run() {
             // Fenêtre principale créée cachée (`create: false` dans tauri.conf.json), passée en plein
             // écran puis seulement montrée : aucun flash de fenêtre normale au lancement.
             app.manage(fullscreen::FullscreenState::default());
+
+            // « Ouvrir avec InkFlow » : le PDF passé en argument est mis en file ; le JS le réclame
+            // quand il est prêt (open_file_peek / open_file_read).
+            app.manage(open_file::PendingOpenFiles::default());
+            let launch_args: Vec<String> = std::env::args().collect();
+            let launch_cwd = std::env::current_dir().ok();
+            if let Some(path) = open_file::file_from_args(&launch_args, launch_cwd.as_deref()) {
+                let _ = app.state::<open_file::PendingOpenFiles>().push(path);
+            }
             let config = app
                 .config()
                 .app
@@ -129,6 +144,8 @@ pub fn run() {
             set_window_fullscreen,
             toggle_window_fullscreen,
             get_window_fullscreen,
+            open_file::open_file_peek,
+            open_file::open_file_read,
             gdrive_oauth::gdrive_oauth_link,
             gdrive_oauth::gdrive_oauth_refresh,
             gdrive_oauth::gdrive_oauth_revoke,

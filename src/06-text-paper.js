@@ -197,6 +197,7 @@
     activeTextEditorCommitFn = null;
     const page = getActivePage();
     dom.worldObjectsLayer.innerHTML = '';
+    renderPageLinksOverlay();
     if (!page) {
       updateTextEditFloatingBar();
       return;
@@ -1693,10 +1694,61 @@
     return null;
   }
 
+  function supportsSmoothShapeAnchors(type) {
+    return ['line', 'arrow', 'polyline', 'triangle', 'diamond', 'polygon'].includes(type);
+  }
+
+  function supportsShapeCornerStyle(type) {
+    return supportsSmoothShapeAnchors(type) || type === 'rect' || type === 'roundedRect' || type === 'elbowArrow';
+  }
+
+  function getSmoothShapeSegments(sh, verts, closed) {
+    if (!sh.smoothAnchors || !verts || verts.length < 3) return null;
+    const n = verts.length;
+    const tangents = verts.map((v, i) => {
+      const prev = verts[closed ? (i + n - 1) % n : Math.max(0, i - 1)];
+      const next = verts[closed ? (i + 1) % n : Math.min(n - 1, i + 1)];
+      const dx = next.x - prev.x, dy = next.y - prev.y;
+      const before = Math.hypot(v.x - prev.x, v.y - prev.y);
+      const after = Math.hypot(next.x - v.x, next.y - v.y);
+      const length = prev === v || next === v ? before + after : Math.min(before, after);
+      const scale = length / (3 * (Math.hypot(dx, dy) || 1));
+      return { x: dx * scale, y: dy * scale };
+    });
+    return Array.from({ length: closed ? n : n - 1 }, (_, i) => {
+      const j = (i + 1) % n;
+      const start = verts[i], end = verts[j];
+      return {
+        start,
+        control1: { x: start.x + tangents[i].x, y: start.y + tangents[i].y },
+        control2: { x: end.x - tangents[j].x, y: end.y - tangents[j].y },
+        end
+      };
+    });
+  }
+
+  function getShapeOutlineVertices(sh, verts, closed) {
+    const segments = getSmoothShapeSegments(sh, verts, closed);
+    if (!segments) return verts;
+    const outline = [verts[0]];
+    for (const { start, control1, control2, end } of segments) {
+      outline.push(...sampleCubicBezierUniform(start, control1, control2, end, 17).slice(1));
+    }
+    if (closed) outline.pop();
+    return outline;
+  }
+
   function getShapeBoundingBox(sh) {
-    if (Array.isArray(sh.vertices) && sh.vertices.length >= 2) {
+    const vertices = sh.smoothAnchors && supportsSmoothShapeAnchors(sh.type)
+      ? getShapeVertices(sh) : sh.vertices;
+    if (Array.isArray(vertices) && vertices.length >= 2) {
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-      for (const v of sh.vertices) {
+      const segments = supportsSmoothShapeAnchors(sh.type)
+        ? getSmoothShapeSegments(sh, vertices, sh.type !== 'polyline') : null;
+      const boundsPoints = segments
+        ? vertices.concat(segments.flatMap(({ control1, control2 }) => [control1, control2]))
+        : vertices;
+      for (const v of boundsPoints) {
         if (v.x < minX) minX = v.x;
         if (v.y < minY) minY = v.y;
         if (v.x > maxX) maxX = v.x;
@@ -1745,8 +1797,8 @@
     if (sh.type === 'line' || sh.type === 'arrow') {
       return pointToSegmentDist({ x: wx, y: wy }, { x: sh.x1, y: sh.y1 }, { x: sh.x2, y: sh.y2 }) <= thr;
     }
-    if (sh.type === 'triangle' || sh.type === 'polygon') {
-      const verts = getShapeVertices(sh);
+    if (sh.type === 'triangle' || sh.type === 'polygon' || sh.type === 'diamond') {
+      const verts = getShapeOutlineVertices(sh, getShapeVertices(sh), true);
       if (!verts || verts.length < 3) return false;
       for (let i = 0; i < verts.length; i++) {
         if (pointToSegmentDist({ x: wx, y: wy }, verts[i], verts[(i + 1) % verts.length]) <= thr) return true;
@@ -1754,7 +1806,7 @@
       return Boolean(sh.filled && pointInPolygon(wx, wy, verts));
     }
     if (sh.type === 'polyline') {
-      const verts = getShapeVertices(sh);
+      const verts = getShapeOutlineVertices(sh, getShapeVertices(sh), false);
       if (!verts || verts.length < 2) return false;
       for (let i = 1; i < verts.length; i++) {
         if (pointToSegmentDist({ x: wx, y: wy }, verts[i - 1], verts[i]) <= thr) return true;
@@ -1794,13 +1846,6 @@
         return Math.abs(Math.abs(lx) - hw) <= thr || Math.abs(Math.abs(ly) - hh) <= thr;
       }
       return false;
-    }
-    if (sh.type === 'diamond') {
-      const verts = getShapeVertices(sh);
-      for (let i = 0; i < verts.length; i++) {
-        if (pointToSegmentDist({ x: wx, y: wy }, verts[i], verts[(i + 1) % verts.length]) <= thr) return true;
-      }
-      return Boolean(sh.filled && pointInPolygon(wx, wy, verts));
     }
     if (sh.type === 'elbowArrow') {
       const midY = Number.isFinite(sh.elbowMidY) ? sh.elbowMidY : (sh.y1 + sh.y2) * 0.5;
@@ -1933,6 +1978,19 @@
     }
   }
 
+  function traceEditableShapePath(targetCtx, shape, verts, closed) {
+    const segments = getSmoothShapeSegments(shape, verts, closed);
+    if (!segments) {
+      tracePolygonPath(targetCtx, verts, shape.roundedCorners !== false, closed);
+      return;
+    }
+    targetCtx.moveTo(verts[0].x, verts[0].y);
+    for (const { control1, control2, end } of segments) {
+      targetCtx.bezierCurveTo(control1.x, control1.y, control2.x, control2.y, end.x, end.y);
+    }
+    if (closed) targetCtx.closePath();
+  }
+
   function drawGeometricShape(targetCtx, shape, isSelected = false, isPaperDark = false) {
     targetCtx.save();
     if (shape.isHighlighter) {
@@ -2047,13 +2105,6 @@
       const effEnd = endArrow !== 'none' ? endArrow : 'open';
       if (startArrow !== 'none') drawShapeArrowhead(targetCtx, x1, y1, startAng, startArrow, strokeSz, strokeCol);
       drawShapeArrowhead(targetCtx, x2, y2, ang, effEnd, strokeSz, strokeCol);
-    } else if (type === 'diamond') {
-      const verts = getShapeVertices(shape);
-      if (verts && verts.length >= 4) {
-        tracePolygonPath(targetCtx, verts, isRounded, true);
-        if (filled) targetCtx.fill();
-        targetCtx.stroke();
-      }
     } else if (type === 'roundedRect') {
       const cx = (x1 + x2) * 0.5, cy = (y1 + y2) * 0.5;
       const rw = Math.abs(x2 - x1), rh = Math.abs(y2 - y1);
@@ -2067,17 +2118,17 @@
       if (filled) targetCtx.fill();
       targetCtx.stroke();
       targetCtx.restore();
-    } else if (type === 'triangle' || type === 'polygon') {
+    } else if (type === 'triangle' || type === 'polygon' || type === 'diamond') {
       const verts = getShapeVertices(shape);
-      if (verts && verts.length >= 3) {
-        tracePolygonPath(targetCtx, verts, isRounded, true);
+      if (verts && verts.length >= (type === 'diamond' ? 4 : 3)) {
+        traceEditableShapePath(targetCtx, shape, verts, true);
         if (filled) targetCtx.fill();
         targetCtx.stroke();
       }
     } else if (type === 'polyline') {
       const verts = getShapeVertices(shape);
       if (verts && verts.length >= 2) {
-        tracePolygonPath(targetCtx, verts, isRounded, false);
+        traceEditableShapePath(targetCtx, shape, verts, false);
         targetCtx.stroke();
         if (startArrow !== 'none') {
           const a0 = Math.atan2(verts[0].y - verts[1].y, verts[0].x - verts[1].x);

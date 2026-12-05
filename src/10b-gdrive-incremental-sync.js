@@ -366,7 +366,8 @@
         masks: (p.masks || []).map((m) => ({ ...m, rect: m.rect ? { ...m.rect } : m.rect })),
         images: (p.images || []).map((im) => ({
           id: im.id, x: im.x, y: im.y, width: im.width, height: im.height, src: im.src
-        }))
+        })),
+        links: sanitizePageLinks(p.links)
       }));
 
     return {
@@ -470,6 +471,7 @@
       if (p.texts && p.texts.length > 0) feedStr(JSON.stringify(p.texts));
       if (p.tapes && p.tapes.length > 0) feedStr(JSON.stringify(p.tapes));
       if (p.masks && p.masks.length > 0) feedStr(JSON.stringify(p.masks));
+      if (p.links && p.links.length > 0) feedStr(JSON.stringify(p.links));
       if (p.images && p.images.length > 0) {
         feedInt(p.images.length);
         for (let ii = 0; ii < p.images.length; ii++) {
