@@ -1572,7 +1572,7 @@
     dom.canvasViewport.classList.toggle('eraser-cursor', state.tool === 'eraser');
 
     // Permet au stylet de dessiner ou déplacer la sélection lasso à travers les cartes de texte
-    const isDrawingTool = state.tool === 'pen' || state.tool === 'pencil' || state.tool === 'highlighter' || state.tool === 'eraser' || state.tool === 'shape' || state.tool === 'tape' || state.tool === 'laser' || state.tool === 'lasso';
+    const isDrawingTool = state.tool === 'pen' || state.tool === 'pencil' || state.tool === 'highlighter' || state.tool === 'eraser' || state.tool === 'shape' || state.tool === 'tape' || state.tool === 'laser' || state.tool === 'lasso' || state.tool === 'fill';
     dom.canvasViewport.classList.toggle('drawing-mode-active', isDrawingTool);
 
     if (state.tool !== 'eraser') dom.eraserCursor.style.display = 'none';
@@ -1587,7 +1587,7 @@
 
     const isInk = state.tool === 'pen' || state.tool === 'pencil' || state.tool === 'highlighter';
     const isShape = state.tool === 'shape', isText = state.tool === 'text', isEraser = state.tool === 'eraser', isLasso = state.tool === 'lasso';
-    const isTape = state.tool === 'tape', isLaser = state.tool === 'laser';
+    const isTape = state.tool === 'tape', isLaser = state.tool === 'laser', isFill = state.tool === 'fill';
 
     const isGnPenBarTool = state.tool === 'pen' || state.tool === 'pencil' || state.tool === 'highlighter' || state.tool === 'tape';
     const isGnShapeBarTool = state.tool === 'shape';
@@ -1688,7 +1688,7 @@
       dom.btnToggleToolOptions.disabled = state.tool === 'pan';
     }
 
-    const showColorGroup = isInk || isShape || isText || isLasso || isTape || isLaser;
+    const showColorGroup = isInk || isShape || isText || isLasso || isTape || isLaser || isFill;
     const showSizeGroup = isInk || isShape || isEraser || isTape || isLaser;
     dom.colorPaletteGroup.style.display = showColorGroup ? 'flex' : 'none';
     dom.dividerAfterColor.style.display = showColorGroup && showSizeGroup ? 'block' : 'none';
@@ -1699,6 +1699,12 @@
     dom.shapeControlGroup.classList.toggle('hidden', !isShape);
     dom.eraserControlGroup.classList.toggle('hidden', !isEraser);
     dom.lassoControlGroup.classList.toggle('hidden', !isLasso);
+    if (dom.fillControlGroup) dom.fillControlGroup.classList.toggle('hidden', !isFill);
+    if (isFill) {
+      const fillOpacityPct = Math.round((Number.isFinite(state.fillOpacity) ? state.fillOpacity : 0.35) * 100);
+      if (dom.fillOpacitySlider) dom.fillOpacitySlider.value = String(fillOpacityPct);
+      if (dom.fillOpacityValue) dom.fillOpacityValue.textContent = `${fillOpacityPct}%`;
+    }
 
     const activeSize = getActiveToolSize(state.tool);
     const activeColor = getActiveToolColor(state.tool);
@@ -1776,6 +1782,8 @@
         dom.activeToolSummaryText.textContent = selCount > 0 ? `${selCount} sél.` : 'Options';
       } else if (isText) {
         dom.activeToolSummaryText.textContent = 'Options';
+      } else if (isFill) {
+        dom.activeToolSummaryText.textContent = `${Math.round((Number.isFinite(state.fillOpacity) ? state.fillOpacity : 0.35) * 100)}%`;
       } else {
         dom.activeToolSummaryText.textContent = '—';
       }
@@ -5328,7 +5336,12 @@
         const op = sh.isHighlighter ? '0.36' : '1';
         const sw = sh.size || 3;
         const col = sh.color || '#1e293b';
-        const fillCol = sh.filled ? hexToRgba(col, 0.12) : 'none';
+        const fillCol = sh.filled ? paintFillGetShapeFillStyle(sh) : 'none';
+        if (sh.regionFill) {
+          const regionD = paintFillBuildSvgPath(sh.vertices, 1, 1);
+          if (regionD) svg += `<path d="${regionD}" fill="${fillCol}" fill-rule="evenodd" stroke="none"/>`;
+          return;
+        }
         if (sh.type === 'line' || sh.type === 'arrow') {
           svg += `<line x1="${sh.x1}" y1="${sh.y1}" x2="${sh.x2}" y2="${sh.y2}" stroke="${col}" stroke-width="${sw}" stroke-linecap="round" stroke-opacity="${op}"/>`;
           if (sh.type === 'arrow') {
@@ -5365,6 +5378,10 @@
         }
       });
       (p.strokes || []).forEach((s) => {
+        if (s.fill && s.points && s.points.length >= 3) {
+          const strokeFillD = paintFillBuildSvgPath(s.points, 1, 1);
+          if (strokeFillD) svg += `<path d="${strokeFillD}" fill="${s.fill.color}" fill-opacity="${paintFillClampOpacity(s.fill.opacity)}" stroke="none"/>`;
+        }
         const svgPath = getCachedStrokeSvgPath(s);
         if (svgPath) svg += `<path d="${svgPath}" fill="${s.color}" fill-opacity="${s.tool === 'highlighter' ? 0.35 : 1}"/>`;
       });
@@ -5979,6 +5996,7 @@
       else if (k === 'l') setActiveTool('lasso');
       else if (k === 't') setActiveTool('text');
       else if (k === 's') setActiveTool('shape');
+      else if (k === 'f') setActiveTool('fill');
       else if (k === 'r' && !e.shiftKey) toggleVirtualRuler();
       else if (k === 'm') openLatexModalForCard(null, null);
     });

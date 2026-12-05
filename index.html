@@ -252,6 +252,13 @@
               <span class="gn-sr-label">Formes</span>
             </button>
 
+            <button class="tool-btn gn-tool-icon" data-tool="fill" id="toolFill" title="Remplissage (F) — Touchez une forme, un trait fermé ou une zone délimitée. Re-cliquer pour les options">
+              <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"></path>
+              </svg>
+              <span class="gn-sr-label">Remplir</span>
+            </button>
+
             <button class="tool-btn gn-tool-icon" data-tool="text" id="toolText" title="Zone de texte clavier (T) — Re-cliquer pour les options">
               <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="4" y="4" width="16" height="16" rx="2.2" stroke-opacity="0.55" fill="currentColor" fill-opacity="0.06"></rect>
@@ -512,6 +519,13 @@
             <button class="btn-small-action" id="btnScaleUpSelection" disabled>Agrandir +</button>
             <button class="btn-small-action" id="btnScaleDownSelection" disabled>Réduire −</button>
             <button class="btn-small-action" id="btnDeleteSelection" disabled style="color:var(--danger);">Supprimer</button>
+          </div>
+
+          <div class="control-group hidden" id="fillControlGroup">
+            <span>Opacité</span>
+            <input type="range" class="range-slider" id="fillOpacitySlider" min="5" max="100" step="5" value="35" aria-label="Opacité du remplissage" />
+            <span class="value-badge" id="fillOpacityValue">35%</span>
+            <span class="fill-tool-hint">Touchez une forme, un trait fermé ou une zone délimitée. Même couleur : retire le remplissage.</span>
           </div>
 
           <button class="icon-btn-tiny" id="btnCloseToolOptions" title="Fermer les options" style="margin-left:4px;">✕</button>

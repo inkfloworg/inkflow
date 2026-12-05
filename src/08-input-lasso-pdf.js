@@ -1190,6 +1190,12 @@
       }
     }
 
+    // Outil Remplissage (pot de peinture) : un appui remplit la forme / le trait fermé / la zone délimitée sous le stylet
+    if (state.tool === 'fill') {
+      paintFillApplyAt(worldPt.x, worldPt.y, page);
+      return;
+    }
+
     if (state.tool === 'text') {
       if (state.gnTextPopover) {
         state.gnTextPopover = null;
@@ -2317,6 +2323,7 @@
     if (state.tool === 'tape') return state.tapeColor || '#f59e0b';
     if (state.tool === 'laser') return state.laserColor || '#ef4444';
     if (state.tool === 'text') return state.textColor || state.penColor || '#1e293b';
+    if (state.tool === 'fill') return state.fillColor || state.penColor || '#1e293b';
     return state.penColor || '#1e293b';
   }
 
@@ -2359,6 +2366,8 @@
 
   function canEraserEraseShape(sh) {
     if (!sh) return false;
+    // Un remplissage de zone autonome ne part qu'à la gomme objet : le gommer au passage d'un trait le détruirait à chaque retouche
+    if (sh.regionFill) return state.eraserMode === 'stroke' && !state.eraserHighlighterOnly;
     if (state.eraserHighlighterOnly) return Boolean(sh.isHighlighter);
     const f = state.eraserFilters || { pen: true, pencil: true, highlighter: true, tape: true };
     if (sh.isHighlighter) return f.highlighter !== false;
@@ -2427,6 +2436,7 @@
         const pushSubStroke = (pointsArr) => {
           if (pointsArr.length < 2) return;
           const sub = cloneStrokeFast(s);
+          sub.fill = undefined;
           sub.id = createUid('st');
           sub.points = pointsArr;
           sub._bounds = null;
@@ -4363,10 +4373,24 @@
 
       // 3. Dessine les formes géométriques vectorielles (lignes, flèches, rectangles, cercles/ellipses, triangles)
       for (const sh of (page.shapes || [])) {
+        // Remplissage de zone autonome (outil Remplissage) : aplat translucide sans contour
+        if (sh.regionFill) {
+          const regionPath = paintFillBuildSvgPath(sh.vertices, scaleX, scaleY);
+          if (regionPath) {
+            pdfPage.drawSvgPath(regionPath, {
+              x: 0,
+              y: pdfH,
+              color: parseHexToPdfRgb(sh.fillColor || sh.color || '#1e293b'),
+              opacity: paintFillGetShapeOpacity(sh)
+            });
+          }
+          continue;
+        }
         const col = parseHexToPdfRgb(sh.color || '#1e293b');
+        const fillCol = sh.filled && sh.fillColor ? parseHexToPdfRgb(sh.fillColor) : col;
         const strokeW = Math.max(0.8, (sh.size || 3) * scaleLen);
         const op = sh.isHighlighter ? 0.36 : 1.0;
-        const fillOp = sh.filled ? 0.14 : undefined;
+        const fillOp = sh.filled ? paintFillGetShapeOpacity(sh, 0.14) : undefined;
         const bm = (sh.isHighlighter && BlendMode) ? BlendMode.Multiply : undefined;
 
         if (sh.type === 'line' || sh.type === 'arrow') {
@@ -4421,7 +4445,7 @@
             borderColor: col,
             borderWidth: strokeW,
             borderOpacity: op,
-            color: sh.filled ? col : undefined,
+            color: sh.filled ? fillCol : undefined,
             opacity: fillOp,
             blendMode: bm
           });
@@ -4438,7 +4462,7 @@
             borderColor: col,
             borderWidth: strokeW,
             borderOpacity: op,
-            color: sh.filled ? col : undefined,
+            color: sh.filled ? fillCol : undefined,
             opacity: fillOp,
             rotate: sh.angle && degrees ? degrees((-sh.angle * 180) / Math.PI) : undefined,
             blendMode: bm
@@ -4469,7 +4493,7 @@
               borderColor: col,
               borderWidth: strokeW,
               borderOpacity: op,
-              color: closed && sh.filled ? col : undefined,
+              color: closed && sh.filled ? fillCol : undefined,
               opacity: closed ? fillOp : undefined,
               borderLineCap: !closed && rounded && LineCapStyle ? LineCapStyle.Round : undefined,
               blendMode: bm
@@ -4491,6 +4515,19 @@
             });
           }
         }
+      }
+
+      // 3b. Remplissages des traits fermés (outil Remplissage) : sous les traits de stylo
+      for (const s of (page.strokes || [])) {
+        if (!s.fill || !s.points || s.points.length < 3) continue;
+        const fillPath = paintFillBuildSvgPath(s.points, scaleX, scaleY);
+        if (!fillPath) continue;
+        pdfPage.drawSvgPath(fillPath, {
+          x: 0,
+          y: pdfH,
+          color: parseHexToPdfRgb(s.fill.color || s.color || '#1e293b'),
+          opacity: paintFillClampOpacity(s.fill.opacity)
+        });
       }
 
       // 4. Dessine les traits de stylo vectoriels (regroupés en chemins SVG par épaisseur pour rester ~10× plus rapide sans bloquer le thread principal)

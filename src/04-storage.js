@@ -232,6 +232,7 @@
           simulatePressure: s.simulatePressure,
           recognizedSymbol: s.recognizedSymbol,
           recognizedGroup: s.recognizedGroup,
+          fill: s.fill ? { color: s.fill.color, opacity: s.fill.opacity } : undefined,
           points: Array.isArray(s.points)
             ? s.points.map((pt) => ({
               x: pt.x,

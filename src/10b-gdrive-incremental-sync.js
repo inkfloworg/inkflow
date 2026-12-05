@@ -354,6 +354,7 @@
           size: s.size,
           smoothing: s.smoothing,
           pressureMode: s.pressureMode,
+          fill: s.fill ? { color: s.fill.color, opacity: s.fill.opacity } : undefined,
           points: (s.points || []).map((pt) => ({
             x: Math.round(pt.x * 100) / 100,
             y: Math.round(pt.y * 100) / 100,

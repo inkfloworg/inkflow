@@ -3916,6 +3916,402 @@ async function runTests() {
     }
   });
 
+  // ------------------------------------------------------------------------
+  // Remplissage (pot de peinture) : formes fermées, traits fermés, zones multi-traits, zone ouverte,
+  // Undo/Redo, persistance, lasso, gomme, export PDF, performance, vue divisée, lecture seule
+  // ------------------------------------------------------------------------
+  const fillPen = (pointerId, x, y, extra = {}) => ({ pointerId, pointerType: 'pen', button: 0, buttons: 1, clientX: x, clientY: y, pressure: 0.5, preventDefault() {}, ...extra });
+  const fillPenUp = (pointerId, x, y) => ({ pointerId, pointerType: 'pen', button: 0, buttons: 0, clientX: x, clientY: y, pressure: 0, preventDefault() {} });
+  const fillTap = (id, x, y) => {
+    api.handlePointerDown(fillPen(id, x, y));
+    api.handlePointerUpOrCancel(fillPenUp(id, x, y));
+  };
+  const fillInside = (poly, x, y) => {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      if ((poly[i].y > y) !== (poly[j].y > y) && x < ((poly[j].x - poly[i].x) * (y - poly[i].y)) / (poly[j].y - poly[i].y) + poly[i].x) inside = !inside;
+    }
+    return inside;
+  };
+  const fillLine = (id, x1, y1, x2, y2, size = 4) => {
+    const pts = [];
+    const n = 12;
+    for (let i = 0; i <= n; i++) pts.push({ x: x1 + ((x2 - x1) * i) / n, y: y1 + ((y2 - y1) * i) / n, pressure: 0.5 });
+    return { id, tool: 'pen', color: '#111827', size, smoothing: 0.5, pressureMode: 'uniform', points: pts };
+  };
+  // Carré de côté 200 dont les quatre côtés laissent un petit trou (~3 px) à chaque coin
+  const fillBrokenSquare = (prefix, x, y, side = 200, gap = 2) => ([
+    fillLine(`${prefix}_t`, x + gap, y, x + side - gap, y),
+    fillLine(`${prefix}_r`, x + side, y + gap, x + side, y + side - gap),
+    fillLine(`${prefix}_b`, x + side - gap, y + side, x + gap, y + side),
+    fillLine(`${prefix}_l`, x, y + side - gap, x, y + gap)
+  ]);
+
+  await runStep('Test feat/pot-peinture : Remplissage d’une forme fermée et d’un trait fermé (re-tap = retrait, couleur, opacité, plus petit objet gagnant)', async () => {
+    const nbRes = await api.createNotebookProgrammatically('Test Remplissage vectoriel', 'grid', '#0072ce');
+    const nb = nbRes.notebook;
+    const pg = nbRes.firstPage;
+    try {
+      const st = api.getState();
+      st.zoom = 1; st.panX = 0; st.panY = 0;
+      st.tool = 'fill';
+      assert.equal(st.fillOpacity, 0.35, 'L’opacité par défaut du remplissage est de 35 %');
+      assert.deepEqual(api.getToolColorPresets('fill'), api.getToolColorPresets('pen'), 'Le remplissage reprend les mêmes pastilles que le stylo');
+      st.fillColor = '#dc2626';
+      st.fillOpacity = 0.35;
+
+      // Forme fermée : rectangle
+      pg.shapes.push({ id: 'sh_fill_rect', type: 'rect', x1: 100, y1: 100, x2: 300, y2: 260, color: '#111827', size: 3, filled: false });
+      const undoBefore = api.getState().historyByPage.get(pg.id)?.undoStack.length || 0;
+      fillTap(2001, 200, 180);
+      const rect = pg.shapes.find((s) => s.id === 'sh_fill_rect');
+      assert.equal(rect.filled, true, 'Un appui dans un rectangle doit le remplir');
+      assert.equal(rect.fillColor, '#dc2626');
+      assert.equal(rect.fillOpacity, 0.35);
+      assert.equal(api.getState().historyByPage.get(pg.id).undoStack.length, undoBefore + 1, 'Le remplissage doit pousser un snapshot Undo');
+      // Re-tap avec la même couleur : retire le remplissage
+      fillTap(2002, 200, 180);
+      assert.equal(rect.filled, false, 'Re-tap avec la même couleur : le remplissage est retiré');
+      assert.equal(rect.fillColor, undefined);
+      // Couleur différente : recolore
+      fillTap(2003, 200, 180);
+      st.fillColor = '#007aff';
+      st.fillOpacity = 0.6;
+      fillTap(2004, 200, 180);
+      assert.equal(rect.fillColor, '#007aff', 'Une autre couleur remplace la couleur du remplissage');
+      assert.equal(rect.fillOpacity, 0.6);
+
+      // Ellipse, triangle, polygone
+      pg.shapes.push({ id: 'sh_fill_ell', type: 'ellipse', x1: 400, y1: 100, x2: 560, y2: 220, color: '#111827', size: 3, filled: false });
+      pg.shapes.push({ id: 'sh_fill_tri', type: 'triangle', x1: 600, y1: 100, x2: 760, y2: 240, color: '#111827', size: 3, filled: false });
+      pg.shapes.push({ id: 'sh_fill_poly', type: 'polygon', x1: 800, y1: 100, x2: 940, y2: 240, vertices: [{ x: 800, y: 100 }, { x: 940, y: 120 }, { x: 900, y: 240 }, { x: 820, y: 200 }], color: '#111827', size: 3, filled: false });
+      st.fillColor = '#16a34a'; st.fillOpacity = 0.5;
+      fillTap(2005, 480, 160);
+      fillTap(2006, 680, 200);
+      fillTap(2007, 860, 160);
+      for (const id of ['sh_fill_ell', 'sh_fill_tri', 'sh_fill_poly']) {
+        const sh = pg.shapes.find((s) => s.id === id);
+        assert.equal(sh.filled && sh.fillColor === '#16a34a', true, `Le remplissage doit s’appliquer à ${id}`);
+      }
+      // En dehors de la ellipse mais dans sa boîte englobante : pas de remplissage
+      st.fillColor = '#dc2626';
+      st.fillOpacity = 0.35;
+      const strokesBefore = pg.strokes.length;
+      assert.equal(api.paintFillFindClosedObjectAt(pg, 404, 104), null, 'Le coin de la boîte englobante d’une ellipse est hors de la forme');
+      assert.equal(pg.strokes.length, strokesBefore);
+
+      // Trait à main levée fermé (cercle dont les extrémités sont à moins de 2 % de la diagonale)
+      const circle = [];
+      for (let i = 0; i <= 48; i++) {
+        const a = (i / 48) * Math.PI * 2;
+        circle.push({ x: 300 + Math.cos(a) * 90, y: 500 + Math.sin(a) * 90, pressure: 0.5 });
+      }
+      circle[circle.length - 1] = { x: circle[0].x + 1.5, y: circle[0].y + 1, pressure: 0.5 };
+      pg.strokes.push({ id: 'st_fill_circle', tool: 'pen', color: '#111827', size: 4, smoothing: 0.5, pressureMode: 'uniform', points: circle });
+      assert.equal(api.paintFillIsClosedStroke(pg.strokes.find((s) => s.id === 'st_fill_circle')), true);
+      fillTap(2008, 300, 500);
+      const circleStroke = pg.strokes.find((s) => s.id === 'st_fill_circle');
+      assert.ok(circleStroke.fill && circleStroke.fill.color === '#dc2626' && circleStroke.fill.opacity === 0.35, 'Un trait fermé reçoit un remplissage');
+      assert.equal(api.clonePageContent(pg).strokes.find((s) => s.id === 'st_fill_circle').fill.color, '#dc2626', 'Le remplissage du trait survit au clone (Undo/Redo)');
+      fillTap(2009, 300, 500);
+      assert.equal(circleStroke.fill, undefined, 'Re-tap avec la même couleur : le remplissage du trait est retiré');
+
+      // Trait ouvert : pas fermé
+      const openC = [];
+      for (let i = 0; i <= 30; i++) {
+        const a = (i / 30) * Math.PI * 1.5;
+        openC.push({ x: 700 + Math.cos(a) * 90, y: 500 + Math.sin(a) * 90, pressure: 0.5 });
+      }
+      const openStroke = { id: 'st_fill_open', tool: 'pen', color: '#111827', size: 4, smoothing: 0.5, pressureMode: 'uniform', points: openC };
+      assert.equal(api.paintFillIsClosedStroke(openStroke), false, 'Un trait dont le début et la fin sont éloignés n’est pas fermé');
+
+      // Le plus petit objet gagne : cercle dessiné dans le rectangle
+      pg.shapes.push({ id: 'sh_fill_big', type: 'rect', x1: 100, y1: 900, x2: 500, y2: 1200, color: '#111827', size: 3, filled: false });
+      pg.shapes.push({ id: 'sh_fill_small', type: 'ellipse', x1: 200, y1: 950, x2: 300, y2: 1050, color: '#111827', size: 3, filled: false });
+      assert.equal(api.paintFillFindClosedObjectAt(pg, 250, 1000).obj.id, 'sh_fill_small', 'Le plus petit objet contenant le point gagne');
+      assert.equal(api.paintFillFindClosedObjectAt(pg, 450, 1150).obj.id, 'sh_fill_big');
+
+      // Rotation (poignée de rotation) : le remplissage suit l’angle d’un rectangle et d’une ellipse
+      pg.shapes.push({ id: 'sh_fill_rot', type: 'rect', x1: 600, y1: 1300, x2: 800, y2: 1340, angle: Math.PI / 4, color: '#111827', size: 3, filled: false });
+      // Centre (700,1320) : le long de la diagonale à 45°, (700+50,1320+50) est dedans ; (790,1320) est dans la boîte non pivotée mais hors du rectangle pivoté
+      assert.equal(api.paintFillFindClosedObjectAt(pg, 750, 1370)?.obj.id, 'sh_fill_rot', 'Le rectangle pivoté contient les points sur sa diagonale');
+      assert.equal(api.paintFillFindClosedObjectAt(pg, 790, 1320), null, 'Le rectangle pivoté ne contient plus le coin de sa boîte d’origine');
+      pg.shapes.push({ id: 'sh_fill_rotell', type: 'ellipse', x1: 1000, y1: 1300, x2: 1160, y2: 1340, angle: Math.PI / 2, color: '#111827', size: 3, filled: false });
+      assert.equal(api.paintFillFindClosedObjectAt(pg, 1080, 1370)?.obj.id, 'sh_fill_rotell', 'L’ellipse pivotée à 90° est remplissable le long de son nouvel axe');
+      assert.equal(api.paintFillFindClosedObjectAt(pg, 1150, 1320), null);
+
+      // Mode lecture seule : aucun remplissage
+      const fillBefore = JSON.stringify(pg.shapes);
+      api.setReadOnlyMode(true, true);
+      fillTap(2010, 450, 1150);
+      api.setReadOnlyMode(false, true);
+      assert.equal(JSON.stringify(pg.shapes), fillBefore, 'Pas de remplissage en lecture seule');
+      return 'Rectangle, ellipse, triangle, polygone, trait fermé : remplissage, re-tap (retrait), recoloration, opacité, plus petit objet, trait ouvert refusé, lecture seule.';
+    } finally {
+      api.setReadOnlyMode(false, true);
+      api.getState().tool = 'pen';
+      await api.deleteNotebookById(nb.id);
+    }
+  });
+
+  await runStep('Test feat/pot-peinture : Remplissage d’une zone fermée par plusieurs traits (trous tolérés, îlot, zone ouverte refusée, performance < 100 ms)', async () => {
+    const nbRes = await api.createNotebookProgrammatically('Test Remplissage zone', 'grid', '#0072ce');
+    const nb = nbRes.notebook;
+    const pg = nbRes.firstPage;
+    try {
+      const st = api.getState();
+      st.zoom = 1; st.panX = 0; st.panY = 0;
+      st.tool = 'fill';
+      st.fillColor = '#dc2626';
+      st.fillOpacity = 0.35;
+
+      // Zone fermée par 4 traits séparés (trous de ~3 px aux coins)
+      fillBrokenSquare('sq', 400, 600).forEach((s) => pg.strokes.push(s));
+      const region = api.paintFillComputeRegion(pg, 500, 700);
+      assert.equal(region.status, 'ok', 'La zone délimitée par plusieurs traits doit être remplie');
+      assert.ok(region.vertices.length >= 4 && region.vertices.length <= 400, `Contour vectorisé raisonnable (${region.vertices.length} sommets)`);
+      const xs = region.vertices.map((v) => v.x), ys = region.vertices.map((v) => v.y);
+      assert.ok(Math.min(...xs) > 380 && Math.max(...xs) < 620 && Math.min(...ys) > 580 && Math.max(...ys) < 820, 'Le contour reste autour du carré');
+      assert.ok(Math.max(...xs) - Math.min(...xs) > 190 && Math.max(...ys) - Math.min(...ys) > 190, 'Le contour couvre toute la zone');
+      assert.equal(fillInside(region.vertices, 500, 700), true);
+      assert.equal(fillInside(region.vertices, 300, 700), false);
+      assert.equal(region.gridW <= api.PAINT_FILL_RASTER_MAX_SIDE && region.gridH <= api.PAINT_FILL_RASTER_MAX_SIDE, true, 'Raster borné');
+
+      // Application : objet rempli SOUS les traits (forme `regionFill` insérée en tête des formes)
+      pg.shapes.push({ id: 'sh_other', type: 'line', x1: 50, y1: 50, x2: 120, y2: 60, color: '#111827', size: 3 });
+      const res = api.paintFillApplyAt(500, 700, pg);
+      assert.equal(res.action, 'region');
+      assert.equal(pg.shapes[0].regionFill, true, 'Le remplissage de zone passe sous les autres formes');
+      assert.equal(pg.shapes[0].fillColor, '#dc2626');
+      assert.equal(pg.shapes[0].fillOpacity, 0.35);
+      assert.equal(pg.strokes.length, 4, 'Les traits ne sont pas modifiés');
+      // Re-tap même couleur : le retire
+      const res2 = api.paintFillApplyAt(500, 700, pg);
+      assert.equal(res2.action, 'removed');
+      assert.equal(pg.shapes.some((s) => s.regionFill), false);
+      api.paintFillApplyAt(500, 700, pg);
+      assert.equal(pg.shapes.filter((s) => s.regionFill).length, 1);
+
+      // Undo / Redo (pose, retrait, nouvelle pose)
+      const hasRegion = () => pg.shapes.some((s) => s.regionFill);
+      assert.equal(api.performUndo(), true);
+      assert.equal(hasRegion(), false, 'Undo de la 2e pose : retour à l’état « retiré »');
+      assert.equal(api.performUndo(), true);
+      assert.equal(hasRegion(), true, 'Undo du retrait : le remplissage revient');
+      assert.equal(api.performUndo(), true);
+      assert.equal(hasRegion(), false, 'Undo de la 1re pose : le remplissage disparaît');
+      assert.equal(api.performRedo(), true);
+      assert.equal(hasRegion(), true, 'Redo : le remplissage est rétabli');
+      assert.equal(pg.shapes.find((s) => s.regionFill).vertices.length >= 4, true, 'Les sommets survivent à Undo/Redo');
+      assert.equal(api.performRedo(), true);
+      assert.equal(api.performRedo(), true);
+      assert.equal(hasRegion(), true, 'Redo jusqu’à l’état final : le remplissage est présent');
+
+      // Îlot : un carré fermé dans la zone laisse un trou dans le remplissage
+      const nb2 = await api.createNotebookProgrammatically('Test Remplissage îlot', 'grid', '#0072ce');
+      const pg2 = nb2.firstPage;
+      try {
+        api.selectPage(pg2.id);
+        fillBrokenSquare('outer', 200, 200, 400, 1).forEach((s) => pg2.strokes.push(s));
+        fillBrokenSquare('inner', 330, 330, 140, 1).forEach((s) => pg2.strokes.push(s));
+        const ring = api.paintFillComputeRegion(pg2, 220, 220);
+        assert.equal(ring.status, 'ok');
+        assert.equal(fillInside(ring.vertices, 230, 300), true, 'La bande entre les deux carrés est remplie');
+        assert.equal(fillInside(ring.vertices, 400, 400), false, 'L’îlot central reste vide (trou dans le polygone)');
+        // Zone ouverte : trois côtés seulement
+        const nb3 = await api.createNotebookProgrammatically('Test Remplissage ouvert', 'grid', '#0072ce');
+        const pg3 = nb3.firstPage;
+        try {
+          api.selectPage(pg3.id);
+          const sides = fillBrokenSquare('open', 400, 600).slice(0, 3);
+          sides.forEach((s) => pg3.strokes.push(s));
+          const open = api.paintFillComputeRegion(pg3, 500, 700);
+          assert.equal(open.status, 'open', 'Une zone non fermée est refusée');
+          const shapesBefore = pg3.shapes.length;
+          const undoBefore = api.getState().historyByPage.get(pg3.id)?.undoStack.length || 0;
+          const refused = api.paintFillApplyAt(500, 700, pg3);
+          assert.equal(refused.action, 'open');
+          assert.equal(pg3.shapes.length, shapesBefore, 'Aucun objet créé pour une zone ouverte');
+          assert.equal(api.getState().historyByPage.get(pg3.id)?.undoStack.length || 0, undoBefore, 'Aucun snapshot Undo pour une zone ouverte');
+          const toastTexts = Array.from(sandbox.document.getElementById('toastContainer').children || []).map((c) => c.textContent);
+          assert.ok(toastTexts.some((t) => t === 'Zone non fermée'), `La notification « Zone non fermée » doit s’afficher (reçu : ${toastTexts.join(' | ')})`);
+          // Appui à l'extérieur de toute zone : aussi non fermé
+          assert.equal(api.paintFillComputeRegion(pg3, 900, 1200).status, 'open');
+        } finally {
+          await api.deleteNotebookById(nb3.notebook.id);
+        }
+      } finally {
+        api.selectPage(pg.id);
+        await api.deleteNotebookById(nb2.notebook.id);
+      }
+
+      // Performance : page chargée (300 traits d’écriture + zone) < 100 ms
+      for (let k = 0; k < 300; k++) {
+        const sx = 40 + (k % 20) * 55, sy = 1250 + Math.floor(k / 20) * 22;
+        pg.strokes.push(fillLine(`st_noise_${k}`, sx, sy, sx + 40, sy + (k % 5) * 3, 3));
+      }
+      api.invalidatePageSpatialIndex(pg);
+      api.paintFillComputeRegion(pg, 500, 700);
+      const runs = [];
+      let last = null;
+      for (let i = 0; i < 5; i++) {
+        last = api.paintFillComputeRegion(pg, 500, 700);
+        runs.push(last.ms);
+      }
+      assert.equal(last.status, 'ok');
+      const best = Math.min(...runs);
+      assert.ok(best < 100, `Le calcul d’une zone courante doit rester < 100 ms (meilleur : ${best.toFixed(1)} ms, essais : ${runs.map((r) => r.toFixed(1)).join(', ')})`);
+      return `Zone à trous de ~3 px remplie (${last.vertices.length} sommets, grille ${last.gridW}×${last.gridH}), îlot évidé, zone ouverte refusée avec notification, Undo/Redo ; calcul ${best.toFixed(1)} ms.`;
+    } finally {
+      api.selectPage(pg.id);
+      api.getState().tool = 'pen';
+      await api.deleteNotebookById(nb.id);
+    }
+  });
+
+  await runStep('Test feat/pot-peinture : Remplissage et persistance IndexedDB, lasso (déplacement, copier-coller), gomme objet, export PDF, vue divisée et barre d’outils', async () => {
+    const nbRes = await api.createNotebookProgrammatically('Test Remplissage intégration', 'grid', '#0072ce');
+    const nb = nbRes.notebook;
+    const pg = nbRes.firstPage;
+    try {
+      const st = api.getState();
+      st.zoom = 1; st.panX = 0; st.panY = 0;
+      st.tool = 'fill';
+      st.fillColor = '#dc2626';
+      st.fillOpacity = 0.35;
+      fillBrokenSquare('sq', 400, 600).forEach((s) => pg.strokes.push(s));
+      pg.shapes.push({ id: 'sh_i_rect', type: 'rect', x1: 100, y1: 100, x2: 300, y2: 260, color: '#111827', size: 3, filled: false });
+      const circle = [];
+      for (let i = 0; i <= 48; i++) {
+        const a = (i / 48) * Math.PI * 2;
+        circle.push({ x: 700 + Math.cos(a) * 90, y: 300 + Math.sin(a) * 90, pressure: 0.5 });
+      }
+      circle[48] = { x: circle[0].x, y: circle[0].y + 1, pressure: 0.5 };
+      pg.strokes.push({ id: 'st_i_circle', tool: 'pen', color: '#111827', size: 4, smoothing: 0.5, pressureMode: 'uniform', points: circle });
+      fillTap(3001, 500, 700);
+      fillTap(3002, 200, 180);
+      fillTap(3003, 700, 300);
+      const region = pg.shapes.find((s) => s.regionFill);
+      assert.ok(region, 'Le remplissage de zone existe');
+      assert.equal(pg.shapes.find((s) => s.id === 'sh_i_rect').fillColor, '#dc2626');
+      assert.ok(pg.strokes.find((s) => s.id === 'st_i_circle').fill);
+
+      // Persistance IndexedDB
+      await api.flushPendingPageSaves();
+      const saved = (await api.db.getPagesForNotebook(nb.id)).find((p) => p.id === pg.id);
+      assert.ok(saved, 'La page doit être sauvegardée');
+      const savedRegion = saved.shapes.find((s) => s.regionFill);
+      assert.ok(savedRegion && savedRegion.vertices.length === region.vertices.length && savedRegion.fillColor === '#dc2626' && savedRegion.fillOpacity === 0.35, 'Le remplissage de zone est persisté');
+      assert.equal(saved.shapes.find((s) => s.id === 'sh_i_rect').fillColor, '#dc2626', 'Le remplissage de forme est persisté');
+      assert.deepEqual(saved.strokes.find((s) => s.id === 'st_i_circle').fill, { color: '#dc2626', opacity: 0.35 }, 'Le remplissage de trait est persisté');
+
+      // Lasso : déplacement du remplissage et des traits
+      st.tool = 'lasso';
+      st.lassoMode = 'rect';
+      st.selectedIds.strokes = new Set(['sq_t', 'sq_r', 'sq_b', 'sq_l']);
+      st.selectedIds.shapes = new Set([region.id]);
+      st.selectedIds.texts = new Set();
+      st.selectedIds.images = new Set();
+      api.computeSelectionBounds();
+      const v0 = { ...region.vertices[0] };
+      api.handlePointerDown(fillPen(3010, 500, 700));
+      api.handlePointerMove({ ...fillPen(3010, 560, 730), getCoalescedEvents: () => [] });
+      api.handlePointerUpOrCancel(fillPenUp(3010, 560, 730));
+      const movedRegion = pg.shapes.find((s) => s.regionFill);
+      assert.ok(Math.abs(movedRegion.vertices[0].x - (v0.x + 60)) < 2 && Math.abs(movedRegion.vertices[0].y - (v0.y + 30)) < 2, `Le lasso doit déplacer le remplissage avec les traits (${v0.x},${v0.y}) -> (${movedRegion.vertices[0].x},${movedRegion.vertices[0].y})`);
+      assert.ok(Math.abs(pg.strokes.find((s) => s.id === 'sq_t').points[0].x - (402 + 60)) < 2, 'Les traits se déplacent aussi');
+
+      // Copier / coller
+      api.computeSelectionBounds();
+      assert.equal(api.copyLassoSelection(), true);
+      const regionsBefore = pg.shapes.filter((s) => s.regionFill).length;
+      assert.equal(api.pasteLassoSelection(), true);
+      assert.equal(pg.shapes.filter((s) => s.regionFill).length, regionsBefore + 1, 'Le remplissage est collé avec la sélection');
+      const pasted = pg.shapes.filter((s) => s.regionFill).pop();
+      assert.equal(pasted.fillColor, '#dc2626');
+      assert.ok(pasted.id !== movedRegion.id);
+      api.clearLassoSelection();
+      // Coller un trait rempli
+      st.selectedIds.strokes = new Set(['st_i_circle']);
+      st.selectedIds.shapes = new Set();
+      api.computeSelectionBounds();
+      api.copyLassoSelection();
+      api.pasteLassoSelection();
+      assert.ok(pg.strokes.filter((s) => s.fill && s.fill.color === '#dc2626').length >= 2, 'Le trait rempli collé garde son remplissage');
+      api.clearLassoSelection();
+
+      // Gomme objet : supprime un remplissage autonome ; les autres modes (découpe) le laissent
+      const standalone = pg.shapes.filter((s) => s.regionFill).pop();
+      const probe = { x: (standalone.x1 + standalone.x2) / 2, y: (standalone.y1 + standalone.y2) / 2 };
+      assert.equal(fillInside(standalone.vertices, probe.x, probe.y), true);
+      st.tool = 'eraser';
+      st.eraserMode = 'partial';
+      const countBeforeErase = pg.shapes.filter((s) => s.regionFill).length;
+      api.applyEraserAtPoint(probe.x, probe.y);
+      assert.equal(pg.shapes.filter((s) => s.regionFill).length, countBeforeErase, 'La gomme de précision ne détruit pas un remplissage de zone');
+      st.eraserMode = 'stroke';
+      assert.equal(api.applyEraserAtPoint(probe.x, probe.y), true);
+      assert.equal(pg.shapes.some((s) => s.id === standalone.id), false, 'La gomme objet supprime le remplissage autonome');
+      st.tool = 'pen';
+
+      // Export PDF : les remplissages sont émis
+      await api.flushPendingPageSaves();
+      const pdfBytes = await api.exportAnnotatedPdfWithPdfLib('notebook', false);
+      const loaded = await sandbox.PDFLib.PDFDocument.load(pdfBytes);
+      const pdfPage = loaded.getPages()[0];
+      let contents = pdfPage.node.Contents();
+      const streams = contents && contents.asArray ? contents.asArray().map((ref) => loaded.context.lookup(ref)) : [contents];
+      let opText = '';
+      for (const stm of streams) {
+        const bytes = stm.getUnencodedContents ? stm.getUnencodedContents() : sandbox.PDFLib.decodePDFRawStream(stm).decode();
+        opText += Buffer.from(bytes).toString('latin1') + '\n';
+      }
+      const redFills = (opText.match(/0\.86\d* 0\.14\d* 0\.14\d* rg/g) || []).length;
+      assert.ok(redFills >= 3, `Le PDF doit émettre au moins 3 remplissages rouges (zone, forme, trait) — trouvés : ${redFills}`);
+
+      // Vue divisée : le volet secondaire dessine les remplissages (mêmes routines) et accepte l'outil
+      const nbPg = await api.addNewPageToActiveNotebook();
+      const otherPage = (nbPg && nbPg.page) || (api.getActiveNotebookPages().find((p) => p.id !== pg.id));
+      assert.ok(otherPage, 'Une 2e page est nécessaire pour la vue divisée');
+      otherPage.shapes.push({ id: 'sh_split_rect', type: 'rect', x1: 10, y1: 10, x2: 1100, y2: 1600, color: '#111827', size: 3, filled: false });
+      api.selectPage(pg.id);
+      assert.equal(api.openSplitView(nb.id, otherPage.id), true);
+      st.tool = 'fill';
+      st.fillColor = '#16a34a';
+      const splitVp = sandbox.document.getElementById('splitViewport');
+      splitVp.dispatchEvent({ type: 'pointerdown', ...fillPen(3050, 300, 300), timeStamp: 1, target: splitVp, cancelable: true });
+      api.handlePointerUpOrCancel(fillPenUp(3050, 300, 300));
+      const splitRect = otherPage.shapes.find((s) => s.id === 'sh_split_rect');
+      const splitFilled = splitRect.filled && splitRect.fillColor === '#16a34a';
+      // Le volet secondaire se redessine avec ces remplissages sans erreur
+      api.renderSplitPane();
+      api.closeSplitView();
+      api.selectPage(pg.id);
+      assert.equal(splitFilled, true, 'L’outil Remplissage fonctionne depuis le volet secondaire de la vue divisée');
+
+      // Barre d'outils : bouton Feather « droplet », personnalisation (ordre, visibilité), options masquées
+      const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+      assert.ok(/data-tool="fill" id="toolFill"/.test(html) && html.includes('M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z'), 'Le bouton Remplissage utilise l’icône Feather droplet');
+      assert.ok(html.indexOf('id="fillControlGroup"') > html.indexOf('id="toolOptionsDock"'), 'Les options (opacité) sont dans la sous-barre d’options');
+      const cfg = api.getToolbarCustomizationConfig();
+      assert.ok(cfg.centerOrder.indexOf('toolFill') === cfg.centerOrder.indexOf('toolShape') + 1, 'toolFill suit toolShape dans l’ordre par défaut');
+      api.setToolbarItemVisibility('toolFill', false);
+      assert.ok(api.getToolbarCustomizationConfig().hiddenIds.includes('toolFill'), 'Le bouton Remplissage peut être masqué');
+      api.setToolbarItemVisibility('toolFill', true);
+      api.moveToolbarItemByDelta('center', 'toolFill', 1);
+      assert.ok(api.getToolbarCustomizationConfig().centerOrder.indexOf('toolFill') > api.getToolbarCustomizationConfig().centerOrder.indexOf('toolShape') + 1, 'Le bouton Remplissage peut être réordonné');
+      api.resetToolbarCustomization();
+      return `Persistance (zone, forme, trait), lasso déplacer/copier-coller, gomme objet, export PDF (${redFills} aplats rouges émis), vue divisée, barre d’outils (Feather droplet, ordre, visibilité).`;
+    } finally {
+      api.setReadOnlyMode(false, true);
+      api.clearLassoSelection();
+      api.getState().tool = 'pen';
+      api.getState().toolOptionsOpen = false;
+      api.closeSplitView();
+      await api.deleteNotebookById(nb.id);
+    }
+  });
+
   console.log('======================================================================');
   console.log(`🎉 TOUS LES TESTS UNITAIRES SONT PASSÉS AVEC SUCCÈS (${results.length}/${results.length})`);
   console.log('======================================================================');

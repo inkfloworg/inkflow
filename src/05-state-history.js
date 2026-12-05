@@ -46,6 +46,8 @@
     tapeColor: '#ff5f67',
     laserColor: '#ef4444',
     textColor: '#000000',
+    fillColor: '#000000',
+    fillOpacity: 0.35,
     penSize: 5,
     pencilSize: 5,
     highlighterSize: 22,
@@ -61,7 +63,9 @@
       eraser: { color: '#94a3b8', size: 18, colorSlots: [], activeColorSlotIndex: 0, sizeSlots: [10, 18, 32] },
       tape: { color: '#ff5f67', size: 26, colorSlots: ['#ff5f67', '#ff9f49', '#f7ca1d'], activeColorSlotIndex: 0, sizeSlots: [18, 26, 36] },
       laser: { color: '#ef4444', size: 6, colorSlots: ['#ef4444', '#007aff', '#009b55'], activeColorSlotIndex: 0, sizeSlots: [4, 6, 10] },
-      text: { color: '#000000', size: 16, colorSlots: ['#000000', '#007aff', '#d20000'], activeColorSlotIndex: 0, sizeSlots: [14, 16, 22] }
+      text: { color: '#000000', size: 16, colorSlots: ['#000000', '#007aff', '#d20000'], activeColorSlotIndex: 0, sizeSlots: [14, 16, 22] },
+      // Remplissage (pot de peinture) : mêmes pastilles par défaut que le stylo ; opacité réglable (35 % par défaut)
+      fill: { color: '#000000', size: 5, opacity: 0.35, colorSlots: ['#000000', '#007aff', '#dc2626'], activeColorSlotIndex: 0, sizeSlots: [2.5, 5, 12] }
     },
     smoothing: 0.65,
     tipSharpness: 0.5,
@@ -501,6 +505,7 @@
     if (tool === 'tape') return state.tapeColor || '#f59e0b';
     if (tool === 'laser') return state.laserColor || '#ef4444';
     if (tool === 'text') return state.textColor || state.penColor;
+    if (tool === 'fill') return state.fillColor || state.penColor;
     if (tool === 'eraser') return '#94a3b8';
     return state.penColor;
   }
@@ -520,6 +525,7 @@
     if (!mem) return;
     mem.color = getActiveToolColor(tool);
     mem.size = getActiveToolSize(tool);
+    if (tool === 'fill') mem.opacity = Number.isFinite(state.fillOpacity) ? state.fillOpacity : 0.35;
   }
 
   function applyToolMemoryToCanonical(tool) {
@@ -547,13 +553,16 @@
       if (Number.isFinite(mem.size)) state.laserSize = mem.size;
     } else if (tool === 'text') {
       if (mem.color) state.textColor = mem.color;
+    } else if (tool === 'fill') {
+      if (mem.color) state.fillColor = mem.color;
+      if (Number.isFinite(mem.opacity)) state.fillOpacity = Math.max(0.05, Math.min(1, mem.opacity));
     }
   }
 
   function saveToolMemoryToStorage() {
     try {
       if (typeof localStorage === 'undefined' || !localStorage) return;
-      ['pen', 'pencil', 'highlighter', 'shape', 'eraser', 'tape', 'laser', 'text'].forEach(syncCanonicalToToolMemory);
+      ['pen', 'pencil', 'highlighter', 'shape', 'eraser', 'tape', 'laser', 'text', 'fill'].forEach(syncCanonicalToToolMemory);
       localStorage.setItem(TOOL_PREFS_STORAGE_KEY, JSON.stringify(state.toolMemory));
     } catch (_) {}
   }
@@ -588,6 +597,11 @@
       '#007aff', '#03468f', '#007355', '#7ec636', '#fdff85'
     ],
     laser: [
+      '#000000', '#636363', '#9b9b9b', '#d2d2d2', '#ffffff',
+      '#ff0202', '#82218b', '#f65353', '#ff9797', '#fe9a23',
+      '#007aff', '#03468f', '#009b55', '#7ec636', '#fdff85'
+    ],
+    fill: [
       '#000000', '#636363', '#9b9b9b', '#d2d2d2', '#ffffff',
       '#ff0202', '#82218b', '#f65353', '#ff9797', '#fe9a23',
       '#007aff', '#03468f', '#009b55', '#7ec636', '#fdff85'
@@ -643,7 +657,7 @@
       if (!raw) return;
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object') return;
-      ['pen', 'pencil', 'highlighter', 'shape', 'eraser', 'tape', 'laser', 'text'].forEach((t) => {
+      ['pen', 'pencil', 'highlighter', 'shape', 'eraser', 'tape', 'laser', 'text', 'fill'].forEach((t) => {
         const entry = parsed[t];
         if (!entry || typeof entry !== 'object') return;
         const target = state.toolMemory[t];
@@ -653,6 +667,9 @@
         }
         if (typeof entry.size === 'number' && Number.isFinite(entry.size) && entry.size >= 0.5 && entry.size <= 64) {
           target.size = entry.size;
+        }
+        if (t === 'fill' && typeof entry.opacity === 'number' && Number.isFinite(entry.opacity) && entry.opacity >= 0.05 && entry.opacity <= 1) {
+          target.opacity = entry.opacity;
         }
         if (Array.isArray(entry.colorSlots) && entry.colorSlots.length > 0) {
           target.colorSlots = entry.colorSlots
@@ -688,6 +705,7 @@
     else if (tool === 'tape') state.tapeColor = norm;
     else if (tool === 'laser') state.laserColor = norm;
     else if (tool === 'text') state.textColor = norm;
+    else if (tool === 'fill') state.fillColor = norm;
     else state.penColor = norm;
     const mem = state.toolMemory && state.toolMemory[tool];
     if (mem) {
@@ -856,6 +874,9 @@
     btnReadOnlyToggle: document.getElementById('btnReadOnlyToggle'),
     btnFullscreenToggle: document.getElementById('btnFullscreenToggle'),
     toolOptionsDock: document.getElementById('toolOptionsDock'),
+    fillControlGroup: document.getElementById('fillControlGroup'),
+    fillOpacitySlider: document.getElementById('fillOpacitySlider'),
+    fillOpacityValue: document.getElementById('fillOpacityValue'),
     colorPaletteGroup: document.getElementById('colorPaletteGroup'),
     colorSwatches: document.querySelectorAll('#colorPaletteGroup .color-swatch'),
     customColorPicker: document.getElementById('customColorPicker'),
@@ -1043,6 +1064,7 @@
       simulatePressure: s.simulatePressure,
       recognizedSymbol: s.recognizedSymbol,
       recognizedGroup: s.recognizedGroup,
+      fill: s.fill ? { color: s.fill.color, opacity: s.fill.opacity } : undefined,
       points: pts,
       _bounds: s._bounds ? { ...s._bounds } : null,
       _renderMode: s._renderMode
