@@ -2576,7 +2576,7 @@
           points: Array.isArray(tp.points) ? tp.points.map((p) => ({ x: p.x, y: p.y })) : undefined
         })),
         images: (page.images || []).map((im) => ({ ...im })),
-        links: (page.links || []).map((lk) => ({
+        links: sanitizePageLinks(page.links).map((lk) => ({
           id: lk.id,
           rect: { x: lk.rect.x, y: lk.rect.y, w: lk.rect.w, h: lk.rect.h },
           target: { notebookId: lk.target.notebookId, pageId: lk.target.pageId }
@@ -11944,8 +11944,8 @@
     if (e.pointerType === 'touch') return true;
     const tool = state.tool;
     if (e.pointerType === 'mouse') {
-      return tool === 'pan' || tool === 'pen' || tool === 'pencil' || tool === 'highlighter' ||
-        (tool === 'lasso' && !hasAnyLassoSelection());
+      // Avec un outil d'écriture, la souris écrit : pas d'ouverture (évite de perdre Rétablir et la sélection)
+      return tool === 'pan' || (tool === 'lasso' && !hasAnyLassoSelection());
     }
     // Stylet : l'écriture reste prioritaire, seul l'outil Main (ou le mode lecture seule) ouvre un lien
     return e.pointerType === 'pen' && tool === 'pan';
@@ -12000,11 +12000,6 @@
       state.panY = state.panStartOffset.y;
       syncWorldLayerTransform();
       if (dom.canvasViewport) dom.canvasViewport.classList.remove('panning');
-    }
-    if (state.isDrawing && state.currentStroke && (state.tool === 'pen' || state.tool === 'pencil' || state.tool === 'highlighter')) {
-      const hist = getPageHistory(hit.page.id);
-      if (hist && hist.undoStack.length > 0) hist.undoStack.pop();
-      updateUndoRedoButtons();
     }
     cleanupTransientInteractionState(false);
     clearActiveCanvas();
@@ -12072,6 +12067,19 @@
       const orig = snapshot.links[idx];
       if (state.lassoLinkIds.has(lk.id) && orig) {
         lk.rect = { x: orig.rect.x + dx, y: orig.rect.y + dy, w: orig.rect.w, h: orig.rect.h };
+      }
+    });
+    updatePageLinkOverlayRects(page);
+  }
+
+  function rotatePageLinksFromSnapshot(page, snapshot, rotatePoint) {
+    if (!state.lassoLinkIds || state.lassoLinkIds.size === 0 || !snapshot || !Array.isArray(snapshot.links)) return;
+    getPageLinks(page).forEach((lk, idx) => {
+      const orig = snapshot.links[idx];
+      if (state.lassoLinkIds.has(lk.id) && orig) {
+        // La zone liée reste un rectangle droit : son centre suit la rotation
+        const c = rotatePoint({ x: orig.rect.x + orig.rect.w / 2, y: orig.rect.y + orig.rect.h / 2 });
+        lk.rect = { x: c.x - orig.rect.w / 2, y: c.y - orig.rect.h / 2, w: orig.rect.w, h: orig.rect.h };
       }
     });
     updatePageLinkOverlayRects(page);
@@ -15099,6 +15107,7 @@
         }
       });
       updateConnectedShapesForPage(page, state.selectedIds.shapes);
+      rotatePageLinksFromSnapshot(page, state.lassoInitialSnapshot, rotatePoint);
       computeSelectionBounds();
     } else if (state.lassoAction === 'scale' && state.lassoInitialSnapshot && state.lassoInitialBounds) {
       const b = state.lassoInitialBounds;

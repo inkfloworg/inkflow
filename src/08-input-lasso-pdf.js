@@ -2966,6 +2966,7 @@
         }
       });
       updateConnectedShapesForPage(page, state.selectedIds.shapes);
+      rotatePageLinksFromSnapshot(page, state.lassoInitialSnapshot, rotatePoint);
       computeSelectionBounds();
     } else if (state.lassoAction === 'scale' && state.lassoInitialSnapshot && state.lassoInitialBounds) {
       const b = state.lassoInitialBounds;

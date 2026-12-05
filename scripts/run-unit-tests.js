@@ -3778,7 +3778,15 @@ async function runTests() {
       api.performUndo();
       assert.equal(pageA1.strokes.length, strokesBeforePen);
 
-      // Clic souris bref : ouvre le lien sans laisser de point d'encre ni de point d'annulation parasite
+      // Souris avec un outil d'écriture : écrit, n'ouvre pas le lien
+      api.handlePointerDown(evt('pointerdown', 'mouse'));
+      api.handlePointerUpOrCancel(evt('pointerup', 'mouse'));
+      assert.equal(st.activeNotebookId, A.notebook.id, 'La souris en mode stylo ne doit pas ouvrir le lien');
+      if (pageA1.strokes.length > strokesBeforePen) api.performUndo();
+      assert.equal(pageA1.strokes.length, strokesBeforePen);
+
+      // Clic souris bref avec l'outil Main : ouvre le lien sans point d'encre ni entrée d'historique
+      st.tool = 'pan';
       const undoLen = api.getState().historyByPage.get(pageA1.id).undoStack.length;
       api.handlePointerDown(evt('pointerdown', 'mouse'));
       api.handlePointerUpOrCancel(evt('pointerup', 'mouse'));
