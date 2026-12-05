@@ -388,7 +388,8 @@
         texts: cloned.texts,
         tapes: cloned.tapes,
         images: cloned.images,
-        masks: cloned.masks,
+        // La copie n'hérite pas des fiches de révision de l'original (cardId) : elle crée les siennes
+        masks: sanitizePageMasks(cloned.masks, { keepCardId: false }),
         links: [],
         createdAt: now,
         updatedAt: now
@@ -1390,6 +1391,8 @@
     const orig = pages.find((p) => p.id === pageId);
     if (!orig) return null;
     const copy = { ...JSON.parse(JSON.stringify(orig)), id: createUid('page'), title: `${orig.title} (Copie)`, order: pages.length };
+    // La copie crée ses propres fiches de révision (pas de cardId partagé avec l'original)
+    if (Array.isArray(copy.masks)) copy.masks = sanitizePageMasks(copy.masks, { keepCardId: false });
     copy.thumbnail = generatePageThumbnail(copy);
     pages.push(copy);
     state.pagesByNotebook.set(state.activeNotebookId, pages);
@@ -5255,8 +5258,7 @@
       const page = getActivePage();
       if (!page) return;
       pushHistorySnapshot();
-      page.strokes = []; page.shapes = []; page.texts = []; page.tapes = []; page.images = []; page.masks = [];
-      page.strokes = []; page.shapes = []; page.texts = []; page.tapes = []; page.images = []; page.links = [];
+      page.strokes = []; page.shapes = []; page.texts = []; page.tapes = []; page.images = []; page.masks = []; page.links = [];
       invalidateStaticInkCache();
       renderWorldTextCards();
       requestRender();
@@ -5390,7 +5392,8 @@
       (p.strokes || []).forEach((s) => {
         if (s.fill && s.points && s.points.length >= 3) {
           const strokeFillD = paintFillBuildSvgPath(s.points, 1, 1);
-          if (strokeFillD) svg += `<path d="${strokeFillD}" fill="${s.fill.color}" fill-opacity="${paintFillClampOpacity(s.fill.opacity)}" stroke="none"/>`;
+          const strokeFillHex = normalizeHexColor(s.fill.color);
+          if (strokeFillD && strokeFillHex) svg += `<path d="${strokeFillD}" fill="${strokeFillHex}" fill-opacity="${paintFillClampOpacity(s.fill.opacity)}" stroke="none"/>`;
         }
         const svgPath = getCachedStrokeSvgPath(s);
         if (svgPath) svg += `<path d="${svgPath}" fill="${s.color}" fill-opacity="${s.tool === 'highlighter' ? 0.35 : 1}"/>`;

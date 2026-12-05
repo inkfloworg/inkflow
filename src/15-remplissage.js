@@ -782,6 +782,8 @@
       paintFillGetShapePolygon,
       paintFillDrawRegionShape,
       paintFillDrawStrokeUnderlay,
+      recolorLassoSelection,
+      applyRemoteNotebookPayloadLocally,
       PAINT_FILL_RASTER_MAX_SIDE
     });
   }

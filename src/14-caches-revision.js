@@ -34,6 +34,7 @@
     pages: new Map(),
     tap: null,
     blockedPointerId: null,
+    blockedEvent: null,
     grading: new Set(),
     surfaces: {
       primary: { key: 'primary', nodes: new Map(), bar: null, barSig: '', layerEl: null },
@@ -71,6 +72,34 @@
     return page && Array.isArray(page.masks) ? page.masks : [];
   }
 
+  // Validation de `page.masks` (sauvegarde, historique, Drive, chargement) : rect fini et non vide, id chaîne unique,
+  // label chaîne tronquée à 60 caractères, cardId chaîne. Un cache sans rect valide est écarté.
+  // `keepCardId: false` (copie de cahier, copie de conflit) : la fiche d'origine ne doit pas être partagée.
+  function sanitizePageMasks(rawMasks, { keepCardId = true } = {}) {
+    if (!Array.isArray(rawMasks)) return [];
+    const seen = new Set();
+    const out = [];
+    for (let i = 0; i < rawMasks.length; i++) {
+      const m = rawMasks[i];
+      if (!m || typeof m !== 'object' || !isValidRevealRect(m.rect)) continue;
+      let id = typeof m.id === 'string' ? m.id : '';
+      if (!id || seen.has(id)) id = createUid('mask');
+      seen.add(id);
+      const mask = {
+        ...m,
+        id,
+        rect: { minX: m.rect.minX, minY: m.rect.minY, maxX: m.rect.maxX, maxY: m.rect.maxY }
+      };
+      if (typeof m.label === 'string' && m.label) mask.label = m.label.slice(0, 60);
+      else delete mask.label;
+      if (keepCardId && typeof m.cardId === 'string' && m.cardId) mask.cardId = m.cardId;
+      else delete mask.cardId;
+      if (!Number.isFinite(mask.createdAt)) delete mask.createdAt;
+      out.push(mask);
+    }
+    return out;
+  }
+
   function isValidRevealRect(r) {
     return Boolean(r && Number.isFinite(r.minX) && Number.isFinite(r.minY) && Number.isFinite(r.maxX) && Number.isFinite(r.maxY) &&
       r.maxX > r.minX && r.maxY > r.minY);
@@ -94,6 +123,70 @@
     return isValidRevealRect(rect) ? rect : null;
   }
 
+  // Carte (texte ou image) affichée dans le calque monde de la page active : taille réelle en unités monde
+  // (offsetWidth/offsetHeight ignorent la transformation du calque). Null si la carte n'est pas dans le DOM.
+  function findWorldCardElement(attr, id) {
+    const layer = dom.worldObjectsLayer;
+    if (!layer || typeof layer.querySelectorAll !== 'function' || id == null) return null;
+    try {
+      const list = layer.querySelectorAll(`[${attr}]`);
+      for (let i = 0; i < list.length; i++) {
+        const el = list[i];
+        const v = el.getAttribute ? el.getAttribute(attr) : (el.dataset && el.dataset[attr === 'data-text-id' ? 'textId' : 'imageId']);
+        if (v === id) return el;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function readElementWorldSize(el) {
+    const w = el && Number(el.offsetWidth);
+    const h = el && Number(el.offsetHeight);
+    return w > 0 && h > 0 ? { width: w, height: h } : null;
+  }
+
+  // Taille d'une carte de texte : mesurée dans le DOM, sinon estimée d'après le texte, la police et le cadre
+  function measureRevealTextCard(tb) {
+    const measured = readElementWorldSize(findWorldCardElement('data-text-id', tb && tb.id));
+    if (measured) return measured;
+    const width = Math.max(72, (tb && tb.width) || 260);
+    let height = 60;
+    if (tb && typeof getTextBoxEffectiveTypography === 'function') {
+      try {
+        const typo = getTextBoxEffectiveTypography(tb);
+        const fs = typo.frameStyle || {};
+        const pad = Number(fs.padding) || 0;
+        const border = Number(fs.borderWidth) || 0;
+        const lineH = typo.lineHeightMode === 'fixed' ? typo.lineHeightFixed : typo.fontSize * 1.35;
+        const perLine = Math.max(1, Math.floor((width - 2 * pad - 2 * border) / Math.max(1, typo.fontSize * 0.55)));
+        const lines = String(tb.text || '').split('\n').reduce((n, line) => n + Math.max(1, Math.ceil(line.length / perLine)), 0);
+        height = Math.max(44, Math.ceil(lines * lineH + 2 * pad + 2 * border));
+      } catch (_) {}
+    }
+    return { width, height };
+  }
+
+  // Taille d'une image : carte du DOM, sinon dimensions enregistrées, sinon dimensions naturelles de l'image
+  function measureRevealImageCard(img) {
+    const measured = readElementWorldSize(findWorldCardElement('data-image-id', img && img.id));
+    if (measured) return measured;
+    let width = img && Number(img.width) > 0 ? Number(img.width) : 0;
+    let height = img && Number(img.height) > 0 ? Number(img.height) : 0;
+    if ((!width || !height) && img && img.src && typeof Image !== 'undefined') {
+      try {
+        const el = typeof getCachedThumbnailImage === 'function' ? getCachedThumbnailImage(img) : null;
+        const nw = el && el.naturalWidth;
+        const nh = el && el.naturalHeight;
+        if (nw > 0 && nh > 0) {
+          if (width) height = Math.round(width * nh / nw);
+          else if (height) width = Math.round(height * nw / nh);
+          else { width = nw; height = nh; }
+        }
+      } catch (_) {}
+    }
+    return { width: width || 240, height: height || 180 };
+  }
+
   // Rectangle englobant le contenu sélectionné au lasso (sans les caches déjà sélectionnés)
   function computeSelectedContentBounds(page) {
     if (!page) return null;
@@ -115,11 +208,13 @@
     });
     (page.texts || []).forEach((tb) => {
       if (!has(ids.texts, tb.id)) return;
-      grow(tb.x || 0, tb.y || 0, (tb.x || 0) + (tb.width || 240), (tb.y || 0) + 60);
+      const size = measureRevealTextCard(tb);
+      grow(tb.x || 0, tb.y || 0, (tb.x || 0) + size.width, (tb.y || 0) + size.height);
     });
     (page.images || []).forEach((img) => {
       if (!has(ids.images, img.id)) return;
-      grow(img.x || 0, img.y || 0, (img.x || 0) + (img.width || 240), (img.y || 0) + (img.height || 180));
+      const size = measureRevealImageCard(img);
+      grow(img.x || 0, img.y || 0, (img.x || 0) + size.width, (img.y || 0) + size.height);
     });
     const clip = state.lassoPdfClip;
     if (clip && Number.isFinite(clip.x)) grow(clip.x, clip.y, clip.x + (clip.width || 120), clip.y + (clip.height || 90));
@@ -396,6 +491,14 @@
       const now = Date.now();
       let card = mask.cardId ? flashcardStore.cards.find((c) => c.id === mask.cardId) : null;
       let created = false;
+      // Un Undo peut avoir restauré un cache sans cardId : on retrouve la fiche déjà créée pour ce cache
+      if (!card) {
+        card = flashcardStore.cards.find((c) => c && c.kind === 'occlusion' && c.maskId === mask.id && c.pageId === page.id) || null;
+        if (card) {
+          mask.cardId = card.id;
+          created = true; // le lien cache -> fiche doit être enregistré avec la page
+        }
+      }
       if (!card) {
         card = await buildFlashcardFromRevealMask(page, mask, now);
         if (!card) {
@@ -503,14 +606,31 @@
     return `#${toHex(mix(a.r, b.r))}${toHex(mix(a.g, b.g))}${toHex(mix(a.b, b.b))}`;
   }
 
+  // Couleur d'accent : lue une fois puis gardée (getComputedStyle force un recalcul de style à chaque rendu).
+  // La signature (thème, accent personnalisé, feuille de thème Détente) change dès que l'accent peut changer.
+  var revealAccentCache = { sig: null, value: '#0072ce' };
+
+  function getRevealAccentSignature() {
+    const root = typeof document !== 'undefined' ? document.documentElement : null;
+    if (!root) return '';
+    const attr = (name) => (typeof root.getAttribute === 'function' ? root.getAttribute(name) || '' : '');
+    const inline = root.style && typeof root.style.getPropertyValue === 'function' ? root.style.getPropertyValue('--accent-primary') : '';
+    const themeStyle = typeof document.getElementById === 'function' ? document.getElementById('detenteThemeStyle') : null;
+    return `${attr('data-theme')}|${attr('data-custom-accent')}|${inline}|${themeStyle ? themeStyle.textContent : ''}`;
+  }
+
   function getRevealAccentColor() {
+    const sig = getRevealAccentSignature();
+    if (revealAccentCache.sig === sig) return revealAccentCache.value;
+    let value = REVEAL_FALLBACK_ACCENT;
     try {
       if (typeof getComputedStyle === 'function' && document.documentElement) {
         const v = String(getComputedStyle(document.documentElement).getPropertyValue('--accent-primary') || '').trim();
-        if (hexToRgb(v)) return v;
+        if (hexToRgb(v)) value = v;
       }
     } catch (_) {}
-    return REVEAL_FALLBACK_ACCENT;
+    revealAccentCache = { sig, value };
+    return value;
   }
 
   // Couleur opaque d'un cache : papier de la page légèrement teinté d'accent
@@ -591,7 +711,7 @@
       if (review && getRevealMasks(page).length > 0) reviewActive = true;
       const fill = getRevealMaskFill(page, accent);
       getRevealMasks(page).forEach((m) => {
-        if (!isValidRevealRect(m.rect)) return;
+        if (!m || !isValidRevealRect(m.rect)) return;
         const nodeKey = `${page.id}:${m.id}`;
         alive.add(nodeKey);
         const node = ensureRevealNode(surface, nodeKey, layer);
@@ -786,7 +906,7 @@
   }
 
   function onRevealWindowPointerUp(e) {
-    if (revealUi.blockedPointerId === e.pointerId) revealUi.blockedPointerId = null;
+    if (revealUi.blockedPointerId === e.pointerId) { revealUi.blockedPointerId = null; revealUi.blockedEvent = null; }
     const tap = revealUi.tap;
     if (!tap || e.pointerId !== tap.pointerId) return;
     revealUi.tap = null;
@@ -800,11 +920,18 @@
   // Appelé par handlePointerDown (vue principale) : en Révision, aucun tracé ne démarre sur un cache.
   function revealMasksShouldBlockPointerDown(e, page, worldPt) {
     if (!e || !revealUi) return false;
-    if (revealUi.blockedPointerId != null && e.pointerId === revealUi.blockedPointerId) return true;
+    if (revealUi.blockedPointerId != null) {
+      // Même événement distribué deux fois : toujours bloqué. Nouvel appui : un pointerup perdu ne doit pas
+      // bloquer ce geste (l'identifiant d'un pointeur souris est réutilisé à chaque appui).
+      if (e === revealUi.blockedEvent) return true;
+      revealUi.blockedPointerId = null;
+      revealUi.blockedEvent = null;
+    }
     if (!page || !worldPt || !notebookHasRevealMasks()) return false;
     const hit = hitTestRevealMask('primary', worldPt.x, worldPt.y);
     if (!hit) return false;
     revealUi.blockedPointerId = e.pointerId;
+    revealUi.blockedEvent = e;
     if (!revealUi.tap || revealUi.tap.pointerId !== e.pointerId) {
       revealUi.tap = {
         pointerId: e.pointerId,
@@ -860,6 +987,11 @@
       createRevealMaskFromBounds,
       createRevealMaskFromLassoSelection,
       removeSelectedRevealMasks,
+      sanitizePageMasks,
+      revealMasksShouldBlockPointerDown,
+      measureRevealTextCard,
+      measureRevealImageCard,
+      getRevealAccentColor,
       setRevealMode,
       toggleRevealMode,
       isRevealReviewMode,

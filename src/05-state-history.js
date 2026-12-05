@@ -1096,7 +1096,7 @@
         points: Array.isArray(tp.points) ? tp.points.map((p) => ({ x: p.x, y: p.y })) : undefined
       })),
       images: (page.images || []).map((img) => ({ ...img })),
-      masks: (page.masks || []).map((m) => ({ ...m, rect: m.rect ? { ...m.rect } : m.rect })),
+      masks: sanitizePageMasks(page.masks),
       links: (page.links || []).map((lk) => ({ ...lk, rect: { ...lk.rect }, target: { ...lk.target } }))
     };
   }

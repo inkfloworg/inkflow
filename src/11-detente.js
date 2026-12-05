@@ -4150,6 +4150,7 @@
         const list = Array.isArray(pages) ? pages : [];
         list.forEach((p) => {
           if (!p.viewMode) p.viewMode = 'infinite';
+          if (Array.isArray(p.masks) && p.masks.length > 0) p.masks = sanitizePageMasks(p.masks);
           if (repairLegacyBoundedPageDimensionsIfNeeded(p)) {
             healedPages.push(p);
           }

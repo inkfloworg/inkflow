@@ -364,7 +364,7 @@
         shapes: (p.shapes || []).map((sh) => ({ ...sh })),
         texts: (p.texts || []).map((tx) => ({ ...tx })),
         tapes: (p.tapes || []).map((tp) => ({ ...tp })),
-        masks: (p.masks || []).map((m) => ({ ...m, rect: m.rect ? { ...m.rect } : m.rect })),
+        masks: sanitizePageMasks(p.masks),
         images: (p.images || []).map((im) => ({
           id: im.id, x: im.x, y: im.y, width: im.width, height: im.height, src: im.src
         })),
@@ -458,6 +458,11 @@
         feedStr(s.lineStyle || 'solid');
         feedStr(s.color);
         feedInt(Math.round((s.size || 0) * 100));
+        // Seulement si rempli : les notebooks sans remplissage gardent leur empreinte (pas de resynchro inutile)
+        if (s.fill && s.fill.color) {
+          feedStr(String(s.fill.color));
+          feedInt(Math.round((Number(s.fill.opacity) || 0) * 1000));
+        }
         const pts = s.points || [];
         feedInt(pts.length);
         for (let k = 0; k < pts.length; k++) {
@@ -701,7 +706,9 @@
       id: asConflictCopy ? createUid('pg') : (p.id || createUid('pg')),
       notebookId: targetNbId,
       order: typeof p.order === 'number' ? p.order : idx,
-      updatedAt: p.updatedAt || Date.now()
+      updatedAt: p.updatedAt || Date.now(),
+      // Un fichier Drive peut venir d'une autre version : on revalide les caches (rect, id unique, textes)
+      masks: sanitizePageMasks(p.masks, { keepCardId: !asConflictCopy })
     }));
 
     state.pagesByNotebook.set(targetNbId, mappedPages);

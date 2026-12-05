@@ -4775,6 +4775,254 @@ async function runTests() {
     }
   });
 
+  // ------------------------------------------------------------------------
+  // Correctifs de relecture : Remplissage (feat/pot-peinture) et caches à révéler (feat/caches-revision)
+  // ------------------------------------------------------------------------
+  await runStep('Test feat/pot-peinture + feat/caches-revision : correctifs de relecture (synchro Drive, gomme objet, validation des caches, fiches uniques, mesure des cartes, lasso, recoloration, accent, pointeur bloqué)', async () => {
+    const nbRes = await api.createNotebookProgrammatically('Test correctifs relecture', 'grid', '#0072ce');
+    const nb = nbRes.notebook;
+    const pg = nbRes.firstPage;
+    const st = api.getState();
+    const createdNbIds = [];
+    const eqJson = (actual, expected, msg) => assert.equal(JSON.stringify(actual), JSON.stringify(expected), msg);
+    let cardId = null;
+    const regionShape = (id, x1, y1, x2, y2) => ({
+      id, type: 'polygon', regionFill: true, x1, y1, x2, y2,
+      vertices: [{ x: x1, y: y1 }, { x: x2, y: y1 }, { x: x2, y: y2 }, { x: x1, y: y2 }],
+      color: '#dc2626', size: 1, lineStyle: 'solid', filled: true, fillColor: '#dc2626', fillOpacity: 0.35
+    });
+    const eraseMove = (id, x, y) => api.handlePointerMove({ ...fillPen(id, x, y), getCoalescedEvents: () => [] });
+    try {
+      st.zoom = 1; st.panX = 0; st.panY = 0; st.readOnlyMode = false;
+      pg.viewMode = 'infinite';
+
+      // 1. Synchro Drive : remplir un trait fermé change l'empreinte du cahier
+      pg.strokes = [fillLine('rv_a', 100, 100, 200, 100)];
+      const hashPlain = api.computeNotebookContentHash(nb, [pg]);
+      pg.strokes[0].fill = { color: '#dc2626', opacity: 0.35 };
+      const hashRed = api.computeNotebookContentHash(nb, [pg]);
+      assert.notEqual(hashRed, hashPlain, 'Remplir un trait doit changer l’empreinte (sinon pas de synchro Drive)');
+      pg.strokes[0].fill = { color: '#16a34a', opacity: 0.35 };
+      assert.notEqual(api.computeNotebookContentHash(nb, [pg]), hashRed, 'Changer la couleur du remplissage change l’empreinte');
+      pg.strokes[0].fill = { color: '#16a34a', opacity: 0.8 };
+      const hashGreen80 = api.computeNotebookContentHash(nb, [pg]);
+      pg.strokes[0].fill = { color: '#16a34a', opacity: 0.35 };
+      assert.notEqual(api.computeNotebookContentHash(nb, [pg]), hashGreen80, 'Changer l’opacité du remplissage change l’empreinte');
+      delete pg.strokes[0].fill;
+      assert.equal(api.computeNotebookContentHash(nb, [pg]), hashPlain, 'Sans remplissage, l’empreinte reste celle d’avant (pas de resynchro inutile)');
+
+      // 2. Gomme objet : un trait gommé dans une zone ne l'emporte pas ; le contour ou un geste « vide » la supprime
+      st.tool = 'eraser';
+      st.eraserMode = 'stroke';
+      st.eraserSize = 10;
+      st.eraserHighlighterOnly = false;
+      pg.strokes = [fillLine('rv_in', 300, 300, 330, 300)];
+      pg.shapes = [regionShape('rv_zone', 100, 100, 500, 500)];
+      // 2a. Appel direct sur un point où un trait est gommé : la zone reste
+      assert.equal(api.applyEraserAtPoint(315, 300), true);
+      assert.equal(pg.strokes.length, 0, 'Le trait est gommé');
+      assert.equal(pg.shapes.some((s) => s.id === 'rv_zone'), true, 'La zone survit au trait gommé à l’intérieur');
+      // 2b. Geste : intérieur vide puis trait gommé -> la zone reste à la fin du geste
+      pg.strokes = [fillLine('rv_in2', 300, 300, 330, 300)];
+      api.handlePointerDown(fillPen(5101, 200, 200));
+      eraseMove(5101, 250, 250);
+      assert.equal(pg.shapes.some((s) => s.id === 'rv_zone'), true, 'Pendant le geste, l’intérieur seul n’emporte pas la zone');
+      eraseMove(5101, 300, 300);
+      eraseMove(5101, 330, 300);
+      api.handlePointerUpOrCancel(fillPenUp(5101, 330, 300));
+      assert.equal(pg.strokes.length, 0, 'Le trait a été gommé par le geste');
+      assert.equal(pg.shapes.some((s) => s.id === 'rv_zone'), true, 'Un geste qui touche aussi un autre objet épargne la zone');
+      // 2c. Geste dans l'intérieur seul : la zone part à la fin du geste, annulable
+      api.handlePointerDown(fillPen(5102, 200, 400));
+      eraseMove(5102, 260, 410);
+      assert.equal(pg.shapes.some((s) => s.id === 'rv_zone'), true, 'Décision différée à la fin du geste');
+      api.handlePointerUpOrCancel(fillPenUp(5102, 260, 410));
+      assert.equal(pg.shapes.some((s) => s.id === 'rv_zone'), false, 'Un geste uniquement dans l’intérieur supprime la zone');
+      assert.equal(api.performUndo(), true);
+      assert.equal(pg.shapes.some((s) => s.id === 'rv_zone'), true, 'Annuler rend la zone');
+      // 2d. Contour touché : suppression immédiate même avec un autre objet touché
+      pg.strokes = [fillLine('rv_in3', 300, 300, 330, 300)];
+      api.handlePointerDown(fillPen(5103, 300, 300));
+      eraseMove(5103, 150, 150);
+      eraseMove(5103, 100, 300);
+      assert.equal(pg.shapes.some((s) => s.id === 'rv_zone'), false, 'Toucher le contour supprime la zone tout de suite');
+      api.handlePointerUpOrCancel(fillPenUp(5103, 100, 300));
+      st.tool = 'pen';
+
+      // 3. Validation de page.masks
+      const dirty = [
+        { id: 'm_ok', rect: { minX: 10, minY: 10, maxX: 80, maxY: 60 }, label: 'x'.repeat(100), cardId: 'c1', createdAt: 5 },
+        { id: 'm_ok', rect: { minX: 20, minY: 20, maxX: 90, maxY: 70 }, label: 42, cardId: 7 },
+        { id: 'm_bad_rect', rect: { minX: 10, minY: 10, maxX: 5, maxY: 60 } },
+        { id: 'm_nan', rect: { minX: NaN, minY: 0, maxX: 5, maxY: 5 } },
+        { id: 'm_norect' },
+        null,
+        { id: 123, rect: { minX: 0, minY: 0, maxX: 30, maxY: 30 } }
+      ];
+      const clean = api.sanitizePageMasks(dirty);
+      assert.equal(clean.length, 3, 'Seuls les caches au rect valide sont conservés');
+      assert.equal(new Set(clean.map((m) => m.id)).size, 3, 'Les ids sont des chaînes uniques');
+      assert.ok(clean.every((m) => typeof m.id === 'string' && m.id));
+      assert.equal(clean[0].label.length, 60, 'Le label est tronqué à 60 caractères');
+      assert.equal(clean[0].cardId, 'c1');
+      assert.equal('label' in clean[1] || 'cardId' in clean[1], false, 'Label et cardId non chaînes sont retirés');
+      assert.equal(api.sanitizePageMasks('n’importe quoi').length, 0);
+      assert.equal(api.sanitizePageMasks(dirty, { keepCardId: false }).some((m) => 'cardId' in m), false);
+      const dirtyPage = { ...pg, masks: dirty };
+      assert.equal(api.clonePageContent(dirtyPage).masks.length, 3, 'Le clonage d’historique valide les caches');
+      await api.db.savePage(dirtyPage);
+      const stored = (await api.db.getPagesForNotebook(nb.id)).find((p) => p.id === pg.id);
+      assert.equal(stored.masks.length, 3, 'La sauvegarde valide les caches');
+      assert.equal(stored.masks[0].label.length, 60);
+      assert.equal(api.computeNotebookContentHash(nb, [pg]).length, 16);
+      // Import Drive (copie de conflit : pas de fiche partagée avec l'original)
+      await api.applyRemoteNotebookPayloadLocally({
+        notebook: { id: 'nb_rv_remote', title: 'Distant' },
+        pages: [{ id: 'pg_rv_remote', masks: dirty, strokes: [], shapes: [], texts: [], tapes: [], images: [], links: [] }]
+      }, { asConflictCopy: true });
+      Array.from(st.pagesByNotebook.keys()).filter((k) => k !== nb.id && !createdNbIds.includes(k)).forEach((k) => createdNbIds.push(k));
+      const conflictPages = createdNbIds.map((k) => st.pagesByNotebook.get(k)).filter((l) => l && l.some((p) => p.masks && p.masks.length === 3 && p.masks.some((m) => m.rect)));
+      assert.ok(conflictPages.length >= 1, 'La page importée a des caches validés');
+      assert.equal(conflictPages[0][0].masks.length, 3);
+      assert.equal(conflictPages[0][0].masks.some((m) => 'cardId' in m), false, 'La copie de conflit ne partage pas les fiches');
+
+      // 4. Duplication de cahier : plus de cardId dans la copie
+      pg.masks = [{ id: 'rv_dm', rect: { minX: 10, minY: 10, maxX: 80, maxY: 60 }, cardId: 'card_original' }];
+      const copyNb = await api.duplicateNotebookById(nb.id);
+      assert.ok(copyNb, 'Le cahier est dupliqué');
+      createdNbIds.push(copyNb.id);
+      const copiedMasks = st.pagesByNotebook.get(copyNb.id)[0].masks;
+      assert.equal(copiedMasks.length, 1);
+      assert.equal('cardId' in copiedMasks[0], false, 'La copie n’hérite pas de la fiche de l’original');
+      assert.equal(pg.masks[0].cardId, 'card_original', 'L’original garde sa fiche');
+
+      // 5. Fiche unique par cache, même après un Undo qui a perdu cardId
+      pg.strokes = [fillLine('rv_t1', 300, 200, 420, 230)];
+      pg.shapes = [];
+      pg.masks = [];
+      st.selectedIds.strokes.clear(); st.selectedIds.strokes.add('rv_t1');
+      const mask = api.createRevealMaskFromLassoSelection();
+      assert.ok(mask, 'Un cache est créé');
+      await api.loadFlashcards();
+      const cardsBefore = api.flashcardStore.cards.length;
+      const card = await api.gradeRevealMask(pg.id, mask.id, true);
+      cardId = card && card.id;
+      assert.ok(card && mask.cardId === card.id);
+      assert.equal(api.flashcardStore.cards.length, cardsBefore + 1);
+      delete mask.cardId; // ce que fait un Undo : le cache restauré n'a plus de lien
+      const card2 = await api.gradeRevealMask(pg.id, mask.id, false);
+      assert.equal(card2.id, card.id, 'La fiche existante est réutilisée');
+      assert.equal(api.flashcardStore.cards.length, cardsBefore + 1, 'Aucune fiche en double');
+      assert.equal(mask.cardId, card.id, 'Le lien cache -> fiche est rétabli');
+
+      // 6. Mesure des cartes de texte et d'image
+      const layer = sandbox.document.getElementById('worldObjectsLayer');
+      const longText = { id: 'rv_tx', x: 50, y: 40, width: 120, fontSize: 20, text: 'Une réponse assez longue pour passer sur plusieurs lignes dans une carte étroite.\nEt une seconde ligne.' };
+      const estimated = api.measureRevealTextCard(longText);
+      assert.ok(estimated.height > 60, `Une carte longue dépasse l’ancienne hauteur fixe de 60 px (estimé : ${estimated.height})`);
+      assert.equal(api.measureRevealTextCard({ id: 'rv_tx2', x: 0, y: 0, text: 'ok' }).width, 260, 'Largeur par défaut de la carte : 260');
+      const origQsa = layer.querySelectorAll;
+      layer.querySelectorAll = () => [
+        { getAttribute: (k) => (k === 'data-text-id' ? 'rv_tx' : 'rv_img'), offsetWidth: 310, offsetHeight: 222 }
+      ];
+      try {
+        eqJson(api.measureRevealTextCard(longText), { width: 310, height: 222 }, 'La taille vient du DOM quand la carte est affichée');
+        eqJson(api.measureRevealImageCard({ id: 'rv_img', x: 0, y: 0 }), { width: 310, height: 222 });
+        pg.strokes = []; pg.texts = [longText]; pg.images = [{ id: 'rv_img', x: 400, y: 40, src: 'data:image/png;base64,AAAA' }];
+        st.selectedIds.strokes.clear(); st.selectedIds.texts = new Set(['rv_tx']); st.selectedIds.images = new Set(['rv_img']);
+        const b = api.computeSelectedContentBounds(pg);
+        assert.ok(b.maxY >= 40 + 222, 'Le cache couvre toute la hauteur mesurée du texte');
+        assert.ok(b.maxX >= 400 + 310, 'Le cache couvre toute la largeur mesurée de l’image');
+      } finally {
+        layer.querySelectorAll = origQsa;
+        st.selectedIds.texts = new Set(); st.selectedIds.images = new Set();
+        pg.texts = []; pg.images = [];
+      }
+      eqJson(api.measureRevealImageCard({ id: 'rv_img3', width: 100, height: 70 }), { width: 100, height: 70 }, 'Les dimensions enregistrées servent sans DOM');
+
+      // 7. Lasso : une zone remplie n'est prise que si tous ses sommets sont dans le lasso
+      pg.masks = [];
+      pg.shapes = [regionShape('rv_big', 100, 100, 500, 500)];
+      const lassoPoly = (x1, y1, x2, y2) => [{ x: x1, y: y1 }, { x: x2, y: y1 }, { x: x2, y: y2 }, { x: x1, y: y2 }];
+      st.tool = 'lasso';
+      st.lassoAction = 'draw';
+      st.lassoPolygon = lassoPoly(50, 50, 300, 300);
+      api.handleLassoPointerUp();
+      assert.equal(st.selectedIds.shapes.has('rv_big'), false, 'Un lasso qui n’entoure qu’un coin ne prend pas la zone');
+      api.clearLassoSelection();
+      st.lassoAction = 'draw';
+      st.lassoPolygon = lassoPoly(50, 50, 600, 600);
+      api.handleLassoPointerUp();
+      assert.equal(st.selectedIds.shapes.has('rv_big'), true, 'Un lasso qui l’entoure entièrement la prend');
+
+      // 8. Recolorer la sélection : forme remplie, zone et trait rempli suivent
+      pg.shapes.push({ id: 'rv_rect', type: 'rect', x1: 120, y1: 120, x2: 200, y2: 180, color: '#111827', size: 3, filled: true, fillColor: '#dc2626', fillOpacity: 0.5 });
+      pg.strokes = [{ ...fillLine('rv_fs', 130, 130, 190, 190), fill: { color: '#dc2626', opacity: 0.4 } }];
+      st.selectedIds.shapes = new Set(['rv_big', 'rv_rect']);
+      st.selectedIds.strokes = new Set(['rv_fs']);
+      api.recolorLassoSelection('#16a34a');
+      const rr = pg.shapes.find((s) => s.id === 'rv_rect');
+      assert.equal(rr.color, '#16a34a');
+      assert.equal(rr.fillColor, '#16a34a', 'Le remplissage de la forme suit la couleur');
+      assert.equal(rr.fillOpacity, 0.5, 'L’opacité est conservée');
+      assert.equal(pg.shapes.find((s) => s.id === 'rv_big').fillColor, '#16a34a', 'La zone remplie suit la couleur');
+      eqJson(pg.strokes[0].fill, { color: '#16a34a', opacity: 0.4 }, 'Le remplissage du trait suit la couleur');
+      api.clearLassoSelection();
+      st.tool = 'pen';
+
+      // 9. Couleur d'accent : getComputedStyle n'est pas appelé à chaque rendu
+      let styleReads = 0;
+      const prevGcs = sandbox.getComputedStyle;
+      sandbox.getComputedStyle = () => { styleReads++; return { getPropertyValue: () => '#336699' }; };
+      try {
+        const root = sandbox.document.documentElement;
+        const prevTheme = root.getAttribute ? root.getAttribute('data-theme') : null;
+        root.setAttribute('data-theme', 'rv-theme-a');
+        const c1 = api.getRevealAccentColor();
+        for (let i = 0; i < 20; i++) api.getRevealAccentColor();
+        assert.equal(c1, '#336699');
+        assert.equal(styleReads, 1, `Une seule lecture de style pour 21 rendus (${styleReads})`);
+        root.setAttribute('data-theme', 'rv-theme-b');
+        api.getRevealAccentColor();
+        assert.equal(styleReads, 2, 'Un changement de thème invalide le cache');
+        if (prevTheme) root.setAttribute('data-theme', prevTheme);
+      } finally {
+        sandbox.getComputedStyle = prevGcs;
+      }
+
+      // 10. Pointeur bloqué : un pointerup perdu ne bloque pas l'appui suivant
+      pg.masks = [{ id: 'rv_pm', rect: { minX: 400, minY: 400, maxX: 500, maxY: 460 } }];
+      api.setRevealMode('review');
+      const down = (x, y) => ({ pointerId: 77, pointerType: 'mouse', button: 0, buttons: 1, clientX: x, clientY: y, preventDefault() {} });
+      assert.equal(api.revealMasksShouldBlockPointerDown(down(450, 430), pg, { x: 450, y: 430 }), true, 'Appui sur un cache en Révision : bloqué');
+      assert.equal(api.revealUi.blockedPointerId, 77);
+      // pointerup perdu, nouvel appui hors de tout cache avec le même identifiant de pointeur
+      assert.equal(api.revealMasksShouldBlockPointerDown(down(100, 100), pg, { x: 100, y: 100 }), false, 'Le pointeur est libéré au prochain appui');
+      assert.equal(api.revealUi.blockedPointerId, null);
+      // Le même événement distribué deux fois reste bloqué
+      const dup = down(450, 430);
+      assert.equal(api.revealMasksShouldBlockPointerDown(dup, pg, { x: 450, y: 430 }), true);
+      assert.equal(api.revealMasksShouldBlockPointerDown(dup, pg, { x: 450, y: 430 }), true, 'Même événement : toujours bloqué');
+      sandbox.dispatchEvent({ type: 'pointerup', pointerId: 77, pointerType: 'mouse', clientX: 450, clientY: 430 });
+      assert.equal(api.revealUi.blockedPointerId, null);
+      api.setRevealMode('edit');
+
+      return 'Empreinte Drive avec remplissage, gomme objet (zone épargnée / supprimée par le contour ou geste vide, Undo), sanitizePageMasks (sauvegarde, historique, import Drive, copie), fiche unique après Undo, mesure des cartes texte/image, lasso de zone, recoloration, cache d’accent, pointeur bloqué libéré.';
+    } finally {
+      st.readOnlyMode = false;
+      st.tool = 'pen';
+      st.selectedIds.masks.clear();
+      st.selectedIds.strokes.clear();
+      st.selectedIds.texts = new Set();
+      st.selectedIds.images = new Set();
+      api.clearLassoSelection();
+      api.cleanupTransientInteractionState(false);
+      if (cardId) await api.deleteFlashcardById(cardId);
+      for (const id of createdNbIds) { try { await api.deleteNotebookById(id); } catch (_) {} }
+      await api.deleteNotebookById(nb.id);
+    }
+  });
+
   console.log('======================================================================');
   console.log(`🎉 TOUS LES TESTS UNITAIRES SONT PASSÉS AVEC SUCCÈS (${results.length}/${results.length})`);
   console.log('======================================================================');

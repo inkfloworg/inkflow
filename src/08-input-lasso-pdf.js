@@ -716,7 +716,11 @@
         // Ne supprime une forme que si le griffonnage croise RÉELLEMENT son contour (jamais en griffonnant à l'intérieur d'un cadre)
         let borderHits = 0;
         for (let k = 0; k < scribGeomPts.length; k++) {
-          if (isPointNearShape(sh, scribGeomPts[k].x, scribGeomPts[k].y, shapeHitRadius)) {
+          // Zone remplie : seul son contour compte (griffonner à l'intérieur ne l'efface pas)
+          const near = sh.regionFill
+            ? getRegionFillEraserHit(sh, scribGeomPts[k].x, scribGeomPts[k].y, shapeHitRadius) === 'edge'
+            : isPointNearShape(sh, scribGeomPts[k].x, scribGeomPts[k].y, shapeHitRadius);
+          if (near) {
             borderHits++;
             if (borderHits >= 3) break;
           }
@@ -777,6 +781,10 @@
         ? queryPageShapesInRect(page, minX, minY, maxX, maxY, false)
         : (page.shapes || []);
       candidateShapes.forEach((sh) => {
+        if (sh.regionFill) {
+          if (isRegionFillFullyInsidePolygon(sh, poly)) selShapes.add(sh.id);
+          return;
+        }
         const sb = getShapeBoundingBox(sh);
         if (sb && pointInPolygon((sb.minX + sb.maxX) * 0.5, (sb.minY + sb.maxY) * 0.5, poly)) {
           selShapes.add(sh.id);
@@ -996,6 +1004,7 @@
           state.currentStrokeSnappedFromAutoShape = false;
           state.eraserGestureActive = false;
           state.eraserHistoryPushed = false;
+          resetEraserRegionGesture();
           state.lastEraserWorldPt = null;
           state.activePointerId = null;
           clearActiveCanvas();
@@ -1411,6 +1420,7 @@
       // Snapshot Undo paresseux : aucun clonage de page tant que la gomme n'a pas réellement touché un trait/forme/tape
       state.eraserGestureActive = true;
       state.eraserHistoryPushed = false;
+      resetEraserRegionGesture();
       state.lastEraserWorldPt = { x: worldPt.x, y: worldPt.y };
       updateEraserCursor(e.clientX, e.clientY, true);
       updateColorDotCursor(e.clientX, e.clientY, false);
@@ -2263,6 +2273,7 @@
           mergedDirectlyIntoStatic = true;
         }
       } else if (state.tool === 'eraser') {
+        finalizeEraserRegionGesture();
         const didErase = Boolean(state.eraserHistoryPushed);
         state.eraserGestureActive = false;
         state.eraserHistoryPushed = false;
@@ -2375,6 +2386,50 @@
     const f = state.eraserFilters || { pen: true, pencil: true, highlighter: true, tape: true };
     if (sh.isHighlighter) return f.highlighter !== false;
     return f.pen !== false;
+  }
+
+  // Geste de gomme objet en cours : zones remplies (regionFill) touchées uniquement à l'intérieur, en attente de
+  // la fin du geste. Elles ne partent que si le geste n'a touché aucun autre objet (trait, forme, ruban).
+  var eraserRegionGesture = { pending: new Map(), touchedOther: false };
+
+  function resetEraserRegionGesture() {
+    eraserRegionGesture.pending.clear();
+    eraserRegionGesture.touchedOther = false;
+  }
+
+  // 'edge' : la gomme touche le contour ; 'inside' : seulement l'intérieur ; null : hors de la zone
+  function getRegionFillEraserHit(sh, wx, wy, radius) {
+    const verts = getShapeOutlineVertices(sh, getShapeVertices(sh), true);
+    if (!verts || verts.length < 3) return null;
+    const thr = radius + (sh.size || 1) * 0.5;
+    const pt = { x: wx, y: wy };
+    for (let i = 0; i < verts.length; i++) {
+      if (pointToSegmentDist(pt, verts[i], verts[(i + 1) % verts.length]) <= thr) return 'edge';
+    }
+    return pointInPolygon(wx, wy, verts) ? 'inside' : null;
+  }
+
+  // Fin du geste : supprime les zones touchées à l'intérieur si rien d'autre n'a été gommé pendant le geste
+  function finalizeEraserRegionGesture() {
+    const g = eraserRegionGesture;
+    let removed = false;
+    if (g.pending.size > 0 && !g.touchedOther) {
+      const byPage = new Map();
+      g.pending.forEach((pg, id) => {
+        if (!byPage.has(pg)) byPage.set(pg, new Set());
+        byPage.get(pg).add(id);
+      });
+      byPage.forEach((ids, pg) => {
+        if (!pg || !Array.isArray(pg.shapes)) return;
+        ensureEraserHistorySnapshot(pg);
+        pg.shapes = pg.shapes.filter((sh) => !ids.has(sh.id));
+        removed = true;
+        if (typeof updateConnectedShapesForPage === 'function') updateConnectedShapesForPage(pg);
+      });
+      if (removed) invalidateStaticInkCache();
+    }
+    resetEraserRegionGesture();
+    return removed;
   }
 
   function ensureEraserHistorySnapshot(page) {
@@ -2527,18 +2582,25 @@
     }
 
     const shapesArr = page.shapes || [];
+    let regionEdgeHits = null;
+    let regionInsideHits = null;
     if (shapesArr.length > 0) {
       let hitShape = false;
       for (let i = 0; i < shapesArr.length; i++) {
         const sh = shapesArr[i];
-        if (canEraserEraseShape(sh) && isPointNearShape(sh, wx, wy, radius)) {
+        if (!canEraserEraseShape(sh)) continue;
+        if (sh.regionFill) {
+          // Zone remplie : le contour part tout de suite ; l'intérieur seul est traité après les autres objets
+          const kind = getRegionFillEraserHit(sh, wx, wy, radius);
+          if (kind === 'edge') (regionEdgeHits || (regionEdgeHits = new Set())).add(sh);
+          else if (kind === 'inside') (regionInsideHits || (regionInsideHits = [])).push(sh);
+        } else if (isPointNearShape(sh, wx, wy, radius)) {
           hitShape = true;
-          break;
         }
       }
       if (hitShape) {
         ensureEraserHistorySnapshot(page);
-        page.shapes = shapesArr.filter((sh) => !canEraserEraseShape(sh) || !isPointNearShape(sh, wx, wy, radius));
+        page.shapes = shapesArr.filter((sh) => !canEraserEraseShape(sh) || sh.regionFill || !isPointNearShape(sh, wx, wy, radius));
         changed = true;
         updateConnectedShapesForPage(page);
       }
@@ -2557,6 +2619,26 @@
         ensureEraserHistorySnapshot(page);
         page.tapes = page.tapes.filter((tp) => !isPointOnTape(tp, wx, wy, radius));
         changed = true;
+      }
+    }
+
+    // Zones remplies (regionFill) : un autre objet touché par la gomme protège les zones touchées à l'intérieur
+    if (changed && state.eraserGestureActive) eraserRegionGesture.touchedOther = true;
+    if (regionEdgeHits) {
+      ensureEraserHistorySnapshot(page);
+      page.shapes = (page.shapes || []).filter((sh) => !regionEdgeHits.has(sh));
+      changed = true;
+      updateConnectedShapesForPage(page);
+    }
+    if (regionInsideHits) {
+      if (state.eraserGestureActive) {
+        // Décidé à la fin du geste (rien d'autre gommé) : voir finalizeEraserRegionGesture()
+        regionInsideHits.forEach((sh) => { if (!regionEdgeHits || !regionEdgeHits.has(sh)) eraserRegionGesture.pending.set(sh.id, page); });
+      } else if (!changed) {
+        const ids = new Set(regionInsideHits.map((sh) => sh.id));
+        page.shapes = (page.shapes || []).filter((sh) => !ids.has(sh.id));
+        changed = true;
+        updateConnectedShapesForPage(page);
       }
     }
 
@@ -2609,6 +2691,15 @@
   // ============================================================================
   // 13. LASSO DE SÉLECTION & CONVERSION MANUSCRIT -> TEXTE / LATEX
   // ============================================================================
+
+  function isRegionFillFullyInsidePolygon(sh, polygon) {
+    const verts = sh && Array.isArray(sh.vertices) ? sh.vertices : null;
+    if (!verts || verts.length < 3 || !Array.isArray(polygon) || polygon.length < 3) return false;
+    for (let i = 0; i < verts.length; i++) {
+      if (!pointInPolygon(verts[i].x, verts[i].y, polygon)) return false;
+    }
+    return true;
+  }
 
   function hasAnyLassoSelection() {
     return (
@@ -3086,6 +3177,11 @@
             ? queryPageShapesInRect(page, lMinX, lMinY, lMaxX, lMaxY, false)
             : (page.shapes || []);
           candidateShapes.forEach((sh) => {
+            // Zone remplie : sélectionnée seulement si le lasso l'entoure entièrement (sinon un coin suffirait à l'emporter)
+            if (sh.regionFill) {
+              if (isRegionFillFullyInsidePolygon(sh, state.lassoPolygon)) state.selectedIds.shapes.add(sh.id);
+              return;
+            }
             const verts = getShapeVertices(sh);
             const samples = verts ? [...verts, { x: (sh.x1 + sh.x2) / 2, y: (sh.y1 + sh.y2) / 2 }] : [
               { x: (sh.x1 + sh.x2) / 2, y: (sh.y1 + sh.y2) / 2 },
@@ -3444,8 +3540,18 @@
     const page = getActivePage();
     if (!page || !hasAnyLassoSelection()) return;
     pushHistorySnapshot();
-    page.strokes.forEach((s) => { if (state.selectedIds.strokes.has(s.id)) { s.color = newColor; invalidateStrokeCache(s); } });
-    page.shapes.forEach((sh) => { if (state.selectedIds.shapes.has(sh.id)) sh.color = newColor; });
+    page.strokes.forEach((s) => {
+      if (!state.selectedIds.strokes.has(s.id)) return;
+      s.color = newColor;
+      // Le remplissage d'un trait fermé suit la couleur (l'opacité est conservée)
+      if (s.fill && s.fill.color) s.fill = { ...s.fill, color: newColor };
+      invalidateStrokeCache(s);
+    });
+    page.shapes.forEach((sh) => {
+      if (!state.selectedIds.shapes.has(sh.id)) return;
+      sh.color = newColor;
+      if (sh.fillColor) sh.fillColor = newColor;
+    });
     page.texts.forEach((tb) => { if (state.selectedIds.texts.has(tb.id)) tb.color = newColor; });
     invalidateStaticInkCache();
     renderWorldTextCards();
