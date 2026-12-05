@@ -3209,8 +3209,23 @@
     }
     syncAutoAdvanceSwitchesUi();
     writingControls?.addEventListener('pointerdown', (event) => event.stopPropagation());
-    document.getElementById('btnWritingSpace')?.addEventListener('click', () => moveWritingPage(false));
-    document.getElementById('btnWritingNewLine')?.addEventListener('click', () => moveWritingPage(true));
+    for (const [id, action] of [['btnWritingBack', 'back'], ['btnWritingSpace', 'space'], ['btnWritingNewLine', 'newline']]) {
+      const button = document.getElementById(id);
+      button?.addEventListener('pointerdown', (event) => {
+        if (event.pointerType !== 'touch' || button.disabled) return;
+        event.preventDefault();
+        moveWritingPage(action);
+      });
+      button?.addEventListener('click', (event) => {
+        // Un contact tactile a déjà agi dès son arrivée, y compris si le stylet est posé.
+        if (event.pointerType !== 'touch' && !event.sourceCapabilities?.firesTouchEvents) moveWritingPage(action);
+      });
+    }
+    document.getElementById('settingsWritingPenThreshold')?.addEventListener('input', (event) => {
+      state.writingPenThreshold = normalizeWritingPenThreshold(event.target.value);
+      saveAutoAdvancePrefs();
+      syncAutoAdvanceSwitchesUi();
+    });
     document.getElementById('settingsWritingAdvance')?.addEventListener('change', (event) => {
       const mode = event.target.value;
       setAutoAdvanceWriting(mode === 'auto', { manualSide: mode });

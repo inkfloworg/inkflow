@@ -230,10 +230,12 @@
     const label = document.getElementById('pdfLinkBackLabel');
     if (!pill) return;
     const top = pdfNavHistoryStack.length > 0 ? pdfNavHistoryStack[pdfNavHistoryStack.length - 1] : null;
-    const visible = Boolean(top && top.notebookId === state.activeNotebookId && top.pageId !== state.activePageId);
+    const visible = Boolean(top && (top.notebookId !== state.activeNotebookId || top.pageId !== state.activePageId));
     pill.classList.toggle('hidden', !visible);
     if (visible && label) {
-      label.textContent = `Revenir p. ${top.pageNumber}`;
+      label.textContent = top.notebookId === state.activeNotebookId
+        ? `Revenir p. ${top.pageNumber}`
+        : `Revenir à « ${top.notebookTitle || 'Cahier'} » p. ${top.pageNumber}`;
     }
   }
 
@@ -243,8 +245,14 @@
       updatePdfLinkBackPillUi();
       return false;
     }
-    if (top.notebookId === state.activeNotebookId) {
+    const srcPages = (state.pagesByNotebook.get(top.notebookId) || []).filter((p) => !p.trashedAt);
+    const srcNotebook = (state.notebooks || []).find((n) => n.id === top.notebookId && !n.trashedAt);
+    if (!srcNotebook || !srcPages.some((p) => p.id === top.pageId)) {
+      showToast('La page d’origine n’existe plus');
+    } else if (top.notebookId === state.activeNotebookId) {
       selectPage(top.pageId);
+    } else {
+      openNotebookInTab(top.notebookId, true, top.pageId);
     }
     updatePdfLinkBackPillUi();
     return true;

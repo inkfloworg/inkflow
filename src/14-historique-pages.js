@@ -116,6 +116,7 @@
     const texts = (page && page.texts) || [];
     const tapes = (page && page.tapes) || [];
     const images = (page && page.images) || [];
+    const links = (page && page.links) || [];
     for (const s of strokes) {
       mixStr(s.id); mixStr(s.tool); mixStr(s.color); mixNum(s.size);
       const pts = s.points || [];
@@ -128,7 +129,8 @@
     for (const im of images) {
       mixStr(im.id); mixNum(im.x); mixNum(im.y); mixNum(im.width); mixNum(im.height); mixStr(im.src);
     }
-    return `${(h >>> 0).toString(16)}.${strokes.length}.${shapes.length}.${texts.length}.${tapes.length}.${images.length}`;
+    for (const lk of links) mixStr(JSON.stringify(lk));
+    return `${(h >>> 0).toString(16)}.${strokes.length}.${shapes.length}.${texts.length}.${tapes.length}.${images.length}.${links.length}`;
   }
 
   function describePageVersionContent(meta) {
@@ -140,6 +142,7 @@
     add(c.texts, 'texte', 'textes');
     add(c.images, 'image', 'images');
     add(c.tapes, 'bande', 'bandes');
+    add(c.links, 'lien', 'liens');
     return parts.length ? parts.join(' · ') : 'Page vide';
   }
 
@@ -240,7 +243,8 @@
         shapes: content.shapes.length,
         texts: content.texts.length,
         tapes: content.tapes.length,
-        images: content.images.length
+        images: content.images.length,
+        links: (content.links || []).length
       },
       // Références seulement : le binaire du PDF reste dans le store `pdfs`
       pdfId: page.pdfId || null,
@@ -387,11 +391,8 @@
     // 2. Entrée dans Annuler / Rétablir, puis remplacement du contenu (comme performUndo)
     pushHistorySnapshot(page);
     const restored = clonePageContent(data.content);
-    page.strokes = restored.strokes;
-    page.shapes = restored.shapes;
-    page.texts = restored.texts;
-    page.tapes = restored.tapes;
-    page.images = restored.images;
+    // Tous les champs de contenu que clonePageContent connaît (traits, formes, textes, bandes, images, liens…)
+    Object.keys(restored).forEach((key) => { page[key] = restored[key]; });
     const rt = getPageHistoryRuntime(page.id);
     rt.lastSig = computePageContentSignature(page);
     pageHistoryDirty.delete(page.id);
