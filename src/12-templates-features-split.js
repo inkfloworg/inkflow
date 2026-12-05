@@ -1722,7 +1722,7 @@
     (pageItem.images || []).forEach((imgItem) => {
       const imgEl = getCachedThumbnailImage(imgItem);
       if (imgEl && typeof ctx.drawImage === 'function') {
-        try { ctx.drawImage(imgEl, imgItem.x || 0, imgItem.y || 0, imgItem.width || 240, imgItem.height || 180); } catch (_) {}
+        try { drawImageCardOnCanvas(ctx, imgEl, imgItem); } catch (_) {}
       } else if (imgItem && imgItem.src && typeof Image !== 'undefined') {
         const loader = new Image();
         loader.onload = () => scheduleSplitPaneRender();
@@ -1797,7 +1797,7 @@
       (page.images || []).forEach((imgItem) => {
         const imgEl = getCachedThumbnailImage(imgItem);
         if (imgEl && typeof ctx.drawImage === 'function') {
-          try { ctx.drawImage(imgEl, imgItem.x || 0, imgItem.y || 0, imgItem.width || 240, imgItem.height || 180); } catch (_) {}
+          try { drawImageCardOnCanvas(ctx, imgEl, imgItem); } catch (_) {}
         } else if (imgItem && imgItem.src && typeof Image !== 'undefined') {
           const loader = new Image();
           loader.onload = () => scheduleSplitPaneRender();
@@ -3883,6 +3883,7 @@
       y: img.y || 0,
       width: img.width || 240,
       height: img.height || 180,
+      angle: img.angle,
       src: img.src
     }));
     if (state.lassoPdfClip && state.lassoPdfClip.src) {
@@ -3960,6 +3961,7 @@
       y: Math.round((img.y - minY) * 100) / 100,
       width: Math.max(16, Math.round(img.width)),
       height: Math.max(16, Math.round(img.height)),
+      angle: img.angle,
       src: img.src
     }));
 
@@ -4058,6 +4060,7 @@
         y: Math.round((img.y || 0) + oy),
         width: Math.max(20, Math.round(img.width || 240)),
         height: Math.max(20, Math.round(img.height || 180)),
+        angle: img.angle,
         src: img.src
       };
       page.images.push(nimg);

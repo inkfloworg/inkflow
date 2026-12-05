@@ -66,6 +66,7 @@
     const fs = typo.frameStyle;
     card.style.left = `${tb.x}px`;
     card.style.top = `${tb.y}px`;
+    applyCardRotation(card, tb.angle);
     card.style.width = `${Math.max(72, tb.width || 260)}px`;
     card.style.color = typo.color;
     card.style.fontFamily = typo.fontFamily;
@@ -402,6 +403,7 @@
       wrap.dataset.imageId = imgItem.id;
       wrap.style.left = `${imgItem.x}px`;
       wrap.style.top = `${imgItem.y}px`;
+      applyCardRotation(wrap, imgItem.angle);
       wrap.style.width = `${imgItem.width || 240}px`;
       wrap.style.height = `${imgItem.height || 180}px`;
       wrap.innerHTML = `
@@ -2164,10 +2166,34 @@
     targetCtx.restore();
   }
 
+  function applyCardRotation(element, angle) {
+    element.style.transformOrigin = 'top left';
+    element.style.transform = Number.isFinite(angle) && angle ? `rotate(${angle}rad)` : '';
+  }
+
+  function rotateCanvasAt(targetCtx, x, y, angle) {
+    if (!Number.isFinite(angle) || !angle) return;
+    targetCtx.translate(x, y);
+    targetCtx.rotate(angle);
+    targetCtx.translate(-x, -y);
+  }
+
+  function drawImageCardOnCanvas(targetCtx, image, item, defaultHeight = 180) {
+    const x = item.x || 0, y = item.y || 0;
+    targetCtx.save();
+    try {
+      rotateCanvasAt(targetCtx, x, y, item.angle);
+      targetCtx.drawImage(image, x, y, item.width || 240, item.height || defaultHeight);
+    } finally {
+      targetCtx.restore();
+    }
+  }
+
   function drawTextBlocksOnCanvas(targetCtx, texts) {
     // Utilisé pour les miniatures et exports PNG (l'affichage principal utilise les cartes DOM interactives)
     (texts || []).forEach((tb) => {
       targetCtx.save();
+      rotateCanvasAt(targetCtx, tb.x, tb.y, tb.angle);
       const typo = getTextBoxEffectiveTypography(tb);
       const fs = typo.frameStyle;
       const boxW = Math.max(72, tb.width || 260);

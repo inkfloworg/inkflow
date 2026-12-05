@@ -2833,6 +2833,18 @@
     }
     return inside;
   }
+  function getRotatedRectBounds(x, y, width, height, angle) {
+    if (!angle) return { minX: x, minY: y, maxX: x + width, maxY: y + height };
+    const dx = width * Math.cos(angle), dy = width * Math.sin(angle);
+    const ex = -height * Math.sin(angle), ey = height * Math.cos(angle);
+    return {
+      minX: x + Math.min(0, dx) + Math.min(0, ex),
+      minY: y + Math.min(0, dy) + Math.min(0, ey),
+      maxX: x + Math.max(0, dx) + Math.max(0, ex),
+      maxY: y + Math.max(0, dy) + Math.max(0, ey)
+    };
+  }
+
   function computeSelectionBounds() {
     const page = getActivePage();
     if (!page || !hasAnyLassoSelection()) { state.selectionBounds = null; return; }
@@ -2852,24 +2864,22 @@
         maxX = Math.max(maxX, bb.maxX); maxY = Math.max(maxY, bb.maxY);
       }
     });
+    const extendBounds = (rect) => {
+      minX = Math.min(minX, rect.minX); minY = Math.min(minY, rect.minY);
+      maxX = Math.max(maxX, rect.maxX); maxY = Math.max(maxY, rect.maxY);
+    };
     (page.texts || []).forEach((tb) => {
-      if (state.selectedIds.texts.has(tb.id)) {
-        minX = Math.min(minX, tb.x); minY = Math.min(minY, tb.y);
-        maxX = Math.max(maxX, tb.x + (tb.width || 240)); maxY = Math.max(maxY, tb.y + 60);
-      }
+      if (!state.selectedIds.texts.has(tb.id)) return;
+      const card = dom.worldObjectsLayer?.querySelector(`[data-text-id="${tb.id}"]`);
+      extendBounds(getRotatedRectBounds(tb.x, tb.y, tb.width || 260, card?.offsetHeight || 60, tb.angle));
     });
     (page.images || []).forEach((img) => {
-      if (state.selectedIds.images && state.selectedIds.images.has(img.id)) {
-        minX = Math.min(minX, img.x || 0); minY = Math.min(minY, img.y || 0);
-        maxX = Math.max(maxX, (img.x || 0) + (img.width || 240));
-        maxY = Math.max(maxY, (img.y || 0) + (img.height || 180));
+      if (state.selectedIds.images?.has(img.id)) {
+        extendBounds(getRotatedRectBounds(img.x || 0, img.y || 0, img.width || 240, img.height || 180, img.angle));
       }
     });
-    (page.masks || []).forEach((m) => {
-      if (m.rect && state.selectedIds.masks && state.selectedIds.masks.has(m.id)) {
-        minX = Math.min(minX, m.rect.minX); minY = Math.min(minY, m.rect.minY);
-        maxX = Math.max(maxX, m.rect.maxX); maxY = Math.max(maxY, m.rect.maxY);
-      }
+    (page.masks || []).forEach((mask) => {
+      if (mask.rect && state.selectedIds.masks?.has(mask.id)) extendBounds(getRevealMaskBounds(mask));
     });
     if (state.lassoPdfClip) {
       const clip = state.lassoPdfClip;
@@ -2918,8 +2928,7 @@
   }
 
   function canRotateLassoSelection() {
-    return (state.selectedIds.shapes.size > 0 || state.selectedIds.strokes.size > 0)
-      && !state.selectedIds.texts.size && !state.selectedIds.images?.size && !state.selectedIds.masks?.size && !state.lassoPdfClip;
+    return hasAnyLassoSelection();
   }
 
   function isOnLassoRotationHandle(point) {
@@ -3079,8 +3088,19 @@
         }
       });
       updateConnectedShapesForPage(page, state.selectedIds.shapes);
-      rotatePageLinksFromSnapshot(page, state.lassoInitialSnapshot, rotatePoint);
+      const snapshot = state.lassoInitialSnapshot;
+      for (const kind of ['texts', 'images']) {
+        (page[kind] || []).forEach((item, index) => {
+          if (!state.selectedIds[kind]?.has(item.id)) return;
+          const original = snapshot[kind][index];
+          Object.assign(item, rotatePoint({ x: original.x || 0, y: original.y || 0 }));
+          item.angle = (original.angle || 0) + angle;
+        });
+      }
+      if (state.selectedIds.masks?.size) rotateSelectedRevealMasks(page, snapshot.masks, angle, rotatePoint);
+      rotatePageLinksFromSnapshot(page, snapshot, rotatePoint);
       computeSelectionBounds();
+      if (state.selectedIds.texts.size || state.selectedIds.images?.size) renderWorldTextCards();
     } else if (state.lassoAction === 'scale' && state.lassoInitialSnapshot && state.lassoInitialBounds) {
       const b = state.lassoInitialBounds;
       const sx = Math.max(0.25, Math.min(4.0, (worldPt.x - b.minX) / Math.max(20, b.maxX - b.minX)));
@@ -3199,7 +3219,8 @@
               { x: tx + 24, y: ty + 15 },
               { x: tx + tw - 24, y: ty + 15 }
             ];
-            if (samples.some((pt) => pointInPolygon(pt.x, pt.y, state.lassoPolygon))) state.selectedIds.texts.add(tb.id);
+            const rotate = makePointRotation(tx, ty, tb.angle || 0);
+            if (samples.map(rotate).some((pt) => pointInPolygon(pt.x, pt.y, state.lassoPolygon))) state.selectedIds.texts.add(tb.id);
           });
         }
         if (filters.images !== false && state.selectedIds.images) {
@@ -3210,7 +3231,8 @@
               { x: ix + iw * 0.25, y: iy + ih * 0.25 },
               { x: ix + iw * 0.75, y: iy + ih * 0.75 }
             ];
-            if (samples.some((pt) => pointInPolygon(pt.x, pt.y, state.lassoPolygon))) state.selectedIds.images.add(img.id);
+            const rotate = makePointRotation(ix, iy, img.angle || 0);
+            if (samples.map(rotate).some((pt) => pointInPolygon(pt.x, pt.y, state.lassoPolygon))) state.selectedIds.images.add(img.id);
           });
         }
         selectRevealMasksInLassoPolygon(page, state.lassoPolygon);
@@ -3279,6 +3301,7 @@
       y: img.y || 0,
       width: img.width || 240,
       height: img.height || 180,
+      angle: img.angle,
       src: img.src
     }));
     if (state.lassoPdfClip) {
@@ -3342,6 +3365,7 @@
         y: img.y - minY,
         width: img.width,
         height: img.height,
+        angle: img.angle,
         src: img.src
       }))
     };
@@ -3410,6 +3434,7 @@
         y: Math.round((img.y || 0) + oy),
         width: Math.max(16, Math.round(img.width || 200)),
         height: Math.max(16, Math.round(img.height || 140)),
+        angle: img.angle,
         src: img.src
       };
       page.images.push(nimg);
@@ -3718,7 +3743,7 @@
     (page.images || []).forEach((imgItem) => {
       const imgEl = getCachedThumbnailImage(imgItem);
       if (imgEl && typeof cCtx.drawImage === 'function') {
-        try { cCtx.drawImage(imgEl, imgItem.x || 0, imgItem.y || 0, imgItem.width || 240, imgItem.height || 180); } catch (_) {}
+        try { drawImageCardOnCanvas(cCtx, imgEl, imgItem); } catch (_) {}
       }
     });
     (page.strokes || []).forEach((s) => { if (s.tool === 'highlighter') drawSingleStroke(cCtx, s, isDark, false); });
@@ -4748,8 +4773,12 @@
         const lines = cleanText.split(/\r?\n/);
         const cardW = (tb.width || 280) * scaleX;
         const cardH = Math.max(fontSizeWorld * 1.8, lines.length * lhWorld + 16) * scaleY;
-        const boxX = toPdfX(tb.x);
-        const boxTopY = toPdfY(tb.y);
+        const rotateCardPoint = makePointRotation(tb.x, tb.y, tb.angle || 0);
+        const toPdfCardPoint = (x, y) => {
+          const point = rotateCardPoint({ x, y });
+          return { x: toPdfX(point.x), y: toPdfY(point.y) };
+        };
+        const rotation = tb.angle && degrees ? degrees(-tb.angle * 180 / Math.PI) : undefined;
 
         if (tb.style !== 'transparent') {
           const isSticky = tb.style === 'sticky';
@@ -4757,8 +4786,8 @@
           const fillCol = isSticky ? rgb(0.996, 0.976, 0.765) : isLatex ? rgb(0.96, 0.95, 1.0) : rgb(1, 1, 1);
           const borderCol = isSticky ? rgb(0.918, 0.702, 0.031) : isLatex ? rgb(0.486, 0.227, 0.929) : rgb(0.79, 0.84, 0.88);
           pdfPage.drawRectangle({
-            x: boxX,
-            y: boxTopY - cardH,
+            ...toPdfCardPoint(tb.x, tb.y + cardH / scaleY),
+            rotate: rotation,
             width: cardW,
             height: cardH,
             color: fillCol,
@@ -4777,8 +4806,8 @@
           const wy = tb.y + 10 + (lIdx + 0.82) * lhWorld;
           try {
             pdfPage.drawText(lineStr, {
-              x: toPdfX(tb.x + 10),
-              y: toPdfY(wy),
+              ...toPdfCardPoint(tb.x + 10, wy),
+              rotate: rotation,
               size: fontSizePdf,
               font: chosenFont,
               color: textCol
@@ -4788,8 +4817,8 @@
             if (safeAscii.trim()) {
               try {
                 pdfPage.drawText(safeAscii, {
-                  x: toPdfX(tb.x + 10),
-                  y: toPdfY(wy),
+                  ...toPdfCardPoint(tb.x + 10, wy),
+                  rotate: rotation,
                   size: fontSizePdf,
                   font: chosenFont,
                   color: textCol

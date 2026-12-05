@@ -129,7 +129,7 @@
     for (const tx of texts) mixStr(JSON.stringify(tx));
     for (const tp of tapes) mixStr(JSON.stringify(tp));
     for (const im of images) {
-      mixStr(im.id); mixNum(im.x); mixNum(im.y); mixNum(im.width); mixNum(im.height); mixStr(im.src);
+      mixStr(im.id); mixNum(im.x); mixNum(im.y); mixNum(im.width); mixNum(im.height); if (im.angle) mixNum(im.angle); mixStr(im.src);
     }
     for (const lk of links) mixStr(JSON.stringify(lk));
     // Autres champs de contenu connus de clonePageContent (caches à révéler…) : pris en compte sans les nommer ici

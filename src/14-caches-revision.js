@@ -95,6 +95,7 @@
       if (keepCardId && typeof m.cardId === 'string' && m.cardId) mask.cardId = m.cardId;
       else delete mask.cardId;
       if (!Number.isFinite(mask.createdAt)) delete mask.createdAt;
+      if (!Number.isFinite(mask.angle)) delete mask.angle;
       out.push(mask);
     }
     return out;
@@ -303,7 +304,8 @@
       if (!isValidRevealRect(m.rect)) return;
       const cx = (m.rect.minX + m.rect.maxX) / 2;
       const cy = (m.rect.minY + m.rect.maxY) / 2;
-      if (pointInPolygon(cx, cy, polygon)) state.selectedIds.masks.add(m.id);
+      const center = makePointRotation(m.rect.minX, m.rect.minY, m.angle || 0)({ x: cx, y: cy });
+      if (pointInPolygon(center.x, center.y, polygon)) state.selectedIds.masks.add(m.id);
     });
   }
 
@@ -316,6 +318,24 @@
       if (orig && orig.rect) {
         m.rect = { minX: orig.rect.minX + dx, minY: orig.rect.minY + dy, maxX: orig.rect.maxX + dx, maxY: orig.rect.maxY + dy };
       }
+    });
+    syncRevealMasksLayer();
+  }
+
+  function getRevealMaskBounds(mask) {
+    const { minX, minY, maxX, maxY } = mask.rect;
+    return getRotatedRectBounds(minX, minY, maxX - minX, maxY - minY, mask.angle);
+  }
+
+  function rotateSelectedRevealMasks(page, snapshot, angle, rotatePoint) {
+    if (!snapshot) return;
+    getRevealMasks(page).forEach((mask, index) => {
+      if (!state.selectedIds.masks.has(mask.id)) return;
+      const original = snapshot[index];
+      const { minX, minY, maxX, maxY } = original.rect;
+      const corner = rotatePoint({ x: minX, y: minY });
+      mask.rect = { minX: corner.x, minY: corner.y, maxX: corner.x + maxX - minX, maxY: corner.y + maxY - minY };
+      mask.angle = (original.angle || 0) + angle;
     });
     syncRevealMasksLayer();
   }
@@ -455,11 +475,13 @@
 
   // Fiche « occlusion » du store `flashcards` correspondant au cache (créée au premier jugement)
   async function buildFlashcardFromRevealMask(page, mask, now = Date.now()) {
-    const rect = { ...mask.rect };
+    const rect = getRevealMaskBounds(mask);
     const ctxRect = computeFlashcardContextRect(rect, page);
+    const { minX, minY } = mask.rect;
+    const rectRotation = { x: minX, y: minY, angle: mask.angle };
     const [front, back] = await Promise.all([
-      renderFlashcardRegion(page, ctxRect, { maskRect: rect }),
-      renderFlashcardRegion(page, ctxRect, { outlineRect: fcPadRect(rect, 4) })
+      renderFlashcardRegion(page, ctxRect, { maskRect: mask.rect, rectRotation }),
+      renderFlashcardRegion(page, ctxRect, { outlineRect: fcPadRect(mask.rect, 4), rectRotation })
     ]);
     if (!front) return null;
     return {
@@ -723,7 +745,7 @@
         const w = Math.round((m.rect.maxX - m.rect.minX) * 100) / 100;
         const h = Math.round((m.rect.maxY - m.rect.minY) * 100) / 100;
         const visual = review ? (hidden ? 'hidden' : 'revealed') : 'edit';
-        const sig = `${left}|${top}|${w}|${h}|${visual}|${isSel ? 1 : 0}|${m.label || ''}|${fill}`;
+        const sig = `${left}|${top}|${w}|${h}|${m.angle || 0}|${visual}|${isSel ? 1 : 0}|${m.label || ''}|${fill}`;
         if (node.sig !== sig) {
           node.sig = sig;
           const el = node.el;
@@ -734,6 +756,7 @@
           el.style.top = `${top}px`;
           el.style.width = `${w}px`;
           el.style.height = `${h}px`;
+          applyCardRotation(el, m.angle);
           el.style.background = visual === 'hidden' ? fill : '';
           el.textContent = visual === 'hidden' && m.label ? m.label : '';
           node.grade = null;

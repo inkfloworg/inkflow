@@ -3473,6 +3473,42 @@ async function runTests() {
       api.clearLassoSelection();
       await api.performUndo();
       assert.equal(pg.shapes.find((shape) => shape.id === box.id).angle, 0, 'Annuler restaure la rotation initiale');
+
+      const card = { id: 'rotation_text', text: 'Texte incliné', x: 300, y: 200, width: 100 };
+      const image = { id: 'rotation_image', src: 'data:image/png;base64,AAAA', x: 410, y: 200, width: 80, height: 40 };
+      const mask = { id: 'rotation_mask', rect: { minX: 490, minY: 210, maxX: 540, maxY: 245 } };
+      pg.texts.push(card);
+      pg.images.push(image);
+      pg.masks = [mask];
+      const rotateSelection = (pointerId) => {
+        st.tool = 'lasso';
+        api.computeSelectionBounds();
+        const b = st.selectionBounds;
+        const centerX = (b.minX + b.maxX) / 2;
+        const centerY = (b.minY + b.maxY) / 2;
+        const target = { clientX: centerX - (b.minY - centerY), clientY: centerY + (b.minX - centerX) };
+        api.handlePointerDown({ pointerId, pointerType: 'pen', button: 0, buttons: 1, clientX: b.minX, clientY: b.minY, pressure: 0.5, preventDefault() {} });
+        assert.equal(st.lassoAction, 'rotate');
+        api.handlePointerMove({ pointerId, pointerType: 'pen', buttons: 1, ...target, pressure: 0.5, preventDefault() {} });
+        api.handlePointerUpOrCancel({ pointerId, pointerType: 'pen', buttons: 0, ...target, preventDefault() {} });
+      };
+      for (const [kind, item] of [['texts', card], ['images', image], ['masks', mask]]) {
+        api.clearLassoSelection();
+        st.selectedIds[kind].add(item.id);
+        rotateSelection(989);
+        assert.ok(Math.abs(item.angle - Math.PI / 2) < 0.001, kind);
+      }
+      api.clearLassoSelection();
+      st.selectedIds.texts.add(card.id);
+      st.selectedIds.images.add(image.id);
+      st.selectedIds.masks.add(mask.id);
+      rotateSelection(990);
+      for (const item of [card, image, mask]) assert.ok(Math.abs(item.angle - Math.PI) < 0.001);
+      api.clearLassoSelection();
+      st.lassoPdfClip = { src: image.src, x: 600, y: 300, width: 50, height: 30 };
+      rotateSelection(991);
+      assert.equal(st.lassoPdfClip, null);
+      assert.ok(Math.abs(pg.images.at(-1).angle - Math.PI / 2) < 0.001);
       return 'Auto-édition après pose, déplacement corps (y compris au Stylo), déformation sommets/+/-, flèche pliable, courbure libre et cancelledShapeEditingByWriting vérifiés.';
     } finally {
       api.clearSelectedShape(true);

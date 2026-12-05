@@ -5935,6 +5935,7 @@
     const fs = typo.frameStyle;
     card.style.left = `${tb.x}px`;
     card.style.top = `${tb.y}px`;
+    applyCardRotation(card, tb.angle);
     card.style.width = `${Math.max(72, tb.width || 260)}px`;
     card.style.color = typo.color;
     card.style.fontFamily = typo.fontFamily;
@@ -6271,6 +6272,7 @@
       wrap.dataset.imageId = imgItem.id;
       wrap.style.left = `${imgItem.x}px`;
       wrap.style.top = `${imgItem.y}px`;
+      applyCardRotation(wrap, imgItem.angle);
       wrap.style.width = `${imgItem.width || 240}px`;
       wrap.style.height = `${imgItem.height || 180}px`;
       wrap.innerHTML = `
@@ -8033,10 +8035,34 @@
     targetCtx.restore();
   }
 
+  function applyCardRotation(element, angle) {
+    element.style.transformOrigin = 'top left';
+    element.style.transform = Number.isFinite(angle) && angle ? `rotate(${angle}rad)` : '';
+  }
+
+  function rotateCanvasAt(targetCtx, x, y, angle) {
+    if (!Number.isFinite(angle) || !angle) return;
+    targetCtx.translate(x, y);
+    targetCtx.rotate(angle);
+    targetCtx.translate(-x, -y);
+  }
+
+  function drawImageCardOnCanvas(targetCtx, image, item, defaultHeight = 180) {
+    const x = item.x || 0, y = item.y || 0;
+    targetCtx.save();
+    try {
+      rotateCanvasAt(targetCtx, x, y, item.angle);
+      targetCtx.drawImage(image, x, y, item.width || 240, item.height || defaultHeight);
+    } finally {
+      targetCtx.restore();
+    }
+  }
+
   function drawTextBlocksOnCanvas(targetCtx, texts) {
     // Utilisé pour les miniatures et exports PNG (l'affichage principal utilise les cartes DOM interactives)
     (texts || []).forEach((tb) => {
       targetCtx.save();
+      rotateCanvasAt(targetCtx, tb.x, tb.y, tb.angle);
       const typo = getTextBoxEffectiveTypography(tb);
       const fs = typo.frameStyle;
       const boxW = Math.max(72, tb.width || 260);
@@ -15176,6 +15202,18 @@
     }
     return inside;
   }
+  function getRotatedRectBounds(x, y, width, height, angle) {
+    if (!angle) return { minX: x, minY: y, maxX: x + width, maxY: y + height };
+    const dx = width * Math.cos(angle), dy = width * Math.sin(angle);
+    const ex = -height * Math.sin(angle), ey = height * Math.cos(angle);
+    return {
+      minX: x + Math.min(0, dx) + Math.min(0, ex),
+      minY: y + Math.min(0, dy) + Math.min(0, ey),
+      maxX: x + Math.max(0, dx) + Math.max(0, ex),
+      maxY: y + Math.max(0, dy) + Math.max(0, ey)
+    };
+  }
+
   function computeSelectionBounds() {
     const page = getActivePage();
     if (!page || !hasAnyLassoSelection()) { state.selectionBounds = null; return; }
@@ -15195,24 +15233,22 @@
         maxX = Math.max(maxX, bb.maxX); maxY = Math.max(maxY, bb.maxY);
       }
     });
+    const extendBounds = (rect) => {
+      minX = Math.min(minX, rect.minX); minY = Math.min(minY, rect.minY);
+      maxX = Math.max(maxX, rect.maxX); maxY = Math.max(maxY, rect.maxY);
+    };
     (page.texts || []).forEach((tb) => {
-      if (state.selectedIds.texts.has(tb.id)) {
-        minX = Math.min(minX, tb.x); minY = Math.min(minY, tb.y);
-        maxX = Math.max(maxX, tb.x + (tb.width || 240)); maxY = Math.max(maxY, tb.y + 60);
-      }
+      if (!state.selectedIds.texts.has(tb.id)) return;
+      const card = dom.worldObjectsLayer?.querySelector(`[data-text-id="${tb.id}"]`);
+      extendBounds(getRotatedRectBounds(tb.x, tb.y, tb.width || 260, card?.offsetHeight || 60, tb.angle));
     });
     (page.images || []).forEach((img) => {
-      if (state.selectedIds.images && state.selectedIds.images.has(img.id)) {
-        minX = Math.min(minX, img.x || 0); minY = Math.min(minY, img.y || 0);
-        maxX = Math.max(maxX, (img.x || 0) + (img.width || 240));
-        maxY = Math.max(maxY, (img.y || 0) + (img.height || 180));
+      if (state.selectedIds.images?.has(img.id)) {
+        extendBounds(getRotatedRectBounds(img.x || 0, img.y || 0, img.width || 240, img.height || 180, img.angle));
       }
     });
-    (page.masks || []).forEach((m) => {
-      if (m.rect && state.selectedIds.masks && state.selectedIds.masks.has(m.id)) {
-        minX = Math.min(minX, m.rect.minX); minY = Math.min(minY, m.rect.minY);
-        maxX = Math.max(maxX, m.rect.maxX); maxY = Math.max(maxY, m.rect.maxY);
-      }
+    (page.masks || []).forEach((mask) => {
+      if (mask.rect && state.selectedIds.masks?.has(mask.id)) extendBounds(getRevealMaskBounds(mask));
     });
     if (state.lassoPdfClip) {
       const clip = state.lassoPdfClip;
@@ -15261,8 +15297,7 @@
   }
 
   function canRotateLassoSelection() {
-    return (state.selectedIds.shapes.size > 0 || state.selectedIds.strokes.size > 0)
-      && !state.selectedIds.texts.size && !state.selectedIds.images?.size && !state.selectedIds.masks?.size && !state.lassoPdfClip;
+    return hasAnyLassoSelection();
   }
 
   function isOnLassoRotationHandle(point) {
@@ -15422,8 +15457,19 @@
         }
       });
       updateConnectedShapesForPage(page, state.selectedIds.shapes);
-      rotatePageLinksFromSnapshot(page, state.lassoInitialSnapshot, rotatePoint);
+      const snapshot = state.lassoInitialSnapshot;
+      for (const kind of ['texts', 'images']) {
+        (page[kind] || []).forEach((item, index) => {
+          if (!state.selectedIds[kind]?.has(item.id)) return;
+          const original = snapshot[kind][index];
+          Object.assign(item, rotatePoint({ x: original.x || 0, y: original.y || 0 }));
+          item.angle = (original.angle || 0) + angle;
+        });
+      }
+      if (state.selectedIds.masks?.size) rotateSelectedRevealMasks(page, snapshot.masks, angle, rotatePoint);
+      rotatePageLinksFromSnapshot(page, snapshot, rotatePoint);
       computeSelectionBounds();
+      if (state.selectedIds.texts.size || state.selectedIds.images?.size) renderWorldTextCards();
     } else if (state.lassoAction === 'scale' && state.lassoInitialSnapshot && state.lassoInitialBounds) {
       const b = state.lassoInitialBounds;
       const sx = Math.max(0.25, Math.min(4.0, (worldPt.x - b.minX) / Math.max(20, b.maxX - b.minX)));
@@ -15542,7 +15588,8 @@
               { x: tx + 24, y: ty + 15 },
               { x: tx + tw - 24, y: ty + 15 }
             ];
-            if (samples.some((pt) => pointInPolygon(pt.x, pt.y, state.lassoPolygon))) state.selectedIds.texts.add(tb.id);
+            const rotate = makePointRotation(tx, ty, tb.angle || 0);
+            if (samples.map(rotate).some((pt) => pointInPolygon(pt.x, pt.y, state.lassoPolygon))) state.selectedIds.texts.add(tb.id);
           });
         }
         if (filters.images !== false && state.selectedIds.images) {
@@ -15553,7 +15600,8 @@
               { x: ix + iw * 0.25, y: iy + ih * 0.25 },
               { x: ix + iw * 0.75, y: iy + ih * 0.75 }
             ];
-            if (samples.some((pt) => pointInPolygon(pt.x, pt.y, state.lassoPolygon))) state.selectedIds.images.add(img.id);
+            const rotate = makePointRotation(ix, iy, img.angle || 0);
+            if (samples.map(rotate).some((pt) => pointInPolygon(pt.x, pt.y, state.lassoPolygon))) state.selectedIds.images.add(img.id);
           });
         }
         selectRevealMasksInLassoPolygon(page, state.lassoPolygon);
@@ -15622,6 +15670,7 @@
       y: img.y || 0,
       width: img.width || 240,
       height: img.height || 180,
+      angle: img.angle,
       src: img.src
     }));
     if (state.lassoPdfClip) {
@@ -15685,6 +15734,7 @@
         y: img.y - minY,
         width: img.width,
         height: img.height,
+        angle: img.angle,
         src: img.src
       }))
     };
@@ -15753,6 +15803,7 @@
         y: Math.round((img.y || 0) + oy),
         width: Math.max(16, Math.round(img.width || 200)),
         height: Math.max(16, Math.round(img.height || 140)),
+        angle: img.angle,
         src: img.src
       };
       page.images.push(nimg);
@@ -16061,7 +16112,7 @@
     (page.images || []).forEach((imgItem) => {
       const imgEl = getCachedThumbnailImage(imgItem);
       if (imgEl && typeof cCtx.drawImage === 'function') {
-        try { cCtx.drawImage(imgEl, imgItem.x || 0, imgItem.y || 0, imgItem.width || 240, imgItem.height || 180); } catch (_) {}
+        try { drawImageCardOnCanvas(cCtx, imgEl, imgItem); } catch (_) {}
       }
     });
     (page.strokes || []).forEach((s) => { if (s.tool === 'highlighter') drawSingleStroke(cCtx, s, isDark, false); });
@@ -17091,8 +17142,12 @@
         const lines = cleanText.split(/\r?\n/);
         const cardW = (tb.width || 280) * scaleX;
         const cardH = Math.max(fontSizeWorld * 1.8, lines.length * lhWorld + 16) * scaleY;
-        const boxX = toPdfX(tb.x);
-        const boxTopY = toPdfY(tb.y);
+        const rotateCardPoint = makePointRotation(tb.x, tb.y, tb.angle || 0);
+        const toPdfCardPoint = (x, y) => {
+          const point = rotateCardPoint({ x, y });
+          return { x: toPdfX(point.x), y: toPdfY(point.y) };
+        };
+        const rotation = tb.angle && degrees ? degrees(-tb.angle * 180 / Math.PI) : undefined;
 
         if (tb.style !== 'transparent') {
           const isSticky = tb.style === 'sticky';
@@ -17100,8 +17155,8 @@
           const fillCol = isSticky ? rgb(0.996, 0.976, 0.765) : isLatex ? rgb(0.96, 0.95, 1.0) : rgb(1, 1, 1);
           const borderCol = isSticky ? rgb(0.918, 0.702, 0.031) : isLatex ? rgb(0.486, 0.227, 0.929) : rgb(0.79, 0.84, 0.88);
           pdfPage.drawRectangle({
-            x: boxX,
-            y: boxTopY - cardH,
+            ...toPdfCardPoint(tb.x, tb.y + cardH / scaleY),
+            rotate: rotation,
             width: cardW,
             height: cardH,
             color: fillCol,
@@ -17120,8 +17175,8 @@
           const wy = tb.y + 10 + (lIdx + 0.82) * lhWorld;
           try {
             pdfPage.drawText(lineStr, {
-              x: toPdfX(tb.x + 10),
-              y: toPdfY(wy),
+              ...toPdfCardPoint(tb.x + 10, wy),
+              rotate: rotation,
               size: fontSizePdf,
               font: chosenFont,
               color: textCol
@@ -17131,8 +17186,8 @@
             if (safeAscii.trim()) {
               try {
                 pdfPage.drawText(safeAscii, {
-                  x: toPdfX(tb.x + 10),
-                  y: toPdfY(wy),
+                  ...toPdfCardPoint(tb.x + 10, wy),
+                  rotate: rotation,
                   size: fontSizePdf,
                   font: chosenFont,
                   color: textCol
@@ -23551,7 +23606,7 @@
       const imgEl = getCachedThumbnailImage(imgItem);
       if (imgEl && typeof tCtx.drawImage === 'function') {
         try {
-          tCtx.drawImage(imgEl, imgItem.x || 0, imgItem.y || 0, imgItem.width || 240, imgItem.height || 160);
+          drawImageCardOnCanvas(tCtx, imgEl, imgItem, 160);
         } catch (_) {}
       }
     });
@@ -23764,7 +23819,7 @@
     (page.images || []).forEach((imgItem) => {
       const imgEl = getCachedThumbnailImage(imgItem);
       if (imgEl && typeof sctx.drawImage === 'function') {
-        try { sctx.drawImage(imgEl, imgItem.x || 0, imgItem.y || 0, imgItem.width || 240, imgItem.height || 180); } catch (_) {}
+        try { drawImageCardOnCanvas(sctx, imgEl, imgItem); } catch (_) {}
       }
     });
     (page.strokes || []).forEach((s) => { if (s.tool === 'highlighter') drawSingleStroke(sctx, s, isDark, false); });
@@ -26599,7 +26654,7 @@
         tapes: (p.tapes || []).map((tp) => ({ ...tp })),
         masks: sanitizePageMasks(p.masks),
         images: (p.images || []).map((im) => ({
-          id: im.id, x: im.x, y: im.y, width: im.width, height: im.height, src: im.src
+          id: im.id, x: im.x, y: im.y, width: im.width, height: im.height, angle: im.angle, src: im.src
         })),
         links: sanitizePageLinks(p.links)
       }));
@@ -26722,6 +26777,7 @@
           feedInt(Math.round(im.y || 0));
           feedInt(Math.round(im.width || 0));
           feedInt(Math.round(im.height || 0));
+          if (im.angle) feedInt(Math.round(im.angle * 1e6));
           feedInt(src.length);
           if (src.length > 256) {
             feedStr(src.slice(0, 64));
@@ -34835,7 +34891,7 @@
     (pageItem.images || []).forEach((imgItem) => {
       const imgEl = getCachedThumbnailImage(imgItem);
       if (imgEl && typeof ctx.drawImage === 'function') {
-        try { ctx.drawImage(imgEl, imgItem.x || 0, imgItem.y || 0, imgItem.width || 240, imgItem.height || 180); } catch (_) {}
+        try { drawImageCardOnCanvas(ctx, imgEl, imgItem); } catch (_) {}
       } else if (imgItem && imgItem.src && typeof Image !== 'undefined') {
         const loader = new Image();
         loader.onload = () => scheduleSplitPaneRender();
@@ -34910,7 +34966,7 @@
       (page.images || []).forEach((imgItem) => {
         const imgEl = getCachedThumbnailImage(imgItem);
         if (imgEl && typeof ctx.drawImage === 'function') {
-          try { ctx.drawImage(imgEl, imgItem.x || 0, imgItem.y || 0, imgItem.width || 240, imgItem.height || 180); } catch (_) {}
+          try { drawImageCardOnCanvas(ctx, imgEl, imgItem); } catch (_) {}
         } else if (imgItem && imgItem.src && typeof Image !== 'undefined') {
           const loader = new Image();
           loader.onload = () => scheduleSplitPaneRender();
@@ -36996,6 +37052,7 @@
       y: img.y || 0,
       width: img.width || 240,
       height: img.height || 180,
+      angle: img.angle,
       src: img.src
     }));
     if (state.lassoPdfClip && state.lassoPdfClip.src) {
@@ -37073,6 +37130,7 @@
       y: Math.round((img.y - minY) * 100) / 100,
       width: Math.max(16, Math.round(img.width)),
       height: Math.max(16, Math.round(img.height)),
+      angle: img.angle,
       src: img.src
     }));
 
@@ -37171,6 +37229,7 @@
         y: Math.round((img.y || 0) + oy),
         width: Math.max(20, Math.round(img.width || 240)),
         height: Math.max(20, Math.round(img.height || 180)),
+        angle: img.angle,
         src: img.src
       };
       page.images.push(nimg);
@@ -39537,7 +39596,7 @@
       images.forEach((imgItem) => {
         const imgEl = getCachedThumbnailImage(imgItem);
         if (imgEl && typeof ctx.drawImage === 'function') {
-          try { ctx.drawImage(imgEl, imgItem.x || 0, imgItem.y || 0, imgItem.width || 240, imgItem.height || 180); } catch (_) {}
+          try { drawImageCardOnCanvas(ctx, imgEl, imgItem); } catch (_) {}
         }
       });
       strokes.forEach((s) => { if (s.tool === 'highlighter') drawSingleStroke(ctx, s, isDark, false); });
@@ -39547,6 +39606,8 @@
       drawTextBlocksOnCanvas(ctx, texts);
 
       const unit = 1 / scale;
+      const rotation = options.rectRotation;
+      if (rotation) rotateCanvasAt(ctx, rotation.x, rotation.y, rotation.angle);
       if (options.maskRect) {
         const m = options.maskRect;
         fcRoundRectPath(ctx, m.minX, m.minY, m.maxX - m.minX, m.maxY - m.minY, 10 * unit);
@@ -40297,6 +40358,7 @@
       if (keepCardId && typeof m.cardId === 'string' && m.cardId) mask.cardId = m.cardId;
       else delete mask.cardId;
       if (!Number.isFinite(mask.createdAt)) delete mask.createdAt;
+      if (!Number.isFinite(mask.angle)) delete mask.angle;
       out.push(mask);
     }
     return out;
@@ -40505,7 +40567,8 @@
       if (!isValidRevealRect(m.rect)) return;
       const cx = (m.rect.minX + m.rect.maxX) / 2;
       const cy = (m.rect.minY + m.rect.maxY) / 2;
-      if (pointInPolygon(cx, cy, polygon)) state.selectedIds.masks.add(m.id);
+      const center = makePointRotation(m.rect.minX, m.rect.minY, m.angle || 0)({ x: cx, y: cy });
+      if (pointInPolygon(center.x, center.y, polygon)) state.selectedIds.masks.add(m.id);
     });
   }
 
@@ -40518,6 +40581,24 @@
       if (orig && orig.rect) {
         m.rect = { minX: orig.rect.minX + dx, minY: orig.rect.minY + dy, maxX: orig.rect.maxX + dx, maxY: orig.rect.maxY + dy };
       }
+    });
+    syncRevealMasksLayer();
+  }
+
+  function getRevealMaskBounds(mask) {
+    const { minX, minY, maxX, maxY } = mask.rect;
+    return getRotatedRectBounds(minX, minY, maxX - minX, maxY - minY, mask.angle);
+  }
+
+  function rotateSelectedRevealMasks(page, snapshot, angle, rotatePoint) {
+    if (!snapshot) return;
+    getRevealMasks(page).forEach((mask, index) => {
+      if (!state.selectedIds.masks.has(mask.id)) return;
+      const original = snapshot[index];
+      const { minX, minY, maxX, maxY } = original.rect;
+      const corner = rotatePoint({ x: minX, y: minY });
+      mask.rect = { minX: corner.x, minY: corner.y, maxX: corner.x + maxX - minX, maxY: corner.y + maxY - minY };
+      mask.angle = (original.angle || 0) + angle;
     });
     syncRevealMasksLayer();
   }
@@ -40657,11 +40738,13 @@
 
   // Fiche « occlusion » du store `flashcards` correspondant au cache (créée au premier jugement)
   async function buildFlashcardFromRevealMask(page, mask, now = Date.now()) {
-    const rect = { ...mask.rect };
+    const rect = getRevealMaskBounds(mask);
     const ctxRect = computeFlashcardContextRect(rect, page);
+    const { minX, minY } = mask.rect;
+    const rectRotation = { x: minX, y: minY, angle: mask.angle };
     const [front, back] = await Promise.all([
-      renderFlashcardRegion(page, ctxRect, { maskRect: rect }),
-      renderFlashcardRegion(page, ctxRect, { outlineRect: fcPadRect(rect, 4) })
+      renderFlashcardRegion(page, ctxRect, { maskRect: mask.rect, rectRotation }),
+      renderFlashcardRegion(page, ctxRect, { outlineRect: fcPadRect(mask.rect, 4), rectRotation })
     ]);
     if (!front) return null;
     return {
@@ -40925,7 +41008,7 @@
         const w = Math.round((m.rect.maxX - m.rect.minX) * 100) / 100;
         const h = Math.round((m.rect.maxY - m.rect.minY) * 100) / 100;
         const visual = review ? (hidden ? 'hidden' : 'revealed') : 'edit';
-        const sig = `${left}|${top}|${w}|${h}|${visual}|${isSel ? 1 : 0}|${m.label || ''}|${fill}`;
+        const sig = `${left}|${top}|${w}|${h}|${m.angle || 0}|${visual}|${isSel ? 1 : 0}|${m.label || ''}|${fill}`;
         if (node.sig !== sig) {
           node.sig = sig;
           const el = node.el;
@@ -40936,6 +41019,7 @@
           el.style.top = `${top}px`;
           el.style.width = `${w}px`;
           el.style.height = `${h}px`;
+          applyCardRotation(el, m.angle);
           el.style.background = visual === 'hidden' ? fill : '';
           el.textContent = visual === 'hidden' && m.label ? m.label : '';
           node.grade = null;
@@ -41438,7 +41522,7 @@
     for (const tx of texts) mixStr(JSON.stringify(tx));
     for (const tp of tapes) mixStr(JSON.stringify(tp));
     for (const im of images) {
-      mixStr(im.id); mixNum(im.x); mixNum(im.y); mixNum(im.width); mixNum(im.height); mixStr(im.src);
+      mixStr(im.id); mixNum(im.x); mixNum(im.y); mixNum(im.width); mixNum(im.height); if (im.angle) mixNum(im.angle); mixStr(im.src);
     }
     for (const lk of links) mixStr(JSON.stringify(lk));
     // Autres champs de contenu connus de clonePageContent (caches à révéler…) : pris en compte sans les nommer ici

@@ -366,7 +366,7 @@
         tapes: (p.tapes || []).map((tp) => ({ ...tp })),
         masks: sanitizePageMasks(p.masks),
         images: (p.images || []).map((im) => ({
-          id: im.id, x: im.x, y: im.y, width: im.width, height: im.height, src: im.src
+          id: im.id, x: im.x, y: im.y, width: im.width, height: im.height, angle: im.angle, src: im.src
         })),
         links: sanitizePageLinks(p.links)
       }));
@@ -489,6 +489,7 @@
           feedInt(Math.round(im.y || 0));
           feedInt(Math.round(im.width || 0));
           feedInt(Math.round(im.height || 0));
+          if (im.angle) feedInt(Math.round(im.angle * 1e6));
           feedInt(src.length);
           if (src.length > 256) {
             feedStr(src.slice(0, 64));

@@ -406,7 +406,7 @@
       images.forEach((imgItem) => {
         const imgEl = getCachedThumbnailImage(imgItem);
         if (imgEl && typeof ctx.drawImage === 'function') {
-          try { ctx.drawImage(imgEl, imgItem.x || 0, imgItem.y || 0, imgItem.width || 240, imgItem.height || 180); } catch (_) {}
+          try { drawImageCardOnCanvas(ctx, imgEl, imgItem); } catch (_) {}
         }
       });
       strokes.forEach((s) => { if (s.tool === 'highlighter') drawSingleStroke(ctx, s, isDark, false); });
@@ -416,6 +416,8 @@
       drawTextBlocksOnCanvas(ctx, texts);
 
       const unit = 1 / scale;
+      const rotation = options.rectRotation;
+      if (rotation) rotateCanvasAt(ctx, rotation.x, rotation.y, rotation.angle);
       if (options.maskRect) {
         const m = options.maskRect;
         fcRoundRectPath(ctx, m.minX, m.minY, m.maxX - m.minX, m.maxY - m.minY, 10 * unit);

@@ -73,7 +73,7 @@
       const imgEl = getCachedThumbnailImage(imgItem);
       if (imgEl && typeof tCtx.drawImage === 'function') {
         try {
-          tCtx.drawImage(imgEl, imgItem.x || 0, imgItem.y || 0, imgItem.width || 240, imgItem.height || 160);
+          drawImageCardOnCanvas(tCtx, imgEl, imgItem, 160);
         } catch (_) {}
       }
     });
@@ -286,7 +286,7 @@
     (page.images || []).forEach((imgItem) => {
       const imgEl = getCachedThumbnailImage(imgItem);
       if (imgEl && typeof sctx.drawImage === 'function') {
-        try { sctx.drawImage(imgEl, imgItem.x || 0, imgItem.y || 0, imgItem.width || 240, imgItem.height || 180); } catch (_) {}
+        try { drawImageCardOnCanvas(sctx, imgEl, imgItem); } catch (_) {}
       }
     });
     (page.strokes || []).forEach((s) => { if (s.tool === 'highlighter') drawSingleStroke(sctx, s, isDark, false); });
