@@ -1627,6 +1627,12 @@
             <button class="gn-lasso-act-btn" id="btnGnLassoFlashcard" type="button" title="Créer une fiche de révision" aria-label="Créer une fiche de révision" disabled>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"></polygon><polyline points="2 17 12 22 22 17"></polyline><polyline points="2 12 12 17 22 12"></polyline></svg>
             </button>
+            <button class="gn-lasso-act-btn" id="btnGnLassoMask" type="button" title="Masquer pour réviser (poser un cache sur la sélection)" aria-label="Masquer pour réviser" disabled>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
+            </button>
+            <button class="gn-lasso-act-btn hidden" id="btnGnLassoMaskRemove" type="button" title="Retirer le cache" aria-label="Retirer le cache">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="9" y1="9" x2="15" y2="15"></line><line x1="15" y1="9" x2="9" y2="15"></line></svg>
+            </button>
             <button class="gn-lasso-act-btn" id="btnGnLassoSaveElement" type="button" title="Enregistrer comme Élément réutilisable" disabled>★</button>
             <button class="gn-lasso-act-btn" id="btnGnLassoDup" type="button" title="Dupliquer la sélection" disabled>⧉</button>
             <button class="gn-lasso-act-btn ai" id="btnGnLassoRecog" type="button" title="Convertir en Texte / LaTeX" disabled>✨</button>
@@ -1827,6 +1833,7 @@
         <canvas id="activeInkCanvas" aria-hidden="true"></canvas>
         <div class="world-links-layer" id="worldLinksLayer" aria-hidden="true"></div>
         <div class="world-objects-layer" id="worldObjectsLayer"></div>
+        <div class="world-objects-layer reveal-masks-layer" id="revealMasksLayer" aria-hidden="true"></div>
         <div class="custom-cursor" id="eraserCursor"></div>
         <div class="color-dot-cursor" id="colorDotCursor" aria-hidden="true"></div>
 
@@ -1865,6 +1872,12 @@
           </button>
           <button class="lasso-fab-btn" id="btnQuickFlashcardLasso" title="Créer une fiche de révision" aria-label="Créer une fiche de révision">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"></polygon><polyline points="2 17 12 22 22 17"></polyline><polyline points="2 12 12 17 22 12"></polyline></svg>
+          </button>
+          <button class="lasso-fab-btn hidden" id="btnQuickMaskLasso" type="button" title="Masquer pour réviser" aria-label="Masquer pour réviser">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
+          </button>
+          <button class="lasso-fab-btn hidden" id="btnQuickMaskRemoveLasso" type="button" title="Retirer le cache" aria-label="Retirer le cache">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="9" y1="9" x2="15" y2="15"></line><line x1="15" y1="9" x2="9" y2="15"></line></svg>
           </button>
           <button class="lasso-fab-btn" id="btnQuickSaveElementLasso" title="Enregistrer comme élément réutilisable">★</button>
           <button class="lasso-fab-btn" id="btnQuickCopyLasso" title="Copier (Ctrl+C)">
@@ -2101,6 +2114,7 @@
         </div>
         <div class="split-viewport" id="splitViewport">
           <canvas id="splitCanvas"></canvas>
+          <div class="world-objects-layer reveal-masks-layer" id="splitRevealMasksLayer" aria-hidden="true"></div>
           <div class="split-floating-zoom-bar" id="splitFloatingZoomBar" role="group" aria-label="Zoom du document affiché">
             <button class="split-float-zoom-btn" id="btnSplitFloatZoomOut" type="button" title="Dézoomer" aria-label="Dézoomer">−</button>
             <button class="split-float-zoom-readout" id="btnSplitFloatZoomFit" type="button" title="Ajuster à la largeur">100%</button>

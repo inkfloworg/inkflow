@@ -234,7 +234,7 @@
     pinchLastCenter: { x: 0, y: 0 },
     // Lasso
     lassoPolygon: [],
-    selectedIds: { strokes: new Set(), shapes: new Set(), texts: new Set(), images: new Set() },
+    selectedIds: { strokes: new Set(), shapes: new Set(), texts: new Set(), images: new Set(), masks: new Set() },
     lassoPdfClip: null,
     lassoClipboard: null,
     selectionBounds: null,
@@ -926,6 +926,7 @@
     inkCanvas: document.getElementById('inkCanvas'),
     activeInkCanvas: document.getElementById('activeInkCanvas'),
     worldObjectsLayer: document.getElementById('worldObjectsLayer'),
+    revealMasksLayer: document.getElementById('revealMasksLayer'),
     worldLinksLayer: document.getElementById('worldLinksLayer'),
     eraserCursor: document.getElementById('eraserCursor'),
     colorDotCursor: document.getElementById('colorDotCursor'),
@@ -1077,7 +1078,7 @@
   }
 
   function clonePageContent(page) {
-    if (!page) return { strokes: [], shapes: [], texts: [], tapes: [], images: [], links: [] };
+    if (!page) return { strokes: [], shapes: [], texts: [], tapes: [], images: [], masks: [], links: [] };
     return {
       strokes: (page.strokes || []).map(cloneStrokeFast),
       shapes: (page.shapes || []).map((sh) => ({
@@ -1095,6 +1096,7 @@
         points: Array.isArray(tp.points) ? tp.points.map((p) => ({ x: p.x, y: p.y })) : undefined
       })),
       images: (page.images || []).map((img) => ({ ...img })),
+      masks: (page.masks || []).map((m) => ({ ...m, rect: m.rect ? { ...m.rect } : m.rect })),
       links: (page.links || []).map((lk) => ({ ...lk, rect: { ...lk.rect }, target: { ...lk.target } }))
     };
   }
@@ -1304,6 +1306,7 @@
       page.texts = restored.texts;
       page.tapes = restored.tapes;
       page.images = restored.images;
+      page.masks = restored.masks;
       page.links = restored.links;
       invalidateStaticInkCache();
       clearLassoSelection();
@@ -1348,6 +1351,7 @@
       page.texts = restored.texts;
       page.tapes = restored.tapes;
       page.images = restored.images;
+      page.masks = restored.masks;
       page.links = restored.links;
       invalidateStaticInkCache();
       clearLassoSelection();
@@ -1417,6 +1421,7 @@
       if (nextTransform !== lastAppliedWorldTransform) {
         lastAppliedWorldTransform = nextTransform;
         dom.worldObjectsLayer.style.transform = nextTransform;
+        if (dom.revealMasksLayer) dom.revealMasksLayer.style.transform = nextTransform;
         if (dom.worldLinksLayer) {
           dom.worldLinksLayer.style.transform = nextTransform;
           // Trait et icône des liens gardent une taille constante à l'écran quel que soit le zoom

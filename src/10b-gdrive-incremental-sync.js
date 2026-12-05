@@ -364,6 +364,7 @@
         shapes: (p.shapes || []).map((sh) => ({ ...sh })),
         texts: (p.texts || []).map((tx) => ({ ...tx })),
         tapes: (p.tapes || []).map((tp) => ({ ...tp })),
+        masks: (p.masks || []).map((m) => ({ ...m, rect: m.rect ? { ...m.rect } : m.rect })),
         images: (p.images || []).map((im) => ({
           id: im.id, x: im.x, y: im.y, width: im.width, height: im.height, src: im.src
         })),
@@ -470,6 +471,7 @@
       if (p.shapes && p.shapes.length > 0) feedStr(JSON.stringify(p.shapes));
       if (p.texts && p.texts.length > 0) feedStr(JSON.stringify(p.texts));
       if (p.tapes && p.tapes.length > 0) feedStr(JSON.stringify(p.tapes));
+      if (p.masks && p.masks.length > 0) feedStr(JSON.stringify(p.masks));
       if (p.links && p.links.length > 0) feedStr(JSON.stringify(p.links));
       if (p.images && p.images.length > 0) {
         feedInt(p.images.length);

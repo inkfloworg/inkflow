@@ -258,6 +258,8 @@
           points: Array.isArray(tp.points) ? tp.points.map((p) => ({ x: p.x, y: p.y })) : undefined
         })),
         images: (page.images || []).map((im) => ({ ...im })),
+        // Caches à révéler (révision) : rectangles en coordonnées monde
+        masks: (page.masks || []).map((m) => ({ ...m, rect: m.rect ? { ...m.rect } : m.rect })),
         links: sanitizePageLinks(page.links).map((lk) => ({
           id: lk.id,
           rect: { x: lk.rect.x, y: lk.rect.y, w: lk.rect.w, h: lk.rect.h },

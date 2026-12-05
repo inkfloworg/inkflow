@@ -3515,6 +3515,245 @@ async function runTests() {
   });
 
   // ------------------------------------------------------------------------
+  // TEST : Caches à révéler (révision sur ses notes) + répétition espacée
+  // ------------------------------------------------------------------------
+  await runStep('Test feat/caches-revision : caches à révéler (création, modes Édition/Révision, révélation, lasso, Undo/Redo, persistance, répétition espacée, vue divisée)', async () => {
+    const nbRes = await api.createNotebookProgrammatically('Cahier Caches', 'grid', '#0072ce');
+    const nb = nbRes.notebook;
+    const pg = nbRes.firstPage;
+    const st = api.getState();
+    const doc = sandbox.document;
+    const inkCanvas = doc.getElementById('inkCanvas');
+    const viewport = doc.getElementById('canvasViewport');
+    const eqJson = (actual, expected, msg) => assert.equal(JSON.stringify(actual), JSON.stringify(expected), msg);
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const mouse = (type, x, y, extra = {}) => ({
+      type, pointerId: 11, pointerType: 'mouse', button: 0, buttons: type === 'pointerup' ? 0 : 1,
+      clientX: x, clientY: y, target: inkCanvas, cancelable: true, timeStamp: Date.now(),
+      preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {}, ...extra
+    });
+    // Appui complet (pointerdown sur la vue, pointerup sur la fenêtre) sans bouger
+    const tap = (x, y, extra = {}) => {
+      viewport.dispatchEvent(mouse('pointerdown', x, y, extra));
+      sandbox.dispatchEvent(mouse('pointerup', x, y, extra));
+    };
+    let cardId = null;
+    try {
+      st.zoom = 1; st.panX = 0; st.panY = 0; st.readOnlyMode = false;
+      pg.viewMode = 'infinite';
+      pg.strokes = [
+        { id: 'cr_s1', tool: 'pen', color: '#111827', size: 3, points: [{ x: 300, y: 200, pressure: 0.5 }, { x: 420, y: 230, pressure: 0.5 }] },
+        { id: 'cr_s2', tool: 'pen', color: '#111827', size: 3, points: [{ x: 300, y: 500, pressure: 0.5 }, { x: 420, y: 520, pressure: 0.5 }] }
+      ];
+      pg.masks = [];
+
+      // 1. Création depuis une sélection au lasso : rectangle englobant + marge
+      assert.equal(api.createRevealMaskFromLassoSelection(), null, 'Sans sélection, aucun cache');
+      st.selectedIds.strokes.clear();
+      st.selectedIds.strokes.add('cr_s1');
+      const m1 = api.createRevealMaskFromLassoSelection();
+      assert.ok(m1 && m1.id && m1.rect, 'Le cache est créé');
+      eqJson(m1.rect, { minX: 292, minY: 192, maxX: 428, maxY: 238 }, 'Rectangle englobant + marge de 8 px');
+      assert.equal(pg.masks.length, 1);
+      assert.equal(st.selectedIds.strokes.size, 0, 'La sélection est levée après création');
+      assert.equal(api.isRevealReviewMode(pg.id), false, 'Une page avec cache démarre en Édition');
+      assert.equal(api.isRevealMaskHidden(pg.id, m1.id), false, 'En Édition, le contenu reste visible');
+      assert.equal(pg.strokes.length, 2, 'Le contenu sous le cache est intact');
+      const tiny = api.buildRevealMaskRect({ minX: 100, minY: 100, maxX: 101, maxY: 101 }, pg);
+      assert.ok(tiny.maxX - tiny.minX >= 24 && tiny.maxY - tiny.minY >= 24, 'Taille minimale d’un cache');
+
+      // 2. Undo / Redo
+      assert.equal(api.performUndo(), true);
+      assert.equal(pg.masks.length, 0, 'Annuler retire le cache');
+      assert.equal(api.performRedo(), true);
+      assert.equal(pg.masks.length, 1, 'Rétablir le restaure');
+      eqJson(pg.masks[0].rect, m1.rect);
+      const m = pg.masks[0];
+      const m2 = api.createRevealMaskFromBounds(pg, { minX: 300, minY: 500, maxX: 420, maxY: 520 });
+      assert.equal(pg.masks.length, 2);
+
+      // 3. Persistance IndexedDB
+      await api.flushPendingPageSaves();
+      await wait(80);
+      const stored = (await api.db.getPagesForNotebook(nb.id)).find((p) => p.id === pg.id);
+      assert.equal(stored.masks.length, 2, 'Les caches sont écrits dans IndexedDB');
+      eqJson(stored.masks[0].rect, m.rect);
+      // ... et dans l'export JSON du cahier (sauvegarde) comme dans la synchronisation Drive
+      assert.ok(JSON.stringify({ pages: st.pagesByNotebook.get(nb.id) }).includes('"masks"'), 'Export JSON : les caches suivent la page');
+
+      // 4. Bascule Édition / Révision et barre
+      assert.equal(api.toggleRevealMode(), 'review');
+      assert.equal(api.isRevealReviewMode(pg.id), true);
+      assert.equal(api.isRevealMaskHidden(pg.id, m.id), true, 'En Révision, le cache est opaque');
+      api.syncRevealMasksLayer();
+      assert.equal(viewport.classList.contains('reveal-review-active'), true);
+      const layer = doc.getElementById('revealMasksLayer');
+      assert.ok(layer.children.length >= 2, 'Un élément DOM par cache dans le calque au-dessus de l’encre');
+      assert.equal(layer.children[0].className.includes('is-hidden'), true);
+
+      // 5. Révélation individuelle (appui souris sans tracer), puis re-masquage
+      const strokesBefore = pg.strokes.length;
+      tap(360, 215);
+      assert.equal(api.isRevealMaskHidden(pg.id, m.id), false, 'Un appui révèle le cache');
+      assert.equal(api.isRevealMaskHidden(pg.id, m2.id), true, 'Les autres caches restent masqués');
+      assert.equal(pg.strokes.length, strokesBefore, 'L’appui ne trace rien');
+      assert.equal(api.getRevealPageState(pg.id).gradeable.has(m.id), true, 'Su / À revoir sont proposés');
+      assert.ok(layer.children[0].children.length >= 1, 'Les boutons « À revoir » / « Su » sont affichés sous le cache');
+      tap(360, 215);
+      assert.equal(api.isRevealMaskHidden(pg.id, m.id), true, 'Un second appui re-masque');
+      // Un glissement n'est pas un appui
+      viewport.dispatchEvent(mouse('pointerdown', 360, 215));
+      sandbox.dispatchEvent(mouse('pointermove', 420, 260));
+      sandbox.dispatchEvent(mouse('pointerup', 420, 260));
+      assert.equal(api.isRevealMaskHidden(pg.id, m.id), true, 'Un glissement ne révèle pas');
+      // Un appui hors cache ne change rien
+      tap(900, 700);
+      assert.equal(api.isRevealMaskHidden(pg.id, m.id), true);
+
+      // 6. Le stylet ne trace pas sur un cache, mais écrit ailleurs
+      const pen = (type, x, y, id) => ({
+        type, pointerId: id, pointerType: 'pen', button: 0, buttons: type === 'pointerup' ? 0 : 1, pressure: 0.5,
+        clientX: x, clientY: y, target: inkCanvas, cancelable: true, timeStamp: Date.now(),
+        preventDefault() {}, stopPropagation() {}, getCoalescedEvents: () => [], getPredictedEvents: () => []
+      });
+      st.tool = 'pen';
+      api.handlePointerDown(pen('pointerdown', 360, 215, 21));
+      assert.equal(st.isDrawing, false, 'Aucun tracé ne démarre sur un cache en Révision');
+      api.handlePointerUpOrCancel(pen('pointerup', 360, 215, 21));
+      api.handlePointerDown(pen('pointerdown', 900, 700, 22));
+      assert.equal(st.isDrawing, true, 'Le stylet écrit librement ailleurs');
+      api.handlePointerUpOrCancel(pen('pointerup', 900, 700, 22));
+      api.cleanupTransientInteractionState(false);
+      pg.strokes = pg.strokes.filter((s) => s.id.startsWith('cr_'));
+
+      // 7. Tout révéler / Tout masquer
+      api.revealAllMasks();
+      assert.equal(api.isRevealMaskHidden(pg.id, m.id) || api.isRevealMaskHidden(pg.id, m2.id), false);
+      assert.equal(api.getRevealPageState(pg.id).gradeable.size, 0, 'Tout révéler ne propose pas de jugement en rafale');
+      api.hideAllMasks();
+      assert.equal(api.isRevealMaskHidden(pg.id, m.id) && api.isRevealMaskHidden(pg.id, m2.id), true);
+
+      // 8. Répétition espacée : « Su » crée la fiche, l'algorithme existant planifie, le flux la reprend
+      await api.loadFlashcards();
+      const cardsBefore = api.flashcardStore.cards.length;
+      tap(360, 215);
+      const card = await api.gradeRevealMask(pg.id, m.id, true);
+      cardId = card && card.id;
+      assert.ok(card, 'Une fiche occlusion est créée au premier jugement');
+      assert.equal(card.kind, 'occlusion');
+      assert.equal(card.maskId, m.id);
+      assert.equal(card.pageId, pg.id);
+      assert.equal(m.cardId, card.id, 'Le cache garde le lien avec sa fiche');
+      assert.equal(api.flashcardStore.cards.length, cardsBefore + 1);
+      assert.equal(card.srs.state, 'review');
+      assert.equal(card.srs.interval, 1, 'Su = Bien : prochaine révision demain (même algorithme que les fiches)');
+      assert.equal(api.getRevealPageState(pg.id).gradeable.has(m.id), false, 'Les boutons disparaissent après le jugement');
+      await wait(60);
+      const storedCard = (await api.db.getAllFlashcards()).find((c) => c.id === card.id);
+      assert.ok(storedCard && storedCard.srs.interval === 1, 'La planification est persistée dans le store flashcards');
+      // « À revoir » sur le même cache : même fiche, replanifiée à 1 minute, donc due dans la séance
+      const again = await api.gradeRevealMask(pg.id, m.id, false);
+      assert.equal(again.id, card.id, 'Pas de doublon : la même fiche est replanifiée');
+      assert.equal(again.srs.state, 'learning');
+      assert.equal(api.flashcardStore.cards.length, cardsBefore + 1);
+      assert.equal(api.getDueFlashcards(api.flashcardStore.cards, Date.now() + 2 * 60000, nb.id).some((c) => c.id === card.id), true, 'La fiche due apparaît dans le flux de révision existant');
+      await api.flushPendingPageSaves();
+
+      // 9. Retour en Édition : tout est visible, le contenu est intact
+      assert.equal(api.toggleRevealMode(), 'edit');
+      assert.equal(api.isRevealMaskHidden(pg.id, m.id), false);
+
+      // 10. Lasso : sélection d'un cache, déplacement avec la sélection, « Retirer le cache »
+      st.tool = 'lasso';
+      st.lassoAction = 'draw';
+      st.lassoPolygon = [{ x: 250, y: 150 }, { x: 480, y: 150 }, { x: 480, y: 260 }, { x: 250, y: 260 }];
+      api.handleLassoPointerUp();
+      assert.equal(st.selectedIds.masks.has(m.id), true, 'Le lasso saisit le cache');
+      assert.equal(st.selectedIds.masks.has(m2.id), false);
+      assert.equal(st.selectedIds.strokes.has('cr_s1'), true);
+      assert.ok(st.selectionBounds.maxX >= m.rect.maxX, 'Les bornes de sélection incluent le cache');
+      const rectBefore = { ...m.rect };
+      api.handleLassoPointerDown({ x: 360, y: 215 });
+      assert.equal(st.lassoAction, 'move');
+      api.handleLassoPointerMove({ x: 410, y: 245 });
+      api.handleLassoPointerUp();
+      eqJson(m.rect, { minX: rectBefore.minX + 50, minY: rectBefore.minY + 30, maxX: rectBefore.maxX + 50, maxY: rectBefore.maxY + 30 }, 'Le cache suit le déplacement de la sélection');
+      assert.equal(pg.strokes.find((s) => s.id === 'cr_s1').points[0].x, 350, 'Le contenu a suivi lui aussi');
+      assert.equal(api.performUndo(), true, 'Le déplacement s’annule');
+      eqJson(pg.masks.find((x) => x.id === m.id).rect, rectBefore);
+      const mNow = pg.masks.find((x) => x.id === m.id);
+      st.selectedIds.strokes.clear();
+      st.selectedIds.masks.clear();
+      st.selectedIds.masks.add(mNow.id);
+      assert.equal(api.removeSelectedRevealMasks(), 1, 'Retirer le cache');
+      assert.equal(pg.masks.some((x) => x.id === mNow.id), false);
+      assert.equal(pg.strokes.length, 2, 'Retirer le cache ne supprime pas le contenu');
+      assert.equal(api.performUndo(), true);
+      assert.equal(pg.masks.some((x) => x.id === mNow.id), true, 'Annuler remet le cache');
+      // Suppression de la sélection au lasso : le cache suit
+      st.selectedIds.masks.clear();
+      st.selectedIds.masks.add(m2.id);
+      api.deleteLassoSelection();
+      assert.equal(pg.masks.some((x) => x.id === m2.id), false);
+      st.selectedIds.masks.clear();
+
+      // 11. Lecture seule : on peut réviser, pas créer
+      st.readOnlyMode = true;
+      st.selectedIds.strokes.add('cr_s2');
+      assert.equal(api.createRevealMaskFromLassoSelection(), null, 'Pas de création en lecture seule');
+      st.selectedIds.strokes.clear();
+      api.setRevealMode('review');
+      assert.equal(api.isRevealMaskHidden(pg.id, mNow.id), true);
+      tap(Math.round(mNow.rect.minX + 20), Math.round(mNow.rect.minY + 10), { pointerType: 'touch', pointerId: 31 });
+      assert.equal(api.isRevealMaskHidden(pg.id, mNow.id), true, 'Un doigt posé juste après le stylet (paume) est ignoré');
+      await wait(420);
+      tap(Math.round(mNow.rect.minX + 20), Math.round(mNow.rect.minY + 10), { pointerType: 'touch', pointerId: 31 });
+      assert.equal(api.isRevealMaskHidden(pg.id, mNow.id), false, 'En lecture seule, un appui du doigt révèle le cache');
+      st.readOnlyMode = false;
+      api.setRevealMode('edit');
+
+      // 12. Vue divisée : le volet secondaire affiche et révèle les caches de sa page
+      const pg2 = (await api.addNewPageToActiveNotebook()) || null;
+      const secondPage = pg2 && pg2.id ? pg2 : (st.pagesByNotebook.get(nb.id) || []).find((p) => p.id !== pg.id);
+      assert.ok(secondPage, 'Une seconde page existe');
+      secondPage.masks = [{ id: 'cr_m_split', rect: { minX: 100, minY: 100, maxX: 260, maxY: 160 }, createdAt: Date.now() }];
+      api.selectPage(pg.id);
+      assert.equal(api.openSplitView(nb.id, secondPage.id), true);
+      st.splitView.zoom = 1; st.splitView.panX = 0; st.splitView.panY = 0;
+      api.syncRevealMasksLayer();
+      const splitLayer = doc.getElementById('splitRevealMasksLayer');
+      assert.equal(splitLayer.children.length, 1, 'Le volet secondaire affiche ses propres caches');
+      assert.equal(splitLayer.children[0].className.includes('is-edit'), true);
+      api.setRevealMode('review', secondPage.id);
+      assert.equal(api.isRevealMaskHidden(secondPage.id, 'cr_m_split'), true);
+      const splitVp = doc.getElementById('splitViewport');
+      const splitCanvas = doc.getElementById('splitCanvas');
+      // Le mock n'imite pas l'ordre capture puis bulle : on appelle directement l'écouteur en capture (le dernier enregistré)
+      let stopped = 0;
+      const splitDown = splitVp.__listeners.pointerdown[splitVp.__listeners.pointerdown.length - 1];
+      splitDown(mouse('pointerdown', 150, 120, { target: splitCanvas, pointerId: 41, pointerType: 'pen', stopImmediatePropagation() { stopped += 1; } }));
+      assert.equal(stopped, 1, 'Le stylet sur un cache du volet secondaire ne déclenche ni écriture ni déplacement');
+      sandbox.dispatchEvent(mouse('pointerup', 150, 120, { target: splitCanvas, pointerId: 41, pointerType: 'pen' }));
+      assert.equal(api.isRevealMaskHidden(secondPage.id, 'cr_m_split'), false, 'Un appui dans le volet secondaire révèle son cache');
+      api.closeSplitView();
+
+      // 13. Jamais dans l'export PDF ni dans les captures de page
+      const exportSources = [api.exportAnnotatedPdfWithPdfLib, api.buildPdfBytesForPages, api.generatePageThumbnail].filter(Boolean).map((fn) => fn.toString());
+      assert.ok(exportSources.length >= 2 && exportSources.every((src) => !/\.masks\b|revealMask/.test(src)), 'Le code d’export PDF ne dessine pas les caches');
+    } finally {
+      st.readOnlyMode = false;
+      st.tool = 'pen';
+      st.selectedIds.masks.clear();
+      st.selectedIds.strokes.clear();
+      api.cleanupTransientInteractionState(false);
+      if (cardId) await api.deleteFlashcardById(cardId);
+      await api.deleteNotebookById(nb.id);
+    }
+
+    return 'Création au lasso (marge, taille mini), Édition/Révision, révélation individuelle/globale, stylet bloqué sur un cache, Undo/Redo, IndexedDB, lasso (déplacement, retrait, suppression), lecture seule, vue divisée, Su/À revoir branchés sur l’algorithme des fiches vérifiés.';
+  });
+
+  // ------------------------------------------------------------------------
   // TEST : « Ouvrir avec InkFlow » (PDF transmis par le système, avec __TAURI__ simulé)
   // ------------------------------------------------------------------------
   await runStep('Test feat/ouvrir-avec : PDF reçu au lancement / par événement → nouveau cahier, non-PDF refusé', async () => {

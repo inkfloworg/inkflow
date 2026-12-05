@@ -17291,6 +17291,172 @@ html[data-toolbar-layout="bubbles"][data-toolbar-finish="material-expressive"] :
   border-radius: 999px;
 }
 
+
+/* ==================== CACHES À RÉVÉLER (révision sur ses notes) ==================== */
+.reveal-masks-layer {
+  z-index: 11;
+}
+
+.reveal-masks-layer .reveal-mask {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 10px;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 600 15px/1.2 Inter, -apple-system, "Segoe UI", sans-serif;
+  color: var(--text-secondary, #475569);
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+/* Édition : contour pointillé léger, le contenu reste visible et modifiable */
+.reveal-mask.is-edit,
+.reveal-mask.is-revealed {
+  border: 1.5px dashed color-mix(in srgb, var(--accent-primary) 58%, transparent);
+  background: transparent;
+}
+
+.reveal-mask.is-edit.selected {
+  border-style: solid;
+  border-color: var(--accent-primary);
+  background: var(--accent-primary-soft);
+}
+
+/* Révision : cache opaque (papier teinté d'accent, la couleur exacte est posée en ligne) */
+.reveal-mask.is-hidden {
+  border: 1px solid color-mix(in srgb, var(--accent-primary) 34%, transparent);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+}
+
+.reveal-mask.is-revealed {
+  border-color: color-mix(in srgb, var(--accent-primary) 42%, transparent);
+}
+
+/* En Révision, les cartes de texte ne captent plus l'appui : il va au cache */
+.reveal-review-active .world-text-card {
+  pointer-events: none !important;
+}
+
+/* « À revoir » / « Su » sous le cache révélé (taille constante quel que soit le zoom) */
+.reveal-mask-grade {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  display: flex;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--surface-panel-solid);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.18);
+  transform: translate(-50%, 8px) scale(var(--reveal-inv-zoom, 1));
+  transform-origin: top center;
+  pointer-events: auto;
+  white-space: nowrap;
+  z-index: 2;
+}
+
+.reveal-grade-btn {
+  min-width: 64px;
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--text-primary);
+  font: 600 14px/1 Inter, -apple-system, "Segoe UI", sans-serif;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.reveal-grade-btn.good {
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
+  color: #ffffff;
+}
+
+.reveal-grade-btn:hover {
+  filter: brightness(0.96);
+}
+
+/* Barre Édition / Révision (visible seulement si la page a des caches) */
+.reveal-bar {
+  position: absolute;
+  top: calc(var(--reveal-header-height, 0px) + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 21;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--surface-panel-solid);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.14);
+  cursor: default;
+}
+
+.reveal-bar.hidden,
+.reveal-bar-review.hidden,
+.lasso-fab-btn.hidden,
+.gn-lasso-act-btn.hidden {
+  display: none !important;
+}
+
+.reveal-bar-review {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.reveal-bar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: 600 13px/1 Inter, -apple-system, "Segoe UI", sans-serif;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.reveal-bar-btn:hover {
+  background: var(--surface-hover);
+}
+
+.reveal-bar-mode[aria-pressed="true"] {
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+}
+
+.reveal-bar-count {
+  padding: 0 10px 0 4px;
+  font: 600 12px/1 Inter, -apple-system, "Segoe UI", sans-serif;
+  color: var(--text-secondary, #64748b);
+  font-variant-numeric: tabular-nums;
+}
+
+.reveal-bar-split,
+.toolbar-pos-bottom .reveal-bar {
+  top: 10px;
+}
+
+@media (max-width: 720px) {
+  .reveal-bar-review .reveal-bar-btn {
+    padding: 0 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal-masks-layer .reveal-mask {
+    transition: none;
+  }
 /* ==================== LIENS ENTRE PAGES ET CAHIERS ==================== */
 .world-links-layer {
   --ink-link-inv-zoom: 1;
