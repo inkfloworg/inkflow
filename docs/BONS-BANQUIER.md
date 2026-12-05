@@ -2,7 +2,11 @@
 
 Le banquier envoie ou reprend des jetons sans serveur : il publie un bon signé
 dans `credits/bons.json` sur `main`. L'application lit ce fichier sur GitHub (au
-démarrage, toutes les 10 minutes et à l'ouverture de Détente).
+démarrage, toutes les 10 minutes et à l'ouverture de Détente). Au démarrage, la
+lecture est différée : elle part quand le navigateur est inactif (après le premier
+rendu), puis le premier sondage a lieu 4 s plus tard, en tâche de fond. L'écran
+Détente, lui, ne se construit qu'à la première ouverture (`<template>` dans
+`index.html`).
 
 ## Code client
 

@@ -235,7 +235,8 @@
     cellH: DETENTE_CELL_H,
     audioCtx: null,
     leverDrag: null,
-    eventsBound: false,
+    startupDone: false, // démarrage léger fait (achats appliqués, bouton, bons)
+    eventsBound: false, // écran construit (première ouverture)
     codeBusy: false,
     funds: null // { cost, label, action } : création en attente faute de jetons
   };
@@ -2830,21 +2831,52 @@
     }).observe(grid, { childList: true });
   }
 
-  function initDetentePage() {
-    if (detenteState.eventsBound) return;
-    const pageEl = document.getElementById('detentePage');
+  // Démarrage léger : seul ce qui doit exister avant la première ouverture de Détente.
+  // Achats de la boutique appliqués (thèmes, papiers, encres, polices, barre, cahiers prêts à
+  // l'emploi), solde dans « Nouveau cahier », bouton de la barre latérale, réception des bons.
+  // L'écran lui-même (HTML, jeux, écouteurs) ne se construit qu'à la première ouverture.
+  function initDetenteStartup() {
+    if (detenteState.startupDone) return;
+    detenteState.startupDone = true;
     syncDetenteAvailabilityUi();
     loadDetenteState();
     applyDetenteUnlocks();
     initDetenteMotion();
     refreshDetenteWalletUi();
     bindDetenteFundsModal();
-    if (!pageEl) return;
+    document.getElementById('btnOpenDetente')?.addEventListener('click', () => toggleDetentePage());
+    scheduleDetenteBonsStart();
+  }
+
+  // Les bons du banquier restent reçus au démarrage (pastille du bouton, retraits et annulations),
+  // mais après le premier rendu et en tâche de fond : à l'inactivité du navigateur, puis premier
+  // sondage 4 s plus tard (startDetenteBonsPolling), ensuite toutes les 10 minutes.
+  function scheduleDetenteBonsStart() {
+    if (!detenteEnabled) return;
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(() => startDetenteBonsPolling(), { timeout: 2000 });
+    else setTimeout(() => startDetenteBonsPolling(), 1500);
+  }
+
+  // Le HTML de l'écran vit dans un <template> inerte : il n'entre dans la page qu'à la première ouverture
+  function mountDetentePage() {
+    const existing = document.getElementById('detentePage');
+    if (existing) return existing;
+    const tpl = document.getElementById('detentePageTemplate');
+    if (!tpl || !tpl.content || typeof tpl.after !== 'function') return null;
+    tpl.after(tpl.content.cloneNode(true));
+    return document.getElementById('detentePage');
+  }
+
+  // Construit l'écran Détente (idempotent). Appelé par openDetentePage uniquement.
+  function initDetentePage() {
+    initDetenteStartup();
+    if (detenteState.eventsBound) return true;
+    const pageEl = mountDetentePage();
+    if (!pageEl) return false;
     detenteState.eventsBound = true;
     detenteState.strip = buildDetenteStrip();
     detenteState.positions = [detenteRandomInt(detenteState.strip.length), detenteRandomInt(detenteState.strip.length), detenteRandomInt(detenteState.strip.length)];
 
-    document.getElementById('btnOpenDetente')?.addEventListener('click', () => toggleDetentePage());
     document.getElementById('btnCloseDetentePage')?.addEventListener('click', closeDetentePage);
     document.getElementById('btnDetenteSpin')?.addEventListener('click', () => pullDetenteLever());
     document.getElementById('btnDetenteBetDown')?.addEventListener('click', () => changeDetenteBet(-1));
@@ -2934,7 +2966,6 @@
       const btn = e.target.closest('[data-bon-claim]');
       if (btn && !btn.disabled) claimDetenteBon(btn.dataset.bonClaim);
     });
-    startDetenteBonsPolling();
 
     window.addEventListener('resize', () => { if (state.detentePageOpen && detenteState.tab === 'slot' && !detenteState.spinning) renderDetenteReels(); });
     // La page capte tous ses gestes : rien ne doit atteindre la toile en dessous
@@ -2942,6 +2973,7 @@
       if (type === 'wheel' && e.ctrlKey) e.preventDefault();
       e.stopPropagation();
     }, { passive: false }));
+    return true;
   }
 
   function bindDetenteFundsModal() {
@@ -2991,9 +3023,8 @@
 
   function openDetentePage() {
     if (!detenteEnabled) return false;
+    if (!initDetentePage()) return false;
     const pageEl = document.getElementById('detentePage');
-    if (!pageEl) return false;
-    initDetentePage();
     finalizeActiveDrawingOnCurrentPage();
     flushPendingPageSaves();
     if (state.filesPageOpen) closeFilesPage();
@@ -3006,6 +3037,7 @@
     document.getElementById('btnOpenDetente')?.classList.add('active');
     setDetenteTab(detenteState.tab);
     renderDetenteBons();
+    startDetenteBonsPolling(); // sans effet s'il tourne déjà ; garantit un premier sondage si l'ouverture précède le démarrage différé
     if (detenteBons.started && Date.now() - detenteBons.lastFetch > DETENTE_BONS_MIN_REFRESH_MS) refreshDetenteBons();
     // Retire le focus de la toile ou de la barre d'outils : Espace et Entrée lancent la machine
     if (document.activeElement && typeof document.activeElement.blur === 'function') document.activeElement.blur();
@@ -3511,7 +3543,7 @@
   let gdriveAutoBackupInterval = null;
   function initGoodnotesExtensions() {
     initGnFilesPageEvents();
-    initDetentePage();
+    initDetenteStartup();
     initRadialWheelEditor();
     // 1. Dossiers, Recherche, Tri, Vue Grille/Liste, Corbeille & Favoris Goodnotes
     const btnNewFolder = document.getElementById('btnNewFolder');
