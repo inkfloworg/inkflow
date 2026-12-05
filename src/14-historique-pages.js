@@ -26,6 +26,8 @@
     'before-restore': 'Avant une restauration'
   });
 
+  const PAGE_HISTORY_CORE_KEYS = ['strokes', 'shapes', 'texts', 'tapes', 'images', 'links'];
+
   let pageHistoryClock = () => Date.now();
   let pageHistoryEnabled = true;
   try {
@@ -130,7 +132,15 @@
       mixStr(im.id); mixNum(im.x); mixNum(im.y); mixNum(im.width); mixNum(im.height); mixStr(im.src);
     }
     for (const lk of links) mixStr(JSON.stringify(lk));
-    return `${(h >>> 0).toString(16)}.${strokes.length}.${shapes.length}.${texts.length}.${tapes.length}.${images.length}.${links.length}`;
+    // Autres champs de contenu connus de clonePageContent (caches à révéler…) : pris en compte sans les nommer ici
+    const extra = [];
+    Object.keys(clonePageContent(null)).forEach((key) => {
+      if (PAGE_HISTORY_CORE_KEYS.includes(key)) return;
+      const value = (page && page[key]) || [];
+      mixStr(JSON.stringify(value));
+      extra.push(Array.isArray(value) ? value.length : 0);
+    });
+    return `${(h >>> 0).toString(16)}.${strokes.length}.${shapes.length}.${texts.length}.${tapes.length}.${images.length}.${links.length}${extra.length ? '.' + extra.join('.') : ''}`;
   }
 
   function describePageVersionContent(meta) {
@@ -143,6 +153,7 @@
     add(c.images, 'image', 'images');
     add(c.tapes, 'bande', 'bandes');
     add(c.links, 'lien', 'liens');
+    add(c.masks, 'cache', 'caches');
     return parts.length ? parts.join(' · ') : 'Page vide';
   }
 
@@ -244,7 +255,8 @@
         texts: content.texts.length,
         tapes: content.tapes.length,
         images: content.images.length,
-        links: (content.links || []).length
+        links: (content.links || []).length,
+        masks: (content.masks || []).length
       },
       // Références seulement : le binaire du PDF reste dans le store `pdfs`
       pdfId: page.pdfId || null,
