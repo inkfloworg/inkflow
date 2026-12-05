@@ -21881,8 +21881,6 @@
     const btnShot = document.getElementById('btnGnLassoScreenshot');
     if (btnShot) btnShot.addEventListener('click', (e) => { e.stopPropagation(); captureLassoSelectionScreenshot(); });
 
-    const btnQuickShot = document.getElementById('btnQuickScreenshotLasso');
-    if (btnQuickShot) btnQuickShot.addEventListener('click', (e) => { e.stopPropagation(); captureLassoSelectionScreenshot(); });
 
     const btnCopyImage = document.getElementById('btnGnLassoCopyImage');
     if (btnCopyImage) btnCopyImage.addEventListener('click', (e) => { e.stopPropagation(); copyLassoSelectionAsImage(); });
@@ -21898,8 +21896,6 @@
     const btnQuickUnlink = document.getElementById('btnQuickUnlinkLasso');
     if (btnQuickUnlink) btnQuickUnlink.addEventListener('click', (e) => { e.stopPropagation(); removePageLinksInLassoSelection(); });
 
-    const btnQuickCopy = document.getElementById('btnQuickCopyLasso');
-    if (btnQuickCopy) btnQuickCopy.addEventListener('click', (e) => { e.stopPropagation(); copyLassoSelection(); });
 
     const btnQuickStraighten = document.getElementById('btnQuickStraightenLasso');
     if (btnQuickStraighten) btnQuickStraighten.addEventListener('click', (e) => { e.stopPropagation(); straightenLassoSelection(); });
