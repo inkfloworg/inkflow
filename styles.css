@@ -1012,15 +1012,15 @@ html, body {
   min-width: 44px;
 }
 
-#btnFullscreenToggle .icon-fs-exit {
+.fullscreen-toggle .icon-fs-exit {
   display: none;
 }
 
-#btnFullscreenToggle.active .icon-fs-enter {
+.fullscreen-toggle.active .icon-fs-enter {
   display: none;
 }
 
-#btnFullscreenToggle.active .icon-fs-exit {
+.fullscreen-toggle.active .icon-fs-exit {
   display: block;
 }
 
@@ -7356,6 +7356,10 @@ html, body {
   display: flex;
   align-items: center;
   gap: 9px;
+  min-width: 0;
+}
+
+.gn-files-header-right > :not(.gn-files-search-wrap) {
   flex-shrink: 0;
 }
 
@@ -7364,6 +7368,7 @@ html, body {
   display: flex;
   align-items: center;
   width: 220px;
+  min-width: 100px;
 }
 
 .gn-files-search-icon {

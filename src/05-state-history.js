@@ -873,6 +873,7 @@
     btnThemeToggle: document.getElementById('btnThemeToggle'),
     btnReadOnlyToggle: document.getElementById('btnReadOnlyToggle'),
     btnFullscreenToggle: document.getElementById('btnFullscreenToggle'),
+    btnGnFilesFullscreen: document.getElementById('btnGnFilesFullscreen'),
     toolOptionsDock: document.getElementById('toolOptionsDock'),
     fillControlGroup: document.getElementById('fillControlGroup'),
     fillOpacitySlider: document.getElementById('fillOpacitySlider'),

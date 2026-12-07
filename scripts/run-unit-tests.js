@@ -2681,6 +2681,32 @@ async function runTests() {
       sandbox.devicePixelRatio = 2.0;
       await api.setFullscreenMode(false);
       assert.equal(sandbox.document.documentElement.classList.contains('is-fullscreen'), false, 'La classe is-fullscreen doit être retirée à la sortie');
+
+      const libraryButton = sandbox.document.getElementById('btnGnFilesFullscreen');
+      const noteButton = sandbox.document.getElementById('btnFullscreenToggle');
+      let nativeFullscreen = false;
+      const transitions = [];
+      const previousTauri = sandbox.__TAURI__;
+      sandbox.__TAURI__ = { core: { invoke: async (method, options) => {
+        if (method === 'set_window_fullscreen') {
+          nativeFullscreen = options.fullscreen;
+          transitions.push(nativeFullscreen);
+        }
+        assert.ok(method === 'set_window_fullscreen' || method === 'get_window_fullscreen');
+        return nativeFullscreen;
+      } } };
+      try {
+        for (const pressed of [true, false]) {
+          libraryButton.dispatchEvent({ type: 'click' });
+          await new Promise((resolve) => setImmediate(resolve));
+          assert.equal(libraryButton.getAttribute('aria-pressed'), String(pressed));
+          assert.equal(noteButton.getAttribute('aria-pressed'), String(pressed));
+          assert.equal(libraryButton.classList.contains('active'), pressed);
+        }
+        assert.deepEqual(transitions, [true, false]);
+      } finally {
+        sandbox.__TAURI__ = previousTauri;
+      }
     } finally {
       sandbox.devicePixelRatio = prevDpr;
     }

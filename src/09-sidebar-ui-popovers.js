@@ -5664,10 +5664,8 @@
         }
       });
     }
-    if (dom.btnFullscreenToggle) {
-      dom.btnFullscreenToggle.addEventListener('click', () => {
-        toggleFullscreenMode();
-      });
+    for (const button of [dom.btnFullscreenToggle, dom.btnGnFilesFullscreen]) {
+      button?.addEventListener('click', toggleFullscreenMode);
     }
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
       document.addEventListener('fullscreenchange', () => {
@@ -6189,16 +6187,13 @@
         document.body.classList.toggle('is-fullscreen', isWindowFullscreen);
       }
     }
-    if (dom.btnFullscreenToggle) {
-      dom.btnFullscreenToggle.classList.toggle('active', isWindowFullscreen);
-      const label = isWindowFullscreen ? 'Quitter le plein écran (F11)' : 'Plein écran (F11)';
-      if (typeof dom.btnFullscreenToggle.setAttribute === 'function') {
-        dom.btnFullscreenToggle.setAttribute('title', label);
-        dom.btnFullscreenToggle.setAttribute('aria-label', label);
-        dom.btnFullscreenToggle.setAttribute('aria-pressed', isWindowFullscreen ? 'true' : 'false');
-      } else {
-        dom.btnFullscreenToggle.title = label;
-      }
+    const label = isWindowFullscreen ? 'Quitter le plein écran (F11)' : 'Plein écran (F11)';
+    for (const button of [dom.btnFullscreenToggle, dom.btnGnFilesFullscreen]) {
+      if (!button) continue;
+      button.classList.toggle('active', isWindowFullscreen);
+      button.title = label;
+      button.setAttribute('aria-label', label);
+      button.setAttribute('aria-pressed', String(isWindowFullscreen));
     }
     return isWindowFullscreen;
   }
