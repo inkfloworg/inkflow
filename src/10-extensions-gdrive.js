@@ -909,8 +909,7 @@
             const dl = await gdriveFetch(`${GDRIVE_API}/files/${encodeURIComponent(f.id)}?alt=media`, {}, 'Restauration Google Drive');
             const json = await dl.json();
             await restoreFullBackupPayload(json);
-            const modal = document.getElementById('modalGoogleDrive');
-            if (modal) modal.classList.add('hidden');
+            closeCloudBackupModal();
           } catch (e2) {
             reportGdriveError(e2, 'Restauration');
           }
@@ -1174,6 +1173,8 @@
     setDrivePickerTargetFormat(initialFmt, { reload: false });
     syncDrivePickerChrome();
     modal.classList.remove('hidden');
+    if (!modal.open) modal.showModal?.();
+    if (dom.toastContainer) modal.appendChild(dom.toastContainer);
     renderGdriveAccountUi();
     if (!isNetworkAvailable()) {
       drivePicker.needsReload = true;
@@ -1270,7 +1271,12 @@
       return;
     }
     const modal = document.getElementById('modalDrivePicker');
-    if (modal) modal.classList.add('hidden');
+    if (modal?.open) modal.close();
+    modal?.classList.add('hidden');
+    if (dom.toastContainer && dom.toastContainer.parentElement === modal) {
+      const cloud = document.getElementById('modalGoogleDrive');
+      (cloud?.open ? cloud : document.body).appendChild(dom.toastContainer);
+    }
     drivePicker.loadSeq++;
     drivePicker.loading = false;
     clearTimeout(drivePicker.searchTimer);
@@ -1721,8 +1727,7 @@
       if (done > 0) {
         const pdfModal = document.getElementById('modalImportPdf');
         if (pdfModal && !pdfModal.classList.contains('hidden')) closeImportPdfModal();
-        const cloudModal = document.getElementById('modalGoogleDrive');
-        if (cloudModal) cloudModal.classList.add('hidden');
+        closeCloudBackupModal();
         showToast(`${done} fichier${done > 1 ? 's' : ''} importé${done > 1 ? 's' : ''} depuis Google Drive.`);
       }
       const left = stoppedAt >= 0 ? files.length - stoppedAt : 0;
@@ -1742,10 +1747,20 @@
     if (tab && typeof setCloudBackupTabRef === 'function') setCloudBackupTabRef(tab);
     renderGdriveAccountUi();
     modal.classList.remove('hidden');
+    if (!modal.open) modal.showModal?.();
+    if (dom.toastContainer && !isDrivePickerOpen()) modal.appendChild(dom.toastContainer);
     if (isGdriveLinked() && !(state.gdriveAccount && state.gdriveAccount.email) && isNetworkAvailable()) {
       refreshGdriveAccountInfo().catch(() => {});
     }
   }
+
+  function closeCloudBackupModal() {
+    const modal = document.getElementById('modalGoogleDrive');
+    if (modal?.open) modal.close();
+    modal?.classList.add('hidden');
+    if (dom.toastContainer && dom.toastContainer.parentElement === modal) document.body.appendChild(dom.toastContainer);
+  }
+
   let setCloudBackupTabRef = null;
 
   let folderPhotoImportVersion = 0;

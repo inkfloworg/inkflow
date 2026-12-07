@@ -5974,7 +5974,7 @@
         }
         const cloudMod = document.getElementById('modalGoogleDrive');
         if (cloudMod && !cloudMod.classList.contains('hidden')) {
-          cloudMod.classList.add('hidden');
+          closeCloudBackupModal();
           return;
         }
         if (state.filesPageOpen) {

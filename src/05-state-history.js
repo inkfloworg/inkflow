@@ -1267,6 +1267,20 @@
   function isAnyModalOpen() {
     return getOpenModalBackdrops().length > 0;
   }
+
+  function bindModalDismissal(modal, dismiss) {
+    modal?.addEventListener('keydown', (event) => {
+      event.stopPropagation();
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      if (!event.repeat) dismiss();
+    });
+    modal?.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      dismiss();
+    });
+  }
+
   // Ferme la dernière fenêtre modale ouverte via son bouton Fermer/Annuler (garde la logique propre à chaque modale)
   function closeTopOpenModal(preferredBackdrop = null) {
     const open = getOpenModalBackdrops().filter((el) => el.classList.contains('modal-backdrop'));

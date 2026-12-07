@@ -4408,6 +4408,20 @@
   function isAnyModalOpen() {
     return getOpenModalBackdrops().length > 0;
   }
+
+  function bindModalDismissal(modal, dismiss) {
+    modal?.addEventListener('keydown', (event) => {
+      event.stopPropagation();
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      if (!event.repeat) dismiss();
+    });
+    modal?.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      dismiss();
+    });
+  }
+
   // Ferme la dernière fenêtre modale ouverte via son bouton Fermer/Annuler (garde la logique propre à chaque modale)
   function closeTopOpenModal(preferredBackdrop = null) {
     const open = getOpenModalBackdrops().filter((el) => el.classList.contains('modal-backdrop'));
@@ -12477,8 +12491,12 @@
     if (!modal) return false;
     if (state.colorWheelOpen) closeRadialColorWheel(true);
     radialEditorState.selected = selectIdx;
+    if (!modal.open) closeGnColorPopover();
+    const colorPopover = document.getElementById('gnColorPopover');
+    if (colorPopover && colorPopover.parentElement !== modal) modal.appendChild(colorPopover);
     modal.classList.remove('hidden');
     renderRadialWheelEditor();
+    if (!modal.open) modal.showModal?.();
     if (openPicker) openRadialSlotPicker(radialEditorState.selected);
     requestRender();
     return true;
@@ -12487,7 +12505,10 @@
   function closeRadialWheelEditor() {
     const modal = document.getElementById('modalRadialWheelColors');
     if (gnColorPopoverState.open && String(gnColorPopoverState.mode).startsWith('radial-')) closeGnColorPopover();
-    if (modal) modal.classList.add('hidden');
+    if (modal?.open) modal.close();
+    modal?.classList.add('hidden');
+    const colorPopover = document.getElementById('gnColorPopover');
+    if (colorPopover && colorPopover.parentElement === modal) document.body.appendChild(colorPopover);
     if (state.filesPageOpen && state.filesPageTab === 'personalization' && typeof renderGnFilesPage === 'function') {
       renderGnFilesPage();
     }
@@ -12578,6 +12599,10 @@
 
   function initRadialWheelEditor() {
     loadRadialWheelColors();
+    bindModalDismissal(document.getElementById('modalRadialWheelColors'), () => {
+      if (gnColorPopoverState.open) closeGnColorPopover();
+      else closeRadialWheelEditor();
+    });
     document.getElementById('btnOpenRadialWheelEditor')?.addEventListener('click', () => openRadialWheelEditor(0));
     document.getElementById('btnCloseRadialWheelEditor')?.addEventListener('click', closeRadialWheelEditor);
     document.getElementById('btnRadialEditorDone')?.addEventListener('click', closeRadialWheelEditor);
@@ -23159,7 +23184,7 @@
         }
         const cloudMod = document.getElementById('modalGoogleDrive');
         if (cloudMod && !cloudMod.classList.contains('hidden')) {
-          cloudMod.classList.add('hidden');
+          closeCloudBackupModal();
           return;
         }
         if (state.filesPageOpen) {
@@ -24718,8 +24743,7 @@
             const dl = await gdriveFetch(`${GDRIVE_API}/files/${encodeURIComponent(f.id)}?alt=media`, {}, 'Restauration Google Drive');
             const json = await dl.json();
             await restoreFullBackupPayload(json);
-            const modal = document.getElementById('modalGoogleDrive');
-            if (modal) modal.classList.add('hidden');
+            closeCloudBackupModal();
           } catch (e2) {
             reportGdriveError(e2, 'Restauration');
           }
@@ -24983,6 +25007,8 @@
     setDrivePickerTargetFormat(initialFmt, { reload: false });
     syncDrivePickerChrome();
     modal.classList.remove('hidden');
+    if (!modal.open) modal.showModal?.();
+    if (dom.toastContainer) modal.appendChild(dom.toastContainer);
     renderGdriveAccountUi();
     if (!isNetworkAvailable()) {
       drivePicker.needsReload = true;
@@ -25079,7 +25105,12 @@
       return;
     }
     const modal = document.getElementById('modalDrivePicker');
-    if (modal) modal.classList.add('hidden');
+    if (modal?.open) modal.close();
+    modal?.classList.add('hidden');
+    if (dom.toastContainer && dom.toastContainer.parentElement === modal) {
+      const cloud = document.getElementById('modalGoogleDrive');
+      (cloud?.open ? cloud : document.body).appendChild(dom.toastContainer);
+    }
     drivePicker.loadSeq++;
     drivePicker.loading = false;
     clearTimeout(drivePicker.searchTimer);
@@ -25530,8 +25561,7 @@
       if (done > 0) {
         const pdfModal = document.getElementById('modalImportPdf');
         if (pdfModal && !pdfModal.classList.contains('hidden')) closeImportPdfModal();
-        const cloudModal = document.getElementById('modalGoogleDrive');
-        if (cloudModal) cloudModal.classList.add('hidden');
+        closeCloudBackupModal();
         showToast(`${done} fichier${done > 1 ? 's' : ''} importé${done > 1 ? 's' : ''} depuis Google Drive.`);
       }
       const left = stoppedAt >= 0 ? files.length - stoppedAt : 0;
@@ -25551,10 +25581,20 @@
     if (tab && typeof setCloudBackupTabRef === 'function') setCloudBackupTabRef(tab);
     renderGdriveAccountUi();
     modal.classList.remove('hidden');
+    if (!modal.open) modal.showModal?.();
+    if (dom.toastContainer && !isDrivePickerOpen()) modal.appendChild(dom.toastContainer);
     if (isGdriveLinked() && !(state.gdriveAccount && state.gdriveAccount.email) && isNetworkAvailable()) {
       refreshGdriveAccountInfo().catch(() => {});
     }
   }
+
+  function closeCloudBackupModal() {
+    const modal = document.getElementById('modalGoogleDrive');
+    if (modal?.open) modal.close();
+    modal?.classList.add('hidden');
+    if (dom.toastContainer && dom.toastContainer.parentElement === modal) document.body.appendChild(dom.toastContainer);
+  }
+
   let setCloudBackupTabRef = null;
 
   let folderPhotoImportVersion = 0;
@@ -30666,11 +30706,7 @@
     const settingsModal = document.getElementById('modalAppSettings');
     document.getElementById('btnCloseAppSettings')?.addEventListener('click', closeAppSettingsModal);
     document.getElementById('chkSettingsDetente')?.addEventListener('change', (e) => setDetenteEnabled(e.target.checked));
-    settingsModal?.addEventListener('cancel', (ev) => {
-      ev.preventDefault();
-      closeAppSettingsModal();
-    });
-    settingsModal?.addEventListener('keydown', (ev) => ev.stopPropagation());
+    bindModalDismissal(settingsModal, closeAppSettingsModal);
     settingsModal?.querySelector('.app-settings-nav')?.addEventListener('click', (event) => {
       const link = event.target.closest('a');
       if (!link) return;
@@ -30762,14 +30798,8 @@
       if (gnAutoDes) gnAutoDes.checked = state.eraserAutoDeselect;
       if (typeof saveEraserPrefs === 'function') saveEraserPrefs();
     });
-    document.getElementById('btnSettingsRadialWheel')?.addEventListener('click', () => {
-      closeAppSettingsModal();
-      if (typeof openRadialWheelEditor === 'function') openRadialWheelEditor(0);
-    });
-    document.getElementById('btnSettingsOpenCloud')?.addEventListener('click', () => {
-      closeAppSettingsModal();
-      openCloudBackupModal('api');
-    });
+    document.getElementById('btnSettingsRadialWheel')?.addEventListener('click', () => openRadialWheelEditor(0));
+    document.getElementById('btnSettingsOpenCloud')?.addEventListener('click', () => openCloudBackupModal('api'));
     document.getElementById('btnSettingsExportJson')?.addEventListener('click', () => {
       exportAllNotebooksJsonBackup();
     });
@@ -31373,17 +31403,14 @@
     renderGdriveAccountUi();
 
     document.getElementById('btnOpenGoogleDrive')?.addEventListener('click', () => openCloudBackupModal());
-    document.getElementById('btnCloseGoogleDriveModal')?.addEventListener('click', () => {
-      if (gdModal) gdModal.classList.add('hidden');
-    });
-    document.getElementById('btnDoneGoogleDriveModal')?.addEventListener('click', () => {
-      if (gdModal) gdModal.classList.add('hidden');
-    });
+    document.getElementById('btnCloseGoogleDriveModal')?.addEventListener('click', closeCloudBackupModal);
+    document.getElementById('btnDoneGoogleDriveModal')?.addEventListener('click', closeCloudBackupModal);
     if (gdModal) {
       gdModal.addEventListener('click', (ev) => {
-        if (ev.target === gdModal) gdModal.classList.add('hidden');
+        if (ev.target === gdModal) closeCloudBackupModal();
       });
     }
+    bindModalDismissal(gdModal, closeCloudBackupModal);
 
     document.getElementById('btnPickLocalDriveFolder')?.addEventListener('click', async () => {
       if (typeof window.showDirectoryPicker !== 'function') {
@@ -31442,6 +31469,7 @@
         if (ev.target === pickerModal && !drivePicker.importing) closeDrivePicker();
       });
     }
+    bindModalDismissal(pickerModal, closeDrivePicker);
     document.querySelectorAll('#modalDrivePicker [data-drive-view]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const view = btn.dataset.driveView;

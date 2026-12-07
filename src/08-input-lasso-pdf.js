@@ -141,8 +141,12 @@
     if (!modal) return false;
     if (state.colorWheelOpen) closeRadialColorWheel(true);
     radialEditorState.selected = selectIdx;
+    if (!modal.open) closeGnColorPopover();
+    const colorPopover = document.getElementById('gnColorPopover');
+    if (colorPopover && colorPopover.parentElement !== modal) modal.appendChild(colorPopover);
     modal.classList.remove('hidden');
     renderRadialWheelEditor();
+    if (!modal.open) modal.showModal?.();
     if (openPicker) openRadialSlotPicker(radialEditorState.selected);
     requestRender();
     return true;
@@ -151,7 +155,10 @@
   function closeRadialWheelEditor() {
     const modal = document.getElementById('modalRadialWheelColors');
     if (gnColorPopoverState.open && String(gnColorPopoverState.mode).startsWith('radial-')) closeGnColorPopover();
-    if (modal) modal.classList.add('hidden');
+    if (modal?.open) modal.close();
+    modal?.classList.add('hidden');
+    const colorPopover = document.getElementById('gnColorPopover');
+    if (colorPopover && colorPopover.parentElement === modal) document.body.appendChild(colorPopover);
     if (state.filesPageOpen && state.filesPageTab === 'personalization' && typeof renderGnFilesPage === 'function') {
       renderGnFilesPage();
     }
@@ -242,6 +249,10 @@
 
   function initRadialWheelEditor() {
     loadRadialWheelColors();
+    bindModalDismissal(document.getElementById('modalRadialWheelColors'), () => {
+      if (gnColorPopoverState.open) closeGnColorPopover();
+      else closeRadialWheelEditor();
+    });
     document.getElementById('btnOpenRadialWheelEditor')?.addEventListener('click', () => openRadialWheelEditor(0));
     document.getElementById('btnCloseRadialWheelEditor')?.addEventListener('click', closeRadialWheelEditor);
     document.getElementById('btnRadialEditorDone')?.addEventListener('click', closeRadialWheelEditor);

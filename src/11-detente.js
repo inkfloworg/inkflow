@@ -3204,11 +3204,7 @@
     const settingsModal = document.getElementById('modalAppSettings');
     document.getElementById('btnCloseAppSettings')?.addEventListener('click', closeAppSettingsModal);
     document.getElementById('chkSettingsDetente')?.addEventListener('change', (e) => setDetenteEnabled(e.target.checked));
-    settingsModal?.addEventListener('cancel', (ev) => {
-      ev.preventDefault();
-      closeAppSettingsModal();
-    });
-    settingsModal?.addEventListener('keydown', (ev) => ev.stopPropagation());
+    bindModalDismissal(settingsModal, closeAppSettingsModal);
     settingsModal?.querySelector('.app-settings-nav')?.addEventListener('click', (event) => {
       const link = event.target.closest('a');
       if (!link) return;
@@ -3300,14 +3296,8 @@
       if (gnAutoDes) gnAutoDes.checked = state.eraserAutoDeselect;
       if (typeof saveEraserPrefs === 'function') saveEraserPrefs();
     });
-    document.getElementById('btnSettingsRadialWheel')?.addEventListener('click', () => {
-      closeAppSettingsModal();
-      if (typeof openRadialWheelEditor === 'function') openRadialWheelEditor(0);
-    });
-    document.getElementById('btnSettingsOpenCloud')?.addEventListener('click', () => {
-      closeAppSettingsModal();
-      openCloudBackupModal('api');
-    });
+    document.getElementById('btnSettingsRadialWheel')?.addEventListener('click', () => openRadialWheelEditor(0));
+    document.getElementById('btnSettingsOpenCloud')?.addEventListener('click', () => openCloudBackupModal('api'));
     document.getElementById('btnSettingsExportJson')?.addEventListener('click', () => {
       exportAllNotebooksJsonBackup();
     });
@@ -3911,17 +3901,14 @@
     renderGdriveAccountUi();
 
     document.getElementById('btnOpenGoogleDrive')?.addEventListener('click', () => openCloudBackupModal());
-    document.getElementById('btnCloseGoogleDriveModal')?.addEventListener('click', () => {
-      if (gdModal) gdModal.classList.add('hidden');
-    });
-    document.getElementById('btnDoneGoogleDriveModal')?.addEventListener('click', () => {
-      if (gdModal) gdModal.classList.add('hidden');
-    });
+    document.getElementById('btnCloseGoogleDriveModal')?.addEventListener('click', closeCloudBackupModal);
+    document.getElementById('btnDoneGoogleDriveModal')?.addEventListener('click', closeCloudBackupModal);
     if (gdModal) {
       gdModal.addEventListener('click', (ev) => {
-        if (ev.target === gdModal) gdModal.classList.add('hidden');
+        if (ev.target === gdModal) closeCloudBackupModal();
       });
     }
+    bindModalDismissal(gdModal, closeCloudBackupModal);
 
     document.getElementById('btnPickLocalDriveFolder')?.addEventListener('click', async () => {
       if (typeof window.showDirectoryPicker !== 'function') {
@@ -3980,6 +3967,7 @@
         if (ev.target === pickerModal && !drivePicker.importing) closeDrivePicker();
       });
     }
+    bindModalDismissal(pickerModal, closeDrivePicker);
     document.querySelectorAll('#modalDrivePicker [data-drive-view]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const view = btn.dataset.driveView;

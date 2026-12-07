@@ -3320,6 +3320,23 @@ async function runTests() {
       assert.equal(sandbox.document.getElementById('chkSettingsAutoShape').checked, false);
       assert.equal(sandbox.document.getElementById('chkSettingsScribbleErase').checked, false);
 
+      const radialEditor = sandbox.document.getElementById('modalRadialWheelColors');
+      const wheelButton = sandbox.document.getElementById('btnSettingsRadialWheel');
+      wheelButton.dispatchEvent({ type: 'click' });
+      assert.equal(radialEditor.classList.contains('hidden'), false, 'Le bouton doit ouvrir l’éditeur de la roue');
+      assert.equal(modal.classList.contains('hidden'), false, 'Les paramètres doivent rester ouverts sous l’éditeur');
+      sandbox.document.getElementById('btnRadialEditorDone').dispatchEvent({ type: 'click' });
+      assert.equal(radialEditor.classList.contains('hidden'), true);
+      assert.equal(modal.classList.contains('hidden'), false, 'Terminé doit revenir aux paramètres');
+
+      const cloud = sandbox.document.getElementById('modalGoogleDrive');
+      sandbox.document.getElementById('btnSettingsOpenCloud').dispatchEvent({ type: 'click' });
+      assert.equal(cloud.classList.contains('hidden'), false, 'Le bouton compte Google Drive doit ouvrir la sauvegarde Cloud');
+      assert.equal(modal.classList.contains('hidden'), false, 'Les paramètres doivent rester ouverts sous la sauvegarde Cloud');
+      sandbox.document.getElementById('btnCloseGoogleDriveModal').dispatchEvent({ type: 'click' });
+      assert.equal(cloud.classList.contains('hidden'), true);
+      assert.equal(modal.classList.contains('hidden'), false, 'Fermer Google Drive doit revenir aux paramètres');
+
       assert.equal(api.closeAppSettingsModal(), true);
       assert.equal(modal.classList.contains('hidden'), true, 'closeAppSettingsModal() doit refermer la modale');
     } finally {
