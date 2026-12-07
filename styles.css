@@ -15099,6 +15099,11 @@ svg.bj-card.back .card-hatch {
     gap: 8px;
   }
 
+  .gn-files-sort-select {
+    display: inline-flex;
+    align-items: center;
+  }
+
   select:not([multiple], [size]:not([size="1"])):focus-visible {
     outline: 2px solid var(--accent-primary);
     outline-offset: 2px;

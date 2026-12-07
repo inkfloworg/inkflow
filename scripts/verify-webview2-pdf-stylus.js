@@ -150,6 +150,7 @@ async function runVerification() {
   }
 
   const savedTauriFiles = [];
+  let windowCloseCount = 0;
   const sandbox = {
     console,
     setTimeout,
@@ -210,6 +211,9 @@ async function runVerification() {
       host: 'tauri.localhost'
     },
     __TAURI__: {
+      window: {
+        getCurrentWindow: () => ({ close: async () => { windowCloseCount++; } })
+      },
       dialog: {
         save: async ({ defaultPath }) => `C:\\Users\\Utilisateur\\Documents\\${defaultPath || 'Export-Annote.pdf'}`,
         open: async () => `C:\\Users\\Utilisateur\\Documents\\Cours.pdf`
@@ -1239,6 +1243,19 @@ async function runVerification() {
     throw new Error('La réinitialisation ne rétablit pas le bandeau en haut');
   }
   api.closeFilesPage();
+
+  api.openFilesPage();
+  const returnButton = sandbox.document.getElementById('btnFilesReturnToCanvas');
+  returnButton.dispatchEvent({ type: 'click' });
+  if (state.filesPageOpen || windowCloseCount !== 0) {
+    throw new Error('Retour à la note doit fermer uniquement la bibliothèque');
+  }
+  api.openFilesPage();
+  const closeButton = sandbox.document.getElementById('btnCloseFilesPage');
+  await Promise.all(closeButton.__listeners.click.map((listener) => listener()));
+  if (windowCloseCount !== 1) {
+    throw new Error('La croix de la bibliothèque doit fermer la fenêtre Tauri');
+  }
 
   console.log(`✓ [4/4] Import PDF + Export annoté + Plein écran + Pile A4 + Couleurs + Lasso enrichi + Split View + Ruban + Pack #1/#3/#4/#6/#9 + Avance auto + Atelier Personnalisation vérifiés : ${savedTauriFiles[0].path} (${savedTauriFiles[0].byteLength} octets)`);
 }

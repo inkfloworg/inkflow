@@ -30701,7 +30701,28 @@
       triggerBtn.addEventListener('click', () => toggleFilesPage());
     }
 
-    document.getElementById('btnCloseFilesPage')?.addEventListener('click', closeFilesPage);
+    const closeButton = document.getElementById('btnCloseFilesPage');
+    const windowApi = window.__TAURI__?.window;
+    if (closeButton && typeof windowApi?.getCurrentWindow === 'function') {
+      closeButton.addEventListener('click', async () => {
+        if (closeButton.disabled) return;
+        closeButton.disabled = true;
+        try {
+          finalizeActiveDrawingOnCurrentPage();
+          await flushPendingPageSaves();
+          await db.saveWorkspaceState(getWorkspaceSnapshotForSave());
+          await windowApi.getCurrentWindow().close();
+        } catch (error) {
+          console.warn('[InkFlow] Fermeture impossible', error);
+          showToast('Impossible de fermer InkFlow.', 'error');
+          closeButton.disabled = false;
+        }
+      });
+    } else if (closeButton) {
+      closeButton.title = 'Revenir à la note';
+      closeButton.setAttribute('aria-label', 'Revenir à la note');
+      closeButton.addEventListener('click', closeFilesPage);
+    }
     document.getElementById('btnFilesOpenSettings')?.addEventListener('click', () => openAppSettingsModal());
     document.getElementById('btnFilesReturnToCanvas')?.addEventListener('click', closeFilesPage);
     document.getElementById('btnFilesCloudBackup')?.addEventListener('click', () => openCloudBackupModal());
