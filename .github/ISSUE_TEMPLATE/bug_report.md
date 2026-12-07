@@ -1,6 +1,6 @@
 ---
 name: Signaler un bug
-about: Signaler un problème dans Plume Studio Pro
+about: Signaler un problème dans InkFlow
 title: "[Bug] "
 labels: bug
 ---

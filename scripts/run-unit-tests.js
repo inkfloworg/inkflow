@@ -569,8 +569,9 @@ function createAppSandbox(localStorage = { getItem: () => null, setItem: () => {
  * pile d'appels. Les minuteries Détente d'au moins `holdFrom` ms sont retenues (jamais lancées toutes seules) :
  * le test les déclenche à la main avec fireDetente(), ce qui évite d'attendre 1,5 s puis 4 s en vrai.
  */
-function createTimerTracker({ holdFrom = 1000 } = {}) {
+function createTimerTracker({ holdFrom = 1000, minified = false } = {}) {
   const DETENTE_FRAME = /Detente|Roulette|Blackjack|^tick$|^(bj|rl|dj|wf|pl|sc|dc)[A-Z]/;
+  const DETENTE_MINIFIED_DELAYS = new Set([1500, 4000, 10 * 60 * 1000]);
   const tracker = { timeouts: [], intervals: [], rafs: [], held: new Map(), detente: { timeouts: [], intervals: [], rafs: [] } };
   let fakeHandle = 1e9;
   const frames = () => {
@@ -582,7 +583,10 @@ function createTimerTracker({ holdFrom = 1000 } = {}) {
   };
   const detenteFrame = (list) => list.find((f) => DETENTE_FRAME.test(f)) || null;
   tracker.setTimeout = (fn, ms, ...args) => {
-    const origin = detenteFrame(frames());
+    let origin = detenteFrame(frames());
+    if (!origin && minified && DETENTE_MINIFIED_DELAYS.has(ms || 0)) {
+      origin = 'minified:scheduleDetenteBonsStart';
+    }
     const rec = { delay: ms || 0, origin };
     tracker.timeouts.push(rec);
     if (origin) {
@@ -1652,9 +1656,9 @@ async function runTests() {
   });
 
   // ------------------------------------------------------------------------
-  // TEST 7 : Rendu Double Canvas (60/120 FPS) & Sauvegarde différée (Debounce 500 ms)
+  // TEST 7 : Rendu Double Canvas (adaptatif) & Sauvegarde différée (Debounce 500 ms)
   // ------------------------------------------------------------------------
-  await runStep('Test 7 : Rendu Double Canvas 60/120 FPS (trait long 500 pts O(1) incrémental + pan cache bitmap + Debounce 500 ms)', async () => {
+  await runStep('Test 7 : Rendu Double Canvas adaptatif (trait long 500 pts O(1) incrémental + pan cache bitmap + Debounce 500 ms)', async () => {
     const page = api.getActivePage();
     assert.ok(page, 'Une page active doit exister');
     assert.equal(api.SAVE_DEBOUNCE_DELAY_MS, 500, 'Le délai de debounce IndexedDB doit être exactement de 500 ms');
@@ -3146,8 +3150,8 @@ async function runTests() {
   // ------------------------------------------------------------------------
   // TEST 19 : Fluidité globale maximale (cache bitmap #pdfBgCanvas en Pan, Lasso Move O(1) sans recalcul Path2D & sauvegarde non-bloquante)
   // ------------------------------------------------------------------------
-  await runStep('Test 19 : Fluidité globale 120 FPS (pdfBgCache Pan O(1), Lasso Move O(1) par séparation de calques & miniatures async)', async () => {
-    const nbRes = await api.createNotebookProgrammatically('Perf Globale 120FPS', 'dotted', '#0072ce');
+  await runStep('Test 19 : Fluidité globale adaptative (pdfBgCache Pan O(1), Lasso Move O(1) par séparation de calques & miniatures async)', async () => {
+    const nbRes = await api.createNotebookProgrammatically('Perf Globale Adaptative', 'dotted', '#0072ce');
     const nb = nbRes.notebook;
     const pg = nbRes.firstPage;
     try {
@@ -4525,8 +4529,9 @@ async function runTests() {
     };
 
     // ---- Démarrage avec des achats déjà faits : appliqués sans ouvrir Détente ----
+    const isMinifiedTarget = !fs.readFileSync(resolveAppTargetPath(path.resolve(__dirname, '..')), 'utf8').includes('function scheduleDetenteBonsStart');
     const { store, ls } = makeStore();
-    const tracker = createTimerTracker();
+    const tracker = createTimerTracker({ minified: isMinifiedTarget });
     const app = createAppSandbox(ls, { templateMode: true, timers: tracker, globals });
     const api2 = app.__plumeStudioApi;
     await api2.waitForInitialDbLoad();
@@ -4543,6 +4548,7 @@ async function runTests() {
     assert.equal(tracker.detente.intervals.length, 0, 'Aucun setInterval Détente au démarrage');
     assert.equal(tracker.detente.timeouts.length, 1, 'Une seule minuterie Détente au démarrage : le départ différé des bons du banquier');
     assert.match(tracker.detente.timeouts[0].origin, /scheduleDetenteBonsStart/);
+    assert.equal(tracker.detente.timeouts[0].delay, 1500);
     assert.equal(githubCalls.length, 0, 'Aucune requête réseau au démarrage');
 
     // Achats : appliqués sans ouvrir Détente
@@ -4606,7 +4612,7 @@ async function runTests() {
 
     // ---- Détente en pause : rien ne se construit, mais les achats restent appliqués ----
     const paused = makeStore({ 'inkflow.detente.enabled': 'false' });
-    const pausedTracker = createTimerTracker();
+    const pausedTracker = createTimerTracker({ minified: isMinifiedTarget });
     const pausedApp = createAppSandbox(paused.ls, { templateMode: true, timers: pausedTracker, globals });
     await pausedApp.__plumeStudioApi.waitForInitialDbLoad();
     assert.equal(pausedTracker.detente.timeouts.length + pausedTracker.detente.intervals.length + pausedTracker.detente.rafs.length, 0, 'En pause, aucune minuterie Détente');
@@ -4619,7 +4625,7 @@ async function runTests() {
 
     // ---- Ouverture avant le départ différé des bons : un seul sondage, tout de suite ----
     const early = makeStore();
-    const earlyTracker = createTimerTracker();
+    const earlyTracker = createTimerTracker({ minified: isMinifiedTarget });
     githubCalls.length = 0;
     const earlyApp = createAppSandbox(early.ls, { templateMode: true, timers: earlyTracker, globals });
     await earlyApp.__plumeStudioApi.waitForInitialDbLoad();

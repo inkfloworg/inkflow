@@ -1843,7 +1843,7 @@
         }
         if (addedCount > 0 || connChanged) renderActiveCanvasOnly();
       } else if (addedCount > 0) {
-        // Rendu incrémental O(1) à 60/120 FPS : ne dessine que la queue du trait en cours sur #activeInkCanvas
+        // Rendu incrémental O(1) adaptatif : ne dessine que la queue du trait en cours sur #activeInkCanvas
         renderActiveCanvasOnly();
       }
     } else if (state.tool === 'tape') {

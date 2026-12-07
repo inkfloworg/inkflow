@@ -101,7 +101,7 @@
   }
 
   // File asynchrone prioritaire : rend les miniatures pendant les temps libres du thread principal
-  // et cède immédiatement la priorité dès qu'un trait au stylet ou un Pan est actif (120 Hz protégé).
+  // et cède immédiatement la priorité dès qu'un trait au stylet ou un Pan est actif (fréquence d'affichage protégée).
   const asyncThumbQueue = [];
   const asyncThumbQueuedIds = new Set();
   const asyncThumbStats = { scheduled: 0, completed: 0, deferredForStylus: 0, usedOffscreen: typeof OffscreenCanvas !== 'undefined' };

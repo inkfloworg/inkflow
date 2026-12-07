@@ -15239,7 +15239,7 @@ svg.bj-card.back .card-hatch {
 }
 
 /* ============================================================================
-   OPTIMISATION GPU PLEIN ÉCRAN & TRACÉ / GOMME EN DIRECT (60 / 120 FPS)
+   OPTIMISATION GPU PLEIN ÉCRAN & TRACÉ / GOMME EN DIRECT (RENDU ADAPTATIF)
    Désactive les passes de flou gaussien DirectComposition/WebView2 (backdrop-filter)
    au-dessus du triple canvas plein écran ou pendant une interaction stylet/gomme/pan,
    en basculant sur des surfaces haute opacité sans coût de lecture VRAM par frame.

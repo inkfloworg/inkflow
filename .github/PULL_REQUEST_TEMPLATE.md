@@ -11,6 +11,7 @@
 
 ## Vérifications effectuées
 
-- [ ] `npm test` passe (9/9 tests unitaires & benchmarks 60/120 FPS)
+- [ ] `npm run build:app` exécuté si `src/` a été modifié (`app.js` synchronisé)
+- [ ] `npm test` et `npm run test:dist` passent (tests unitaires & benchmarks de fluidité)
 - [ ] `npm run verify:webview2` passe (4/4 vérifications)
 - [ ] Aucun lien CDN externe ajouté (100 % hors-ligne préservé)

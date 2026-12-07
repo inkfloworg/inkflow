@@ -1,6 +1,6 @@
 ---
 name: Proposer une fonctionnalité
-about: Suggérer une amélioration pour Plume Studio Pro
+about: Suggérer une amélioration pour InkFlow
 title: "[Feature] "
 labels: enhancement
 ---

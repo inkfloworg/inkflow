@@ -16,7 +16,8 @@
 - **Cartes de texte clavier** (`.world-text-card`), éditeur LaTeX avec aperçu direct, reconnaissance manuscrite (texte & équations).
 - **PDF 100 % hors-ligne** : import via `pdfjs-dist` (worker local), rendu HiDPI verrouillé sur `#pdfBgCanvas` avec Lazy Loading `{k-1, k, k+1}` en RAM, binaire PDF stocké séparément dans IndexedDB, import sans plafond de pages, erreurs de fichiers vides ou corrompus affichées via `#pdfImportErrorBanner`, export vectoriel annoté via `pdf-lib`.
 
-## Architecture Performance 60/120 FPS (règles critiques)
+## Architecture Performance & rendu adaptatif (règles critiques)
+- L'application adapte automatiquement son rendu à la fréquence d'affichage de l'écran.
 - **Triple canvas** :
   - `#pdfBgCanvas` (fond + PDF verrouillé),
   - `#inkCanvas` (statique + cache bitmap `staticInkCache` avec marge 420 px → Pan en 1 seul `ctx.drawImage` à ~0.15 ms/frame),
@@ -33,13 +34,16 @@
 - La clé privée reste hors dépôt (`Documents\InkFlow-banquier\cle-privee-bons.pem`) : ne jamais la lire dans une réponse, la copier ou la commiter.
 
 ## Vérifications obligatoires après chaque modification
-- `npm test` (11/11 tests unitaires + benchmarks 60/120 FPS + Google Drive / hors connexion)
+- `npm run build:app` (si `src/` a été modifié : régénère `app.js` à commiter avec les sources)
+- `npm test` (tests unitaires (39/39) + benchmarks de fluidité + Google Drive / hors connexion)
+- `npm run build:dist` puis `npm run test:dist` (validation du bundle minifié pour Tauri v2)
 - `npm run verify:webview2` (4/4 vérifications PDF.js local, stylet, Tauri v2 IPC)
-- `npm run tauri:build` (génération du `.exe` natif Windows)
+- `npm run tauri:build` (génération du `.exe` natif Windows sous Windows ou cross-compilation avec SDK xwin configuré)
 - Zéro dépendance CDN externe ; utiliser `() => ...` dans `.replace()` lors du bundling HTML autonome.
 
 ## Synchronisation GitHub obligatoire (à chaque tâche)
 - À la fin de **chaque tâche**, vérifier impérativement l'état du dépôt Git et du remote GitHub (`git fetch origin`, `git status -sb`, comparaison `HEAD` vs `origin/main`).
+- `main` est protégée contre les force pushes et la suppression : les commits et pushes directs des mainteneurs et agents autorisés y restent permis. Ne jamais réécrire l'historique ni exécuter `git push --force`.
 - Commiter toutes les modifications de la tâche avec un message clair et effectuer `git push origin main` (ne jamais laisser de modifications ou de commits non poussés à la fin d'une tâche).
 - Confirmer dans le compte-rendu final que le dépôt GitHub est synchronisé (branche, hash du dernier commit, `working tree clean`).
 - Note Windows : si `git` n'est pas dans le `PATH` du terminal, utiliser `"C:\Program Files\Git\cmd\git.exe"`.

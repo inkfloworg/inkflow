@@ -1447,7 +1447,7 @@
   }
 
   /**
-   * Rendu ultra-léger (60/120 FPS) du calque actif (#activeInkCanvas) uniquement.
+   * Rendu ultra-léger et adaptatif à la fréquence d'affichage du calque actif (#activeInkCanvas) uniquement.
    * Utilise le rendu incrémental O(1) pour les traits au stylet afin qu'un long trait n'accumule aucun délai.
    */
   function drawShapeConnectionGuides(targetCtx) {
@@ -2323,7 +2323,7 @@
       baseSet = new Set(state.selectedIds.shapes);
     }
     if (!baseSet || baseSet.size === 0) return null;
-    // Inclut également les connecteurs reliés aux formes déplacées pour qu'ils restent fluides à 120 FPS sur #activeInkCanvas
+    // Inclut également les connecteurs reliés aux formes déplacées pour qu'ils restent fluides de façon adaptative sur #activeInkCanvas
     for (let i = 0; i < page.shapes.length; i++) {
       const sh = page.shapes[i];
       if (baseSet.has(sh.id)) continue;
@@ -2840,7 +2840,7 @@
       ? stackForElements.items.some((it) => ((it.page.strokes && it.page.strokes.length) || (it.page.shapes && it.page.shapes.length) || (it.page.tapes && it.page.tapes.length)) > 0)
       : ((page.strokes && page.strokes.length) || (page.shapes && page.shapes.length) || (page.tapes && page.tapes.length)) > 0;
 
-    // Pendant un zoom actif : blitte instantanément le cache bitmap redimensionné (0.05 ms, 120 FPS) au lieu de reconstruire un énorme canvas hors-écran à chaque cran de molette/pincement
+    // Pendant un zoom actif : blitte instantanément le cache bitmap redimensionné (rendu adaptatif) au lieu de reconstruire un énorme canvas hors-écran à chaque cran de molette/pincement
     if (isZoomInteracting && bgCtx && activeCtx && hasElements && !hasAnyLassoSelection()) {
       if (
         staticInkCache.valid &&

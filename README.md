@@ -6,7 +6,8 @@ Application de prise de notes manuscrites **100 % locale et hors-ligne** (Window
 
 ## ✨ Fonctionnalités principales
 
-- **Rendu ultra-fluide 60/120 FPS** :
+- **Rendu fluide et adaptatif** :
+  - L'application s'adapte automatiquement à la fréquence d'affichage de l'écran.
   - Architecture triple canvas (`#pdfBgCanvas` fond verrouillé + `#inkCanvas` calque statique avec cache bitmap + `#activeInkCanvas` rendu incrémental $O(1)$ sans latence même sur les traits très longs).
   - Support natif du stylet Windows Ink (`PointerEvent`, pression dynamique, `getCoalescedEvents`).
   - **Boutons latéraux du stylet** : gomme temporaire (maintien = gomme, relâchement = retour au stylo) et **lasso temporaire** sur le 2e bouton.
@@ -98,13 +99,13 @@ Le fichier [`mcp.json`](mcp.json) permet également de brancher directement le s
 
 ---
 
-## 🤝 Collaboration & Accès restreint sur GitHub
+## 🤝 Collaboration & Workflow GitHub
 
-Pour partager l'avancement uniquement avec les personnes que vous autorisez :
+Le dépôt [`inkfloworg/inkflow`](https://github.com/inkfloworg/inkflow) est public sous l'organisation `inkfloworg` :
 
-1. Créez le dépôt en mode **Privé (`Private`)** sur GitHub.
-2. Ajoutez vos collaborateurs dans **Settings → Collaborators → Add people**.
-3. Consultez [`CONTRIBUTING.md`](CONTRIBUTING.md) pour le workflow branches / Pull Requests et les vérifications CI automatiques.
+1. **Propriétaires / mainteneurs** : travail et pushes directs autorisés sur `main` (protégée contre les *force pushes* et la suppression).
+2. **Contributeurs externes** : passez par un fork et ouvrez une **Pull Request** vers `main`.
+3. Consultez [`CONTRIBUTING.md`](CONTRIBUTING.md) pour les vérifications CI automatiques et [`SECURITY.md`](SECURITY.md) pour la politique de sécurité.
 
 ---
 
@@ -121,12 +122,12 @@ Pour partager l'avancement uniquement avec les personnes que vous autorisez :
 ├── scripts/
 │   ├── build-app.js             # Assemblage modulaire src/ -> app.js
 │   ├── prepare-dist.js          # Préparation & minification esbuild -> dist/
-│   ├── run-unit-tests.js        # Suite de tests unitaires & benchmarks 60/120 FPS
+│   ├── run-unit-tests.js        # Suite de tests unitaires & benchmarks de fluidité
 │   ├── verify-webview2-pdf-stylus.js
 │   ├── tauri-runner.js          # Build Tauri v2
 │   └── rea-cli.js               # Lanceur Reverse Engineer Anything (REA)
 ├── .agents/skills/reverse-engineer-anything/  # Skill REA pour agents IA
-├── .github/workflows/ci.yml     # Intégration Continue (tests source + dist + cargo check Windows)
+├── .github/workflows/ci.yml     # Intégration Continue (tests source + dist + vérification Rust/Tauri)
 └── mcp.json                     # Configuration MCP pour REA
 ```
 
