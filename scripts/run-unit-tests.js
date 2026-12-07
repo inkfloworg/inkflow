@@ -1625,21 +1625,21 @@ async function runTests() {
           timeStamp: 4000 + i * 4
         };
       });
-      function record(zoom, pointerId) {
+      function record(zoom, pointerId, events = inputs) {
         Object.assign(st, { zoom, panX: 0, panY: 0 });
         const pen = { pointerId, pointerType: 'pen', button: 0, buttons: 1, preventDefault() {} };
-        api.handlePointerDown({ ...pen, ...inputs[0] });
-        for (let i = 1; i < inputs.length; i += 4) {
-          const batch = inputs.slice(i, i + 4).map((point) => ({ ...pen, ...point }));
+        api.handlePointerDown({ ...pen, ...events[0] });
+        for (let i = 1; i < events.length; i += 4) {
+          const batch = events.slice(i, i + 4).map((point) => ({ ...pen, ...point }));
           api.handlePointerMove({ ...batch[batch.length - 1], getCoalescedEvents: () => batch });
         }
-        api.handlePointerUpOrCancel({ ...pen, ...inputs[inputs.length - 1], buttons: 0, pressure: 0 });
+        api.handlePointerUpOrCancel({ ...pen, ...events[events.length - 1], buttons: 0, pressure: 0 });
         return firstPage.strokes[firstPage.strokes.length - 1].points;
       }
 
       const atNormalZoom = record(1, 971);
       assert.ok(atNormalZoom.length > 12, 'La courbe doit conserver suffisamment de points');
-      for (const [zoom, pointerId] of [[0.35, 972], [2, 973]]) {
+      for (const [zoom, pointerId] of [[0.85, 972], [2, 973]]) {
         const points = record(zoom, pointerId);
         assert.equal(points.length, atNormalZoom.length, `Le filtrage doit conserver les mêmes points au zoom ${zoom}`);
         points.forEach((point, i) => {
@@ -1648,7 +1648,53 @@ async function runTests() {
             `Le point ${i} doit suivre la même courbe en pixels écran au zoom ${zoom}`);
         });
       }
-      return 'Même courbe écran au stylet à 35 %, 100 % et 200 %, avec événements coalescés.';
+      const noisyLine = Array.from({ length: 49 }, (_, i) => ({
+        clientX: 200 + i * 1.4,
+        clientY: 210 + (i === 0 || i === 48 ? 0 : (i % 2 ? 1 : -1)),
+        pressure: 0.55,
+        timeStamp: 5000 + i * 4
+      }));
+      const normalLine = record(1, 974, noisyLine);
+      const distantLine = record(0.35, 975, noisyLine);
+      const wobble = (points, zoom) =>
+        Math.max(...points.slice(5, -4).map((p) => Math.abs(p.y * zoom - 210)));
+      const normalWobble = wobble(normalLine, 1);
+      const distantWobble = wobble(distantLine, 0.35);
+      assert.ok(distantWobble < normalWobble * 0.5,
+        `Les micro-oscillations dézoomées doivent être réduites (${distantWobble.toFixed(3)} / ${normalWobble.toFixed(3)} px)`);
+      assert.ok(distantLine.length >= normalLine.length, 'Le trait dézoomé doit conserver les points fins');
+
+      const smallLoop = (jitter) => Array.from({ length: 49 }, (_, i) => {
+        const angle = i * Math.PI / 24;
+        const offset = i === 0 || i === 48 ? 0 : (i % 2 ? jitter : -jitter);
+        return {
+          clientX: 220 + (9 + offset) * Math.cos(angle),
+          clientY: 210 + (7 + offset) * Math.sin(angle),
+          pressure: 0.55,
+          timeStamp: 6000 + i * 8
+        };
+      });
+      function loopNoise(zoom, pointerId) {
+        const clean = record(zoom, pointerId, smallLoop(0));
+        const noisy = record(zoom, pointerId + 1, smallLoop(1));
+        const cleanInPixels = clean.map((p) => ({ x: p.x * zoom, y: p.y * zoom }));
+        const interior = noisy.slice(4, -4);
+        return interior.reduce((sum, p) => {
+          const point = { x: p.x * zoom, y: p.y * zoom };
+          return sum + Math.min(...cleanInPixels.slice(1).map((next, i) => {
+            const prev = cleanInPixels[i];
+            const dx = next.x - prev.x, dy = next.y - prev.y;
+            const projection = ((point.x - prev.x) * dx + (point.y - prev.y) * dy) / (dx * dx + dy * dy || 1);
+            const t = Math.max(0, Math.min(1, projection));
+            return Math.hypot(point.x - (prev.x + t * dx), point.y - (prev.y + t * dy));
+          }));
+        }, 0) / interior.length;
+      }
+      const normalLoop = loopNoise(1, 976);
+      const distantLoop = loopNoise(0.35, 978);
+      assert.ok(distantLoop < normalLoop * 0.75,
+        `Une petite boucle dézoomée doit suivre la courbe de référence (${distantLoop.toFixed(3)} / ${normalLoop.toFixed(3)} px)`);
+      return `Courbes stables au zoom et micro-oscillations dézoomées réduites de ${normalWobble.toFixed(3)} à ${distantWobble.toFixed(3)} px.`;
     } finally {
       Object.assign(st, before);
       await api.deleteNotebookById(notebook.id);
