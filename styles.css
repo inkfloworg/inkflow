@@ -15090,23 +15090,28 @@ svg.bj-card.back .card-hatch {
 }
 
 @supports (appearance: base-select) and selector(::picker(select)) {
-  #settingsWritingAdvance,
-  #settingsWritingAdvance::picker(select) {
+  select:not([multiple], [size]:not([size="1"])),
+  select:not([multiple], [size]:not([size="1"]))::picker(select) {
     appearance: base-select;
   }
 
-  #settingsWritingAdvance {
-    gap: 12px;
-    padding-inline: 12px;
+  select:not([multiple], [size]:not([size="1"])) {
+    gap: 8px;
   }
 
-  #settingsWritingAdvance::picker-icon {
+  select:not([multiple], [size]:not([size="1"])):focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+  }
+
+  select:not([multiple], [size]:not([size="1"]))::picker-icon {
     color: var(--text-secondary);
   }
 
-  #settingsWritingAdvance::picker(select) {
+  select:not([multiple], [size]:not([size="1"]))::picker(select) {
     margin-block: 6px;
     padding: 5px;
+    max-inline-size: calc(100dvw - 16px);
     border: 1px solid var(--border-color);
     border-radius: 14px;
     background: var(--surface-panel-solid);
@@ -15114,24 +15119,24 @@ svg.bj-card.back .card-hatch {
     box-shadow: var(--shadow-popover);
   }
 
-  #settingsWritingAdvance option {
+  select:not([multiple], [size]:not([size="1"])) option {
     gap: 8px;
     padding: 8px 10px;
     border-radius: 8px;
-    cursor: pointer;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
-  #settingsWritingAdvance option:checked {
+  select:not([multiple], [size]:not([size="1"])) option:checked {
     background: var(--accent-primary-soft);
     font-weight: 700;
   }
 
-  #settingsWritingAdvance option:hover,
-  #settingsWritingAdvance option:focus-visible {
+  select:not([multiple], [size]:not([size="1"])) option:enabled:is(:hover, :focus-visible) {
     background: var(--surface-hover);
   }
 
-  #settingsWritingAdvance option:checked::checkmark {
+  select:not([multiple], [size]:not([size="1"])) option:checked::checkmark {
     color: var(--accent-primary);
   }
 }
