@@ -3526,8 +3526,8 @@ npm run build:linux  # Exporter en .AppImage / .deb</pre>
         </div>
       </div>
       <div class="form-field">
-        <label>Symbole du dossier</label>
-        <div class="gn-folder-symbols-grid" id="folderSymbolPills">
+        <label id="folderSymbolsLabel">Symbole du dossier</label>
+        <div class="gn-folder-symbols-grid" id="folderSymbolPills" role="group" aria-labelledby="folderSymbolsLabel">
           <button class="gn-symbol-pill active" data-folder-icon="folder" title="Dossier">📁</button>
           <button class="gn-symbol-pill" data-folder-icon="book" title="Cours / Livre">📘</button>
           <button class="gn-symbol-pill" data-folder-icon="atom" title="Sciences / Physique">⚛</button>
@@ -3537,7 +3537,31 @@ npm run build:linux  # Exporter en .AppImage / .deb</pre>
           <button class="gn-symbol-pill" data-folder-icon="briefcase" title="Projets / Travail">💼</button>
           <button class="gn-symbol-pill" data-folder-icon="star" title="Important">★</button>
           <button class="gn-symbol-pill" data-folder-icon="music" title="Musique">𝄞</button>
+          <button type="button" class="gn-symbol-pill" data-folder-icon="science" title="Chimie" aria-label="Chimie"></button>
+          <button type="button" class="gn-symbol-pill" data-folder-icon="art" title="Arts" aria-label="Arts"></button>
+          <button type="button" class="gn-symbol-pill" data-folder-icon="globe" title="Géographie" aria-label="Géographie"></button>
+          <button type="button" class="gn-symbol-pill" data-folder-icon="history" title="Histoire" aria-label="Histoire"></button>
+          <button type="button" class="gn-symbol-pill" data-folder-icon="language" title="Langues" aria-label="Langues"></button>
+          <button type="button" class="gn-symbol-pill" data-folder-icon="writing" title="Écriture" aria-label="Écriture"></button>
+          <button type="button" class="gn-symbol-pill" data-folder-icon="ruler" title="Géométrie" aria-label="Géométrie"></button>
+          <button type="button" class="gn-symbol-pill" data-folder-icon="heart" title="Santé" aria-label="Santé"></button>
+          <button type="button" class="gn-symbol-pill" data-folder-icon="medical" title="Médecine" aria-label="Médecine"></button>
+          <button type="button" class="gn-symbol-pill" data-folder-icon="leaf" title="Nature" aria-label="Nature"></button>
+          <button type="button" class="gn-symbol-pill" data-folder-icon="camera" title="Photographie" aria-label="Photographie"></button>
+          <button type="button" class="gn-symbol-pill" data-folder-icon="film" title="Cinéma" aria-label="Cinéma"></button>
+          <button type="button" class="gn-symbol-pill" data-folder-icon="sport" title="Sport" aria-label="Sport"></button>
+          <button type="button" class="gn-symbol-pill" data-folder-icon="game" title="Jeux" aria-label="Jeux"></button>
+          <button type="button" class="gn-symbol-pill" data-folder-icon="travel" title="Voyages" aria-label="Voyages"></button>
+          <button type="button" class="gn-symbol-pill" data-folder-icon="home" title="Maison" aria-label="Maison"></button>
+          <button type="button" class="gn-symbol-pill" data-folder-icon="calendar" title="Agenda" aria-label="Agenda"></button>
+          <button type="button" class="gn-symbol-pill" data-folder-icon="checklist" title="Tâches" aria-label="Tâches"></button>
         </div>
+        <button type="button" class="btn-secondary gn-folder-photo-btn" id="btnImportFolderPhoto" aria-describedby="folderPhotoImportStatus">
+          <span class="gn-folder-photo-preview" aria-hidden="true"></span>
+          <span class="gn-folder-photo-label">Importer une photo</span>
+        </button>
+        <input type="file" id="inputFolderPhoto" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif" hidden />
+        <p id="folderPhotoImportStatus" class="gn-folder-photo-status" role="status"></p>
       </div>
       <div class="modal-actions">
         <button class="btn-secondary" id="btnCancelFolderCustomizeModal">Annuler</button>

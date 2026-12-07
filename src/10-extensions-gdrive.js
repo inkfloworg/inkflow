@@ -1748,6 +1748,61 @@
   }
   let setCloudBackupTabRef = null;
 
+  let folderPhotoImportVersion = 0;
+
+  function setFolderModalColor(hex) {
+    state.folderModalColor = hex;
+    document.querySelectorAll('#folderColorSwatches [data-folder-color]').forEach((swatch) => {
+      const selected = swatch.dataset.folderColor === hex;
+      swatch.classList.toggle('active', selected);
+      swatch.setAttribute('aria-pressed', String(selected));
+    });
+  }
+
+  function setFolderModalIcon(icon) {
+    state.folderModalIcon = icon;
+    document.querySelectorAll('#folderSymbolPills [data-folder-icon]').forEach((pill) => {
+      const selected = pill.dataset.folderIcon === icon;
+      pill.classList.toggle('active', selected);
+      pill.setAttribute('aria-pressed', String(selected));
+    });
+    const photoButton = document.getElementById('btnImportFolderPhoto');
+    const hasPhoto = isFolderPhoto(icon);
+    photoButton.classList.toggle('active', hasPhoto);
+    photoButton.querySelector('.gn-folder-photo-preview').innerHTML = hasPhoto ? renderFolderIcon(icon) : '';
+    photoButton.querySelector('.gn-folder-photo-label').textContent = hasPhoto ? 'Changer la photo' : 'Importer une photo';
+  }
+
+  function setFolderPhotoImportStatus(message = '', pending = false) {
+    document.getElementById('folderPhotoImportStatus').textContent = message;
+    document.getElementById('btnConfirmFolderCustomizeModal').disabled = pending;
+  }
+
+  async function importFolderPhoto(file) {
+    const version = ++folderPhotoImportVersion;
+    setFolderPhotoImportStatus('Chargement de la photo…', true);
+    const url = URL.createObjectURL(file);
+    try {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      if (version !== folderPhotoImportVersion) return;
+      const scale = Math.min(1, 96 / Math.max(image.naturalWidth, image.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+      const icon = canvas.toDataURL('image/png');
+      if (!isFolderPhoto(icon)) throw new Error('Photo de dossier invalide');
+      setFolderModalIcon(icon);
+      setFolderPhotoImportStatus();
+    } catch (_) {
+      if (version === folderPhotoImportVersion) setFolderPhotoImportStatus('Impossible de lire cette image.');
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
   function openFolderCustomizeModal(existingFolder = null) {
     const modal = document.getElementById('modalFolderCustomize');
     const titleEl = document.getElementById('modalFolderCustomizeTitle');
@@ -1779,17 +1834,16 @@
     }
 
     state.editingFolderId = existingFolder ? existingFolder.id : null;
-    state.folderModalColor = existingFolder ? (existingFolder.color || '#0072ce') : '#0072ce';
-    state.folderModalIcon = existingFolder ? (existingFolder.icon || 'folder') : 'folder';
+    ++folderPhotoImportVersion;
+    setFolderPhotoImportStatus();
+    const color = normalizeHexColor(existingFolder?.color) || '#0072ce';
+    addCustomSwatchToModalGroup('folderColorSwatches', 'data-folder-color', color, setFolderModalColor);
+    const storedIcon = existingFolder?.icon;
+    const icon = storedIcon === 'math' ? 'calc' : storedIcon;
+    setFolderModalIcon(isFolderPhoto(icon) || Object.hasOwn(FOLDER_ICON_SVGS, icon) ||
+      Object.hasOwn(EXTRA_FOLDER_ICONS, icon) ? icon : 'folder');
     if (titleEl) titleEl.textContent = existingFolder ? 'Personnaliser le dossier' : 'Nouveau dossier';
     nameInput.value = existingFolder ? existingFolder.name : 'Nouveau dossier';
-
-    document.querySelectorAll('#folderColorSwatches [data-folder-color]').forEach((sw) => {
-      sw.classList.toggle('active', sw.dataset.folderColor.toLowerCase() === state.folderModalColor.toLowerCase());
-    });
-    document.querySelectorAll('#folderSymbolPills [data-folder-icon]').forEach((pill) => {
-      pill.classList.toggle('active', pill.dataset.folderIcon === state.folderModalIcon);
-    });
 
     modal.classList.remove('hidden');
     setTimeout(() => { nameInput.focus(); nameInput.select(); }, 20);
@@ -1798,6 +1852,7 @@
   function closeFolderCustomizeModal() {
     const modal = document.getElementById('modalFolderCustomize');
     if (modal) modal.classList.add('hidden');
+    ++folderPhotoImportVersion;
     state.editingFolderId = null;
   }
 
@@ -2217,7 +2272,7 @@
       const counts = getFolderItemCounts(folder.id);
       const countText = formatFolderItemCountLabel(counts);
       const color = folder.color || '#0072ce';
-      const iconSvg = getFolderIconSvg(folder.icon || 'folder');
+      const iconMarkup = renderFolderIcon(folder.icon);
       const el = document.createElement('div');
       el.className = `${isGrid ? 'gn-file-card' : 'gn-file-row'} gn-file-folder${isSelected ? ' selected' : ''}`;
       el.draggable = !isTrash && !state.filesPageSelectMode;
@@ -2228,7 +2283,7 @@
           ${!isTrash ? `<button class="gn-card-star-btn${folder.starred ? ' starred' : ''}" type="button" data-f-act="star" title="Favori">${folder.starred ? '★' : '☆'}</button>` : ''}
           <div class="gn-folder-visual">
             <div class="gn-folder-shape" style="--gn-folder-color:${escapeHtml(color)}">
-              <span class="gn-folder-watermark">${iconSvg}</span>
+              <span class="gn-folder-watermark">${iconMarkup}</span>
             </div>
           </div>
           <div class="gn-card-footer">
@@ -2242,7 +2297,7 @@
       } else {
         el.innerHTML = `
           ${state.filesPageSelectMode ? `<span class="gn-card-check" style="position:static;">${isSelected ? '✓' : ''}</span>` : ''}
-          <div class="gn-row-icon" style="background:${escapeHtml(color)}">${iconSvg}</div>
+          <div class="gn-row-icon" style="background:${escapeHtml(color)}">${iconMarkup}</div>
           <div class="gn-row-main">
             <div class="gn-card-title">${escapeHtml(folder.name)}</div>
             <div class="gn-card-sub">${escapeHtml(countText)}</div>

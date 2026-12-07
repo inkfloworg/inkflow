@@ -1196,7 +1196,7 @@
       return true;
     }
     detenteState.unlocked.push(id);
-    if (item.kind === 'theme') detenteState.theme = id;
+    if (item.kind === 'theme') applyDetenteThemeSelection(id);
     if (item.kind === 'bar') detenteState.bar = id;
     detenteAddBalance(-item.price);
     detenteLog(`Boutique : ${item.label}`, -item.price);
@@ -1239,11 +1239,18 @@
     setTimeout(() => bal.classList.remove('spent'), 700);
   }
 
-  function setDetenteTheme(id) {
-    if (id !== 'default' && !isDetenteUnlocked(id)) return;
+  function applyDetenteThemeSelection(id) {
     detenteState.theme = id;
+    persoState.accentColor = PERSO_DEFAULT_ACCENT;
+    savePersonalizationAppearance();
     saveDetenteState();
     applyDetenteTheme();
+    applyPersonalizationAppearance();
+  }
+
+  function setDetenteTheme(id) {
+    if (id !== 'default' && !isDetenteUnlocked(id)) return;
+    applyDetenteThemeSelection(id);
     renderDetenteShop();
   }
 
@@ -1269,9 +1276,13 @@
     return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
   }
 
+  function getActiveDetenteTheme() {
+    return DETENTE_SHOP.find((it) => it.id === detenteState.theme && it.kind === 'theme');
+  }
+
   function applyDetenteTheme() {
     let styleEl = document.getElementById('detenteThemeStyle');
-    const item = DETENTE_SHOP.find((it) => it.id === detenteState.theme && it.kind === 'theme');
+    const item = getActiveDetenteTheme();
     if (!item) {
       if (styleEl) styleEl.remove();
       return;
@@ -3565,10 +3576,7 @@
     }
 
     document.querySelectorAll('#folderColorSwatches [data-folder-color]').forEach((sw) => {
-      sw.addEventListener('click', () => {
-        state.folderModalColor = sw.dataset.folderColor || '#0072ce';
-        document.querySelectorAll('#folderColorSwatches [data-folder-color]').forEach((x) => x.classList.toggle('active', x === sw));
-      });
+      sw.addEventListener('click', () => setFolderModalColor(sw.dataset.folderColor));
     });
 
     const btnAddFolderColor = document.getElementById('btnAddFolderColor');
@@ -3586,10 +3594,20 @@
     }
 
     document.querySelectorAll('#folderSymbolPills [data-folder-icon]').forEach((pill) => {
+      if (!pill.hasChildNodes()) pill.innerHTML = renderFolderIcon(pill.dataset.folderIcon);
       pill.addEventListener('click', () => {
-        state.folderModalIcon = pill.dataset.folderIcon || 'folder';
-        document.querySelectorAll('#folderSymbolPills [data-folder-icon]').forEach((x) => x.classList.toggle('active', x === pill));
+        ++folderPhotoImportVersion;
+        setFolderPhotoImportStatus();
+        setFolderModalIcon(pill.dataset.folderIcon);
       });
+    });
+
+    const folderPhotoInput = document.getElementById('inputFolderPhoto');
+    document.getElementById('btnImportFolderPhoto')?.addEventListener('click', () => folderPhotoInput?.click());
+    folderPhotoInput?.addEventListener('change', () => {
+      const file = folderPhotoInput.files?.[0];
+      folderPhotoInput.value = '';
+      if (file) importFolderPhoto(file);
     });
 
     document.getElementById('btnCloseFolderCustomizeModal')?.addEventListener('click', closeFolderCustomizeModal);

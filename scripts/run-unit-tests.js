@@ -4417,6 +4417,11 @@ async function runTests() {
     assert.deepEqual(presets.map((b) => b.dataset.detenteNb), ['nb-chimie'], 'Cahier prêt à l’emploi acheté disponible dans Nouveau cahier');
     const saved = JSON.parse(store.get('inkflow.detente.v1'));
     assert.ok(saved.seeded.includes('ink-nuit'), 'Série d’encres achetée ajoutée aux palettes au démarrage');
+    assert.equal(api2.setAppAccentColor('#0072ce'), '#0072ce');
+    assert.ok(!doc.head.children.some((element) => element.id === 'detenteThemeStyle'), 'Bleu InkFlow retire la feuille du thème Sauge');
+    const updatedShop = JSON.parse(store.get('inkflow.detente.v1'));
+    assert.equal(updatedShop.theme, 'default', 'Le bleu est conservé après redémarrage');
+    assert.ok(updatedShop.unlocked.includes('theme-sauge'), 'Le thème acheté reste disponible dans la boutique');
     assert.ok(doc.getElementById('newNotebookCostHint').textContent.includes('777'), 'Le solde s’affiche dans Nouveau cahier au démarrage');
     assert.equal(api2.getDetenteWallet().balance, 777);
     assert.ok(api2.getDetenteAccount().code, 'Le code client existe dès le démarrage');

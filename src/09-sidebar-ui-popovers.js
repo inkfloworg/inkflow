@@ -224,8 +224,25 @@
     music: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>'
   };
 
-  function getFolderIconSvg(iconKey) {
-    return FOLDER_ICON_SVGS[iconKey] || FOLDER_ICON_SVGS.folder;
+  const EXTRA_FOLDER_ICONS = {
+    globe: '🌍', history: '🏛️', language: '💬', writing: '✏️', ruler: '📐',
+    heart: '❤️', medical: '🩺', leaf: '🌿', camera: '📷', film: '🎬',
+    sport: '🏀', game: '🎮', travel: '✈️', home: '🏠', calendar: '📅', checklist: '📋'
+  };
+
+  function isFolderPhoto(icon) {
+    return typeof icon === 'string' && icon.length <= 64000 &&
+      /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(icon);
+  }
+
+  function renderFolderIcon(icon) {
+    if (isFolderPhoto(icon)) {
+      return `<img class="gn-folder-photo" src="${icon}" alt="" draggable="false">`;
+    }
+    if (Object.hasOwn(EXTRA_FOLDER_ICONS, icon)) {
+      return `<span class="gn-folder-emoji" aria-hidden="true">${EXTRA_FOLDER_ICONS[icon]}</span>`;
+    }
+    return Object.hasOwn(FOLDER_ICON_SVGS, icon) ? FOLDER_ICON_SVGS[icon] : FOLDER_ICON_SVGS.folder;
   }
 
   async function moveNotebookToTrash(nbId) {
@@ -652,7 +669,7 @@
       fCard.className = 'gn-folder-card';
       fCard.dataset.folderId = folder.id;
       fCard.innerHTML = `
-        <div class="gn-folder-icon" style="background:${folder.color || '#0072ce'};color:#ffffff;">${getFolderIconSvg(folder.icon || 'folder')}</div>
+        <div class="gn-folder-icon" style="background:${normalizeHexColor(folder.color) || '#0072ce'};color:#ffffff;">${renderFolderIcon(folder.icon)}</div>
         <div class="notebook-info">
           <div class="notebook-name">${escapeHtml(folder.name)}</div>
           <div class="notebook-meta">${countLabel}</div>
@@ -2347,13 +2364,7 @@
     }
 
     if (mode === 'folder-color') {
-      addCustomSwatchToModalGroup('folderColorSwatches', 'data-folder-color', norm, (chosenHex, btnEl) => {
-        state.folderModalColor = chosenHex;
-        const container = document.getElementById('folderColorSwatches');
-        if (container) {
-          container.querySelectorAll('[data-folder-color]').forEach((s) => s.classList.toggle('active', s === btnEl));
-        }
-      });
+      addCustomSwatchToModalGroup('folderColorSwatches', 'data-folder-color', norm, setFolderModalColor);
       if (closeAfter) closeGnColorPopover();
       else renderGnColorPopover();
       return;

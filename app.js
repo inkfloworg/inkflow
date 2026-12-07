@@ -17452,8 +17452,25 @@
     music: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>'
   };
 
-  function getFolderIconSvg(iconKey) {
-    return FOLDER_ICON_SVGS[iconKey] || FOLDER_ICON_SVGS.folder;
+  const EXTRA_FOLDER_ICONS = {
+    globe: '🌍', history: '🏛️', language: '💬', writing: '✏️', ruler: '📐',
+    heart: '❤️', medical: '🩺', leaf: '🌿', camera: '📷', film: '🎬',
+    sport: '🏀', game: '🎮', travel: '✈️', home: '🏠', calendar: '📅', checklist: '📋'
+  };
+
+  function isFolderPhoto(icon) {
+    return typeof icon === 'string' && icon.length <= 64000 &&
+      /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(icon);
+  }
+
+  function renderFolderIcon(icon) {
+    if (isFolderPhoto(icon)) {
+      return `<img class="gn-folder-photo" src="${icon}" alt="" draggable="false">`;
+    }
+    if (Object.hasOwn(EXTRA_FOLDER_ICONS, icon)) {
+      return `<span class="gn-folder-emoji" aria-hidden="true">${EXTRA_FOLDER_ICONS[icon]}</span>`;
+    }
+    return Object.hasOwn(FOLDER_ICON_SVGS, icon) ? FOLDER_ICON_SVGS[icon] : FOLDER_ICON_SVGS.folder;
   }
 
   async function moveNotebookToTrash(nbId) {
@@ -17880,7 +17897,7 @@
       fCard.className = 'gn-folder-card';
       fCard.dataset.folderId = folder.id;
       fCard.innerHTML = `
-        <div class="gn-folder-icon" style="background:${folder.color || '#0072ce'};color:#ffffff;">${getFolderIconSvg(folder.icon || 'folder')}</div>
+        <div class="gn-folder-icon" style="background:${normalizeHexColor(folder.color) || '#0072ce'};color:#ffffff;">${renderFolderIcon(folder.icon)}</div>
         <div class="notebook-info">
           <div class="notebook-name">${escapeHtml(folder.name)}</div>
           <div class="notebook-meta">${countLabel}</div>
@@ -19575,13 +19592,7 @@
     }
 
     if (mode === 'folder-color') {
-      addCustomSwatchToModalGroup('folderColorSwatches', 'data-folder-color', norm, (chosenHex, btnEl) => {
-        state.folderModalColor = chosenHex;
-        const container = document.getElementById('folderColorSwatches');
-        if (container) {
-          container.querySelectorAll('[data-folder-color]').forEach((s) => s.classList.toggle('active', s === btnEl));
-        }
-      });
+      addCustomSwatchToModalGroup('folderColorSwatches', 'data-folder-color', norm, setFolderModalColor);
       if (closeAfter) closeGnColorPopover();
       else renderGnColorPopover();
       return;
@@ -25589,6 +25600,61 @@
   }
   let setCloudBackupTabRef = null;
 
+  let folderPhotoImportVersion = 0;
+
+  function setFolderModalColor(hex) {
+    state.folderModalColor = hex;
+    document.querySelectorAll('#folderColorSwatches [data-folder-color]').forEach((swatch) => {
+      const selected = swatch.dataset.folderColor === hex;
+      swatch.classList.toggle('active', selected);
+      swatch.setAttribute('aria-pressed', String(selected));
+    });
+  }
+
+  function setFolderModalIcon(icon) {
+    state.folderModalIcon = icon;
+    document.querySelectorAll('#folderSymbolPills [data-folder-icon]').forEach((pill) => {
+      const selected = pill.dataset.folderIcon === icon;
+      pill.classList.toggle('active', selected);
+      pill.setAttribute('aria-pressed', String(selected));
+    });
+    const photoButton = document.getElementById('btnImportFolderPhoto');
+    const hasPhoto = isFolderPhoto(icon);
+    photoButton.classList.toggle('active', hasPhoto);
+    photoButton.querySelector('.gn-folder-photo-preview').innerHTML = hasPhoto ? renderFolderIcon(icon) : '';
+    photoButton.querySelector('.gn-folder-photo-label').textContent = hasPhoto ? 'Changer la photo' : 'Importer une photo';
+  }
+
+  function setFolderPhotoImportStatus(message = '', pending = false) {
+    document.getElementById('folderPhotoImportStatus').textContent = message;
+    document.getElementById('btnConfirmFolderCustomizeModal').disabled = pending;
+  }
+
+  async function importFolderPhoto(file) {
+    const version = ++folderPhotoImportVersion;
+    setFolderPhotoImportStatus('Chargement de la photo…', true);
+    const url = URL.createObjectURL(file);
+    try {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      if (version !== folderPhotoImportVersion) return;
+      const scale = Math.min(1, 96 / Math.max(image.naturalWidth, image.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+      const icon = canvas.toDataURL('image/png');
+      if (!isFolderPhoto(icon)) throw new Error('Photo de dossier invalide');
+      setFolderModalIcon(icon);
+      setFolderPhotoImportStatus();
+    } catch (_) {
+      if (version === folderPhotoImportVersion) setFolderPhotoImportStatus('Impossible de lire cette image.');
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
   function openFolderCustomizeModal(existingFolder = null) {
     const modal = document.getElementById('modalFolderCustomize');
     const titleEl = document.getElementById('modalFolderCustomizeTitle');
@@ -25620,17 +25686,16 @@
     }
 
     state.editingFolderId = existingFolder ? existingFolder.id : null;
-    state.folderModalColor = existingFolder ? (existingFolder.color || '#0072ce') : '#0072ce';
-    state.folderModalIcon = existingFolder ? (existingFolder.icon || 'folder') : 'folder';
+    ++folderPhotoImportVersion;
+    setFolderPhotoImportStatus();
+    const color = normalizeHexColor(existingFolder?.color) || '#0072ce';
+    addCustomSwatchToModalGroup('folderColorSwatches', 'data-folder-color', color, setFolderModalColor);
+    const storedIcon = existingFolder?.icon;
+    const icon = storedIcon === 'math' ? 'calc' : storedIcon;
+    setFolderModalIcon(isFolderPhoto(icon) || Object.hasOwn(FOLDER_ICON_SVGS, icon) ||
+      Object.hasOwn(EXTRA_FOLDER_ICONS, icon) ? icon : 'folder');
     if (titleEl) titleEl.textContent = existingFolder ? 'Personnaliser le dossier' : 'Nouveau dossier';
     nameInput.value = existingFolder ? existingFolder.name : 'Nouveau dossier';
-
-    document.querySelectorAll('#folderColorSwatches [data-folder-color]').forEach((sw) => {
-      sw.classList.toggle('active', sw.dataset.folderColor.toLowerCase() === state.folderModalColor.toLowerCase());
-    });
-    document.querySelectorAll('#folderSymbolPills [data-folder-icon]').forEach((pill) => {
-      pill.classList.toggle('active', pill.dataset.folderIcon === state.folderModalIcon);
-    });
 
     modal.classList.remove('hidden');
     setTimeout(() => { nameInput.focus(); nameInput.select(); }, 20);
@@ -25639,6 +25704,7 @@
   function closeFolderCustomizeModal() {
     const modal = document.getElementById('modalFolderCustomize');
     if (modal) modal.classList.add('hidden');
+    ++folderPhotoImportVersion;
     state.editingFolderId = null;
   }
 
@@ -26058,7 +26124,7 @@
       const counts = getFolderItemCounts(folder.id);
       const countText = formatFolderItemCountLabel(counts);
       const color = folder.color || '#0072ce';
-      const iconSvg = getFolderIconSvg(folder.icon || 'folder');
+      const iconMarkup = renderFolderIcon(folder.icon);
       const el = document.createElement('div');
       el.className = `${isGrid ? 'gn-file-card' : 'gn-file-row'} gn-file-folder${isSelected ? ' selected' : ''}`;
       el.draggable = !isTrash && !state.filesPageSelectMode;
@@ -26069,7 +26135,7 @@
           ${!isTrash ? `<button class="gn-card-star-btn${folder.starred ? ' starred' : ''}" type="button" data-f-act="star" title="Favori">${folder.starred ? '★' : '☆'}</button>` : ''}
           <div class="gn-folder-visual">
             <div class="gn-folder-shape" style="--gn-folder-color:${escapeHtml(color)}">
-              <span class="gn-folder-watermark">${iconSvg}</span>
+              <span class="gn-folder-watermark">${iconMarkup}</span>
             </div>
           </div>
           <div class="gn-card-footer">
@@ -26083,7 +26149,7 @@
       } else {
         el.innerHTML = `
           ${state.filesPageSelectMode ? `<span class="gn-card-check" style="position:static;">${isSelected ? '✓' : ''}</span>` : ''}
-          <div class="gn-row-icon" style="background:${escapeHtml(color)}">${iconSvg}</div>
+          <div class="gn-row-icon" style="background:${escapeHtml(color)}">${iconMarkup}</div>
           <div class="gn-row-main">
             <div class="gn-card-title">${escapeHtml(folder.name)}</div>
             <div class="gn-card-sub">${escapeHtml(countText)}</div>
@@ -28635,7 +28701,7 @@
       return true;
     }
     detenteState.unlocked.push(id);
-    if (item.kind === 'theme') detenteState.theme = id;
+    if (item.kind === 'theme') applyDetenteThemeSelection(id);
     if (item.kind === 'bar') detenteState.bar = id;
     detenteAddBalance(-item.price);
     detenteLog(`Boutique : ${item.label}`, -item.price);
@@ -28678,11 +28744,18 @@
     setTimeout(() => bal.classList.remove('spent'), 700);
   }
 
-  function setDetenteTheme(id) {
-    if (id !== 'default' && !isDetenteUnlocked(id)) return;
+  function applyDetenteThemeSelection(id) {
     detenteState.theme = id;
+    persoState.accentColor = PERSO_DEFAULT_ACCENT;
+    savePersonalizationAppearance();
     saveDetenteState();
     applyDetenteTheme();
+    applyPersonalizationAppearance();
+  }
+
+  function setDetenteTheme(id) {
+    if (id !== 'default' && !isDetenteUnlocked(id)) return;
+    applyDetenteThemeSelection(id);
     renderDetenteShop();
   }
 
@@ -28708,9 +28781,13 @@
     return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
   }
 
+  function getActiveDetenteTheme() {
+    return DETENTE_SHOP.find((it) => it.id === detenteState.theme && it.kind === 'theme');
+  }
+
   function applyDetenteTheme() {
     let styleEl = document.getElementById('detenteThemeStyle');
-    const item = DETENTE_SHOP.find((it) => it.id === detenteState.theme && it.kind === 'theme');
+    const item = getActiveDetenteTheme();
     if (!item) {
       if (styleEl) styleEl.remove();
       return;
@@ -31004,10 +31081,7 @@
     }
 
     document.querySelectorAll('#folderColorSwatches [data-folder-color]').forEach((sw) => {
-      sw.addEventListener('click', () => {
-        state.folderModalColor = sw.dataset.folderColor || '#0072ce';
-        document.querySelectorAll('#folderColorSwatches [data-folder-color]').forEach((x) => x.classList.toggle('active', x === sw));
-      });
+      sw.addEventListener('click', () => setFolderModalColor(sw.dataset.folderColor));
     });
 
     const btnAddFolderColor = document.getElementById('btnAddFolderColor');
@@ -31025,10 +31099,20 @@
     }
 
     document.querySelectorAll('#folderSymbolPills [data-folder-icon]').forEach((pill) => {
+      if (!pill.hasChildNodes()) pill.innerHTML = renderFolderIcon(pill.dataset.folderIcon);
       pill.addEventListener('click', () => {
-        state.folderModalIcon = pill.dataset.folderIcon || 'folder';
-        document.querySelectorAll('#folderSymbolPills [data-folder-icon]').forEach((x) => x.classList.toggle('active', x === pill));
+        ++folderPhotoImportVersion;
+        setFolderPhotoImportStatus();
+        setFolderModalIcon(pill.dataset.folderIcon);
       });
+    });
+
+    const folderPhotoInput = document.getElementById('inputFolderPhoto');
+    document.getElementById('btnImportFolderPhoto')?.addEventListener('click', () => folderPhotoInput?.click());
+    folderPhotoInput?.addEventListener('change', () => {
+      const file = folderPhotoInput.files?.[0];
+      folderPhotoInput.value = '';
+      if (file) importFolderPhoto(file);
     });
 
     document.getElementById('btnCloseFolderCustomizeModal')?.addEventListener('click', closeFolderCustomizeModal);
@@ -35522,7 +35606,7 @@
       const col = fld.color || '#0072ce';
       ico.style.color = col;
       ico.style.background = `${col}1c`;
-      ico.innerHTML = (typeof FOLDER_ICON_SVGS === 'object' && FOLDER_ICON_SVGS[fld.icon]) ? FOLDER_ICON_SVGS[fld.icon] : (FOLDER_ICON_SVGS.folder || '');
+      ico.innerHTML = renderFolderIcon(fld.icon);
       row.appendChild(ico);
 
       const main = document.createElement('span');
@@ -38335,7 +38419,7 @@
     const parsed = parseHexRgb(persoState.accentColor);
     const isCustom = parsed.hex !== PERSO_DEFAULT_ACCENT;
     if (typeof root.setAttribute === 'function') {
-      root.setAttribute('data-custom-accent', isCustom ? 'true' : 'false');
+      root.setAttribute('data-custom-accent', isCustom || getActiveDetenteTheme() ? 'true' : 'false');
     }
     if (root.style && typeof root.style.setProperty === 'function') {
       if (isCustom) {
@@ -38371,10 +38455,19 @@
     return persoState.themeMode;
   }
 
-  function setAppAccentColor(hexColor) {
-    persoState.accentColor = parseHexRgb(hexColor).hex;
+  function saveAppAccentColor(hex) {
+    persoState.accentColor = hex;
+    if (getActiveDetenteTheme()) {
+      detenteState.theme = 'default';
+      saveDetenteState();
+      applyDetenteTheme();
+    }
     savePersonalizationAppearance();
     applyPersonalizationAppearance();
+  }
+
+  function setAppAccentColor(hexColor) {
+    saveAppAccentColor(parseHexRgb(hexColor).hex);
     if (state.filesPageOpen && state.filesPageTab === 'personalization' && typeof renderGnFilesPage === 'function') {
       renderGnFilesPage();
     }
@@ -38398,9 +38491,7 @@
 
   function resetAllPersonalization() {
     persoState.themeMode = 'light';
-    persoState.accentColor = PERSO_DEFAULT_ACCENT;
-    savePersonalizationAppearance();
-    applyPersonalizationAppearance();
+    saveAppAccentColor(PERSO_DEFAULT_ACCENT);
 
     toolbarCustomConfig = createDefaultToolbarConfig();
     saveToolbarCustomizationConfig();
@@ -38439,7 +38530,9 @@
     loadGnCustomTemplatesStore();
 
     const curThemeMode = persoState.themeMode || 'light';
-    const curAccent = persoState.accentColor || PERSO_DEFAULT_ACCENT;
+    const curAccent = persoState.accentColor === PERSO_DEFAULT_ACCENT
+      ? getActiveDetenteTheme()?.light || PERSO_DEFAULT_ACCENT
+      : persoState.accentColor;
     const tbCfg = getToolbarCustomizationConfig();
     const tpl = state.newNotebookTemplate || {
       paperType: 'grid',

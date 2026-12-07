@@ -2344,7 +2344,7 @@
       const col = fld.color || '#0072ce';
       ico.style.color = col;
       ico.style.background = `${col}1c`;
-      ico.innerHTML = (typeof FOLDER_ICON_SVGS === 'object' && FOLDER_ICON_SVGS[fld.icon]) ? FOLDER_ICON_SVGS[fld.icon] : (FOLDER_ICON_SVGS.folder || '');
+      ico.innerHTML = renderFolderIcon(fld.icon);
       row.appendChild(ico);
 
       const main = document.createElement('span');
@@ -5157,7 +5157,7 @@
     const parsed = parseHexRgb(persoState.accentColor);
     const isCustom = parsed.hex !== PERSO_DEFAULT_ACCENT;
     if (typeof root.setAttribute === 'function') {
-      root.setAttribute('data-custom-accent', isCustom ? 'true' : 'false');
+      root.setAttribute('data-custom-accent', isCustom || getActiveDetenteTheme() ? 'true' : 'false');
     }
     if (root.style && typeof root.style.setProperty === 'function') {
       if (isCustom) {
@@ -5193,10 +5193,19 @@
     return persoState.themeMode;
   }
 
-  function setAppAccentColor(hexColor) {
-    persoState.accentColor = parseHexRgb(hexColor).hex;
+  function saveAppAccentColor(hex) {
+    persoState.accentColor = hex;
+    if (getActiveDetenteTheme()) {
+      detenteState.theme = 'default';
+      saveDetenteState();
+      applyDetenteTheme();
+    }
     savePersonalizationAppearance();
     applyPersonalizationAppearance();
+  }
+
+  function setAppAccentColor(hexColor) {
+    saveAppAccentColor(parseHexRgb(hexColor).hex);
     if (state.filesPageOpen && state.filesPageTab === 'personalization' && typeof renderGnFilesPage === 'function') {
       renderGnFilesPage();
     }
@@ -5220,9 +5229,7 @@
 
   function resetAllPersonalization() {
     persoState.themeMode = 'light';
-    persoState.accentColor = PERSO_DEFAULT_ACCENT;
-    savePersonalizationAppearance();
-    applyPersonalizationAppearance();
+    saveAppAccentColor(PERSO_DEFAULT_ACCENT);
 
     toolbarCustomConfig = createDefaultToolbarConfig();
     saveToolbarCustomizationConfig();
@@ -5261,7 +5268,9 @@
     loadGnCustomTemplatesStore();
 
     const curThemeMode = persoState.themeMode || 'light';
-    const curAccent = persoState.accentColor || PERSO_DEFAULT_ACCENT;
+    const curAccent = persoState.accentColor === PERSO_DEFAULT_ACCENT
+      ? getActiveDetenteTheme()?.light || PERSO_DEFAULT_ACCENT
+      : persoState.accentColor;
     const tbCfg = getToolbarCustomizationConfig();
     const tpl = state.newNotebookTemplate || {
       paperType: 'grid',
