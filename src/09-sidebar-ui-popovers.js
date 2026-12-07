@@ -1356,8 +1356,15 @@
       : {};
     const pages = getActiveNotebookPages();
     const cur = getActivePage();
-    const prevPage = opts.sourcePage || cur || pages[pages.length - 1] || null;
-    const inherited = extractInheritedPageSettings(prevPage, nb, opts);
+    const defaults = !opts.sourcePage && getDefaultPageCreationOptions();
+    const prevPage = opts.sourcePage || defaults || cur || pages[pages.length - 1] || null;
+    const size = opts.pageSize || defaults?.pageSize;
+    const orientation = opts.pageOrientation || defaults?.pageOrientation;
+    const dims = defaults && (opts.pageSize || opts.pageOrientation)
+      ? getPageDimensionsForSizeAndOrientation(size, orientation) : null;
+    const inherited = extractInheritedPageSettings(prevPage, nb, dims
+      ? { viewMode: dims.viewMode, pageWidth: dims.width, pageHeight: dims.height, ...opts }
+      : opts);
     const num = pages.length + 1;
     const np = {
       id: createUid('page'),
@@ -1405,7 +1412,9 @@
     } else {
       requestRender();
     }
-    showToast(`Page ${num} (${inherited.viewMode === 'page' ? 'A4' : 'Infinie'}) créée`);
+    const format = inherited.viewMode === 'infinite'
+      ? 'Infinie' : GN_PAGE_SIZE_PRESETS.find((preset) => preset.id === inherited.pageSize)?.label;
+    showToast(`Page ${num}${format ? ` (${format})` : ''} créée`);
     return np;
   }
 
@@ -5726,12 +5735,6 @@
       dom.btnFitPage.addEventListener('click', fitPageToViewport);
     }
 
-    const openNewNotebookModal = () => {
-      if (dom.inputNotebookName) dom.inputNotebookName.value = '';
-      if (typeof updateNewNotebookPaperPreview === 'function') updateNewNotebookPaperPreview();
-      if (typeof prepareNewNotebookDriveTargetUi === 'function') prepareNewNotebookDriveTargetUi();
-      if (dom.modalNewNotebook) dom.modalNewNotebook.classList.remove('hidden');
-    };
     dom.btnNewNotebook.addEventListener('click', openNewNotebookModal);
     if (dom.inputNotebookName) {
       dom.inputNotebookName.addEventListener('input', () => {

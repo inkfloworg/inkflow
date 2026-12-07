@@ -3131,6 +3131,7 @@
 
   function syncAppSettingsModalUi() {
     if (typeof document === 'undefined') return;
+    syncDefaultPageSettingsUi();
     syncDetenteAvailabilityUi();
     const curTheme = document.documentElement && document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
     if (typeof document.querySelectorAll === 'function') {
@@ -3203,6 +3204,25 @@
     // Modale Paramètres généraux (#modalAppSettings)
     const settingsModal = document.getElementById('modalAppSettings');
     document.getElementById('btnCloseAppSettings')?.addEventListener('click', closeAppSettingsModal);
+    for (const [id, key] of [
+      ['settingsDefaultPaperType', 'paperType'],
+      ['settingsDefaultPaperTone', 'paperTone'],
+      ['settingsDefaultPageSize', 'sizeId'],
+      ['settingsDefaultPageOrientation', 'orientation']
+    ]) {
+      document.getElementById(id)?.addEventListener('change', (event) => {
+        setDefaultPageSettings({ [key]: event.target.value });
+      });
+    }
+    const defaultGrid = document.getElementById('settingsDefaultGridSize');
+    defaultGrid?.addEventListener('input', () => {
+      const output = document.getElementById('settingsDefaultGridSizeValue');
+      if (output) output.textContent = `${defaultGrid.value} px`;
+    });
+    defaultGrid?.addEventListener('change', () => setDefaultPageSettings({ gridSize: Number(defaultGrid.value) }));
+    document.getElementById('settingsApplyDefaultPage')?.addEventListener('change', (event) => {
+      setDefaultPageSettings({ applyToNewPages: event.target.checked });
+    });
     document.getElementById('chkSettingsDetente')?.addEventListener('change', (e) => setDetenteEnabled(e.target.checked));
     bindModalDismissal(settingsModal, closeAppSettingsModal);
     settingsModal?.querySelector('.app-settings-nav')?.addEventListener('click', (event) => {
@@ -3403,14 +3423,11 @@
         const act = btn.dataset.newAction;
         closeGnFilesMenus();
         if (act === 'notebook') {
-          if (dom.inputNotebookName) dom.inputNotebookName.value = '';
-          if (typeof updateNewNotebookPaperPreview === 'function') updateNewNotebookPaperPreview();
-          if (typeof prepareNewNotebookDriveTargetUi === 'function') prepareNewNotebookDriveTargetUi();
-          if (dom.modalNewNotebook) dom.modalNewNotebook.classList.remove('hidden');
+          openNewNotebookModal();
         } else if (act === 'folder') {
           openFolderCustomizeModal(null);
         } else if (act === 'quicknote') {
-          const curPage = getActivePage();
+          const curPage = getDefaultPageCreationOptions() || getActivePage();
           const created = await paidCreateNotebook(
             `Note rapide ${state.notebooks.length + 1}`,
             curPage ? curPage.paperType : 'grid',
@@ -3628,7 +3645,7 @@
         ev.preventDefault();
         ev.stopPropagation();
         if (dom.modalNewNotebook) dom.modalNewNotebook.classList.add('hidden');
-        const curPage = getActivePage();
+        const curPage = getDefaultPageCreationOptions() || getActivePage();
         await paidCreateNotebook(
           `Note rapide ${state.notebooks.length + 1}`,
           curPage ? curPage.paperType : 'grid',

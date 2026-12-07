@@ -24,13 +24,6 @@
     { id: 'all', label: 'Tous les papiers', swatch: 'conic-gradient(#ffffff 0deg 120deg, #fbf6dc 120deg 240deg, #1e293b 240deg 360deg)' }
   ];
 
-  const GN_TEMPLATE_LANGUAGES = [
-    { id: 'fr', label: 'Français' },
-    { id: 'en', label: 'English' },
-    { id: 'es', label: 'Español' },
-    { id: 'de', label: 'Deutsch' }
-  ];
-
   const GN_PAPER_TEMPLATE_GROUPS = [
     {
       id: 'essentials',
@@ -163,7 +156,7 @@
     collapsedSections: new Set(),
     selectedForDeletion: new Set(), // templateIds or groupIds
     importTargetGroupId: null,
-    openDropdown: null, // 'size' | 'color' | 'lang' | 'scope' | null
+    openDropdown: null, // 'size' | 'color' | 'scope' | null
     customStore: {
       groups: [{ id: 'my-templates', title: 'Mes modèles', type: 'paper' }],
       templates: [] // { id, groupId, type: 'paper'|'cover', label, dataUrl, orientation }
@@ -382,11 +375,11 @@
 
   function closeAllGnTplDropdowns() {
     gnTemplateModalState.openDropdown = null;
-    ['gnTplSizeMenu', 'gnTplColorMenu', 'gnTplLangMenu', 'gnTplScopeMenu'].forEach((id) => {
+    ['gnTplSizeMenu', 'gnTplColorMenu', 'gnTplScopeMenu'].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.classList.add('hidden');
     });
-    ['gnTplBtnSize', 'gnTplBtnColor', 'gnTplBtnLang'].forEach((id) => {
+    ['gnTplBtnSize', 'gnTplBtnColor'].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.setAttribute('aria-expanded', 'false');
     });
@@ -395,7 +388,6 @@
   function renderGnTplDropdowns() {
     const sizeMenu = document.getElementById('gnTplSizeMenu');
     const colorMenu = document.getElementById('gnTplColorMenu');
-    const langMenu = document.getElementById('gnTplLangMenu');
     const scopeMenu = document.getElementById('gnTplScopeMenu');
 
     if (sizeMenu) {
@@ -429,23 +421,6 @@
           renderGnTemplateLibraryModal();
         });
         colorMenu.appendChild(btn);
-      });
-    }
-
-    if (langMenu) {
-      langMenu.innerHTML = '';
-      GN_TEMPLATE_LANGUAGES.forEach((lang) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = `gn-tpl-dropdown-item${gnTemplateModalState.language === lang.id ? ' selected' : ''}`;
-        btn.innerHTML = `<span class="gn-tpl-dropdown-item-main"><span>${lang.label}</span></span>${gnTemplateModalState.language === lang.id ? '<span>✓</span>' : ''}`;
-        btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          gnTemplateModalState.language = lang.id;
-          closeAllGnTplDropdowns();
-          renderGnTemplateLibraryModal();
-        });
-        langMenu.appendChild(btn);
       });
     }
 
@@ -504,11 +479,9 @@
     // Sync filter labels
     const curSize = GN_PAGE_SIZE_PRESETS.find((s) => s.id === st.sizeId) || GN_PAGE_SIZE_PRESETS[0];
     const curTone = GN_PAPER_TONE_OPTIONS.find((t) => t.id === st.toneId) || GN_PAPER_TONE_OPTIONS[0];
-    const curLang = GN_TEMPLATE_LANGUAGES.find((l) => l.id === st.language) || GN_TEMPLATE_LANGUAGES[0];
 
     const sizeLbl = document.getElementById('gnTplSizeLabel');
     const colorLbl = document.getElementById('gnTplColorLabel');
-    const langLbl = document.getElementById('gnTplLangLabel');
     const scopeLbl = document.getElementById('gnTplScopeLabel');
     const scopeWrap = document.querySelector('.gn-tpl-scope-wrap');
     const applyBtn = document.getElementById('gnTplBtnApply');
@@ -520,7 +493,6 @@
     const isNewNbPicker = st.mode === 'new-notebook';
     if (sizeLbl) sizeLbl.textContent = curSize.label;
     if (colorLbl) colorLbl.textContent = curTone.label;
-    if (langLbl) langLbl.textContent = curLang.label;
     if (scopeLbl) scopeLbl.textContent = st.scope === 'all' ? 'Toutes les pages' : 'Page actuelle';
     if (scopeWrap) scopeWrap.classList.toggle('hidden', isNewNbPicker);
     if (applyBtn) applyBtn.textContent = isNewNbPicker ? 'Sélectionner' : 'Appliquer';
@@ -892,7 +864,6 @@
       pg.paperType = st.selectedPaperId;
       pg.paperTone = effectiveTone;
       pg.gridSize = st.gridSize;
-      pg.templateLanguage = st.language;
       pg.customTemplateDataUrl = st.selectedCustomDataUrl || null;
       if (!pg.pdfId && !pg.isPdfPage) {
         pg.viewMode = dims.viewMode;
@@ -978,7 +949,6 @@
     };
     bindDropdown('gnTplBtnSize', 'gnTplSizeMenu', 'size');
     bindDropdown('gnTplBtnColor', 'gnTplColorMenu', 'color');
-    bindDropdown('gnTplBtnLang', 'gnTplLangMenu', 'lang');
     bindDropdown('gnTplBtnScope', 'gnTplScopeMenu', 'scope');
 
     const btnPort = document.getElementById('gnTplOrientPortrait');
@@ -2625,7 +2595,8 @@
         closeSplitNotebookPopover();
         const activeNbs = (state.notebooks || []).filter((n) => !n.trashedAt);
         const count = activeNbs.length + 1;
-        const nb = await paidCreateNotebook(`Cahier ${count}`);
+        const defaults = getDefaultPageCreationOptions();
+        const nb = await paidCreateNotebook(`Cahier ${count}`, defaults?.paperType, state.newNotebookCover, defaults);
         if (nb && nb.notebook && nb.notebook.id) {
           openNotebookInTab(nb.notebook.id, true);
         }
@@ -5019,6 +4990,88 @@
   // ============================================================================
   const PERSO_APPEARANCE_STORAGE_KEY = 'inkflow.personalization.v1';
   const PERSO_DEFAULT_TPL_STORAGE_KEY = 'inkflow.defaultNbTemplate.v1';
+  let defaultNotebookTemplate = { ...state.newNotebookTemplate, applyToNewPages: false };
+
+  function getDefaultNotebookPaperItems() {
+    return [
+      ...GN_PAPER_TEMPLATE_GROUPS.flatMap((group) => group.items),
+      ...gnTemplateModalState.customStore.templates.filter((item) => item.type === 'paper')
+    ];
+  }
+
+  function getDefaultNotebookTemplate() {
+    const tpl = defaultNotebookTemplate;
+    const paper = getDefaultNotebookPaperItems().find((item) => item.id === tpl.paperType);
+    return {
+      ...tpl,
+      paperType: paper?.id || 'grid',
+      customTemplateDataUrl: paper?.dataUrl || null,
+      sizeId: GN_PAGE_SIZE_PRESETS.some((size) => size.id === tpl.sizeId) ? tpl.sizeId : 'goodnotes_standard',
+      paperTone: GN_PAPER_TONE_OPTIONS.some((tone) => tone.id === tpl.paperTone && tone.id !== 'all') ? tpl.paperTone : 'white',
+      orientation: tpl.orientation === 'landscape' ? 'landscape' : 'portrait',
+      gridSize: Number.isFinite(tpl.gridSize) ? Math.min(56, Math.max(16, tpl.gridSize)) : 28
+    };
+  }
+
+  function openNewNotebookModal() {
+    const { coverTemplateId, coverCustomDataUrl } = state.newNotebookTemplate;
+    state.newNotebookTemplate = { ...getDefaultNotebookTemplate(), coverTemplateId, coverCustomDataUrl };
+    if (dom.inputNotebookName) dom.inputNotebookName.value = '';
+    updateNewNotebookPaperPreview();
+    prepareNewNotebookDriveTargetUi();
+    dom.modalNewNotebook?.classList.remove('hidden');
+  }
+
+  function getDefaultPageCreationOptions() {
+    if (!defaultNotebookTemplate.applyToNewPages) return null;
+    const tpl = getDefaultNotebookTemplate();
+    const dims = getPageDimensionsForSizeAndOrientation(tpl.sizeId, tpl.orientation);
+    return {
+      paperType: tpl.paperType,
+      paperTone: tpl.paperTone,
+      gridSize: tpl.gridSize,
+      viewMode: dims.viewMode,
+      pageSize: tpl.sizeId,
+      pageOrientation: tpl.orientation,
+      pageWidth: dims.width,
+      pageHeight: dims.height,
+      templateLanguage: tpl.language,
+      customTemplateDataUrl: tpl.customTemplateDataUrl
+    };
+  }
+
+  function syncDefaultPageSettingsUi() {
+    const tpl = getDefaultNotebookTemplate();
+    const selectOptions = [
+      ['settingsDefaultPaperType', getDefaultNotebookPaperItems(), tpl.paperType],
+      ['settingsDefaultPageSize', GN_PAGE_SIZE_PRESETS, tpl.sizeId],
+      ['settingsDefaultPaperTone', GN_PAPER_TONE_OPTIONS.filter((tone) => tone.id !== 'all'), tpl.paperTone]
+    ];
+    for (const [id, items, value] of selectOptions) {
+      const select = document.getElementById(id);
+      if (!select) continue;
+      select.innerHTML = items.map(({ id, label, meta }) =>
+        `<option value="${escapeHtml(id)}">${escapeHtml(meta && id !== 'infinite' ? `${label} (${meta})` : label)}</option>`
+      ).join('');
+      select.value = value;
+    }
+    const orientation = document.getElementById('settingsDefaultPageOrientation');
+    if (orientation) {
+      orientation.value = tpl.orientation;
+      orientation.disabled = tpl.sizeId === 'infinite';
+    }
+    const gridSize = document.getElementById('settingsDefaultGridSize');
+    if (gridSize) gridSize.value = String(tpl.gridSize);
+    const gridSizeValue = document.getElementById('settingsDefaultGridSizeValue');
+    if (gridSizeValue) gridSizeValue.textContent = `${tpl.gridSize} px`;
+    const apply = document.getElementById('settingsApplyDefaultPage');
+    if (apply) apply.checked = tpl.applyToNewPages;
+  }
+
+  function setDefaultPageSettings(patch) {
+    saveDefaultNotebookTemplatePrefs({ ...getDefaultNotebookTemplate(), applyToNewPages: true, ...patch });
+    syncDefaultPageSettingsUi();
+  }
   const PERSO_DEFAULT_ACCENT = '#0072ce';
 
   const PERSO_ACCENT_PRESETS = [
@@ -5106,20 +5159,23 @@
         if (rawTpl) {
           const parsedTpl = JSON.parse(rawTpl);
           if (parsedTpl && typeof parsedTpl === 'object' && parsedTpl.paperType) {
-            state.newNotebookTemplate = {
-              ...(state.newNotebookTemplate || {}),
-              ...parsedTpl
+            defaultNotebookTemplate = {
+              ...defaultNotebookTemplate,
+              ...parsedTpl,
+              applyToNewPages: parsedTpl.applyToNewPages === true
             };
+            state.newNotebookTemplate = getDefaultNotebookTemplate();
           }
         }
       }
     } catch (_) {}
   }
 
-  function saveDefaultNotebookTemplatePrefs() {
+  function saveDefaultNotebookTemplatePrefs(template = state.newNotebookTemplate) {
+    defaultNotebookTemplate = { ...defaultNotebookTemplate, ...template };
     try {
-      if (typeof localStorage !== 'undefined' && state.newNotebookTemplate) {
-        const tpl = state.newNotebookTemplate;
+      if (typeof localStorage !== 'undefined') {
+        const tpl = defaultNotebookTemplate;
         localStorage.setItem(PERSO_DEFAULT_TPL_STORAGE_KEY, JSON.stringify({
           paperType: tpl.paperType || 'grid',
           paperTone: tpl.paperTone || 'white',
@@ -5127,7 +5183,8 @@
           language: tpl.language || 'fr',
           sizeId: tpl.sizeId || 'goodnotes_standard',
           orientation: tpl.orientation || 'portrait',
-          coverTemplateId: tpl.coverTemplateId || null
+          coverTemplateId: tpl.coverTemplateId || null,
+          applyToNewPages: tpl.applyToNewPages === true
         }));
       }
     } catch (_) {}
@@ -5210,7 +5267,7 @@
       themeMode: persoState.themeMode,
       accentColor: persoState.accentColor,
       toolbar: getToolbarCustomizationConfig(),
-      defaultNotebookTemplate: { ...(state.newNotebookTemplate || {}) },
+      defaultNotebookTemplate: getDefaultNotebookTemplate(),
       radialColors: RADIAL_WHEEL_COLORS.map((c) => c.hex)
     };
   }
@@ -5239,6 +5296,7 @@
       coverTemplateId: null,
       coverCustomDataUrl: null
     };
+    defaultNotebookTemplate = { ...state.newNotebookTemplate, applyToNewPages: false };
     try {
       if (typeof localStorage !== 'undefined') localStorage.removeItem(PERSO_DEFAULT_TPL_STORAGE_KEY);
     } catch (_) {}
@@ -5265,16 +5323,9 @@
       ? getActiveDetenteTheme()?.light || PERSO_DEFAULT_ACCENT
       : persoState.accentColor;
     const tbCfg = getToolbarCustomizationConfig();
-    const tpl = state.newNotebookTemplate || {
-      paperType: 'grid',
-      paperTone: 'white',
-      gridSize: 28,
-      language: 'fr',
-      sizeId: 'goodnotes_standard',
-      orientation: 'portrait'
-    };
+    const tpl = getDefaultNotebookTemplate();
 
-    const flatPapers = GN_PAPER_TEMPLATE_GROUPS.flatMap((g) => g.items);
+    const flatPapers = getDefaultNotebookPaperItems();
     const activePaperItem = flatPapers.find((p) => p.id === (tpl.paperType || 'grid')) || flatPapers[0] || { id: 'grid', label: 'Quadrillé' };
     const activeSize = GN_PAGE_SIZE_PRESETS.find((s) => s.id === (tpl.sizeId || 'goodnotes_standard')) || GN_PAGE_SIZE_PRESETS[0];
     const activeTone = GN_PAPER_TONE_OPTIONS.find((t) => t.id === (tpl.paperTone || 'white')) || GN_PAPER_TONE_OPTIONS[0];
@@ -5604,7 +5655,7 @@
     // Liaisons d'événements Carte 3 (Modèles par défaut)
     const applyTplChange = (patch) => {
       state.newNotebookTemplate = {
-        ...(state.newNotebookTemplate || {}),
+        ...getDefaultNotebookTemplate(),
         ...patch
       };
       saveDefaultNotebookTemplatePrefs();
@@ -5612,7 +5663,7 @@
       renderGnFilesPage();
     };
     container.querySelector('#persoSelectPaperType')?.addEventListener('change', (ev) => {
-      applyTplChange({ paperType: ev.target.value, customTemplateDataUrl: null });
+      applyTplChange({ paperType: ev.target.value, customTemplateDataUrl: getDefaultNotebookPaperItems().find((paper) => paper.id === ev.target.value)?.dataUrl || null });
     });
     container.querySelector('#persoSelectPaperTone')?.addEventListener('change', (ev) => {
       applyTplChange({ paperTone: ev.target.value });
@@ -5626,10 +5677,10 @@
     container.querySelector('#btnPersoOpenTemplateGallery')?.addEventListener('click', () => {
       openGnTemplateLibraryModal('paper', {
         mode: 'new-notebook',
-        initial: state.newNotebookTemplate,
+        initial: getDefaultNotebookTemplate(),
         onApply: (picked) => {
           if (!picked) return;
-          const prev = state.newNotebookTemplate || {};
+          const prev = getDefaultNotebookTemplate();
           state.newNotebookTemplate = {
             paperType: picked.paperType || 'grid',
             paperTone: picked.paperTone || 'white',

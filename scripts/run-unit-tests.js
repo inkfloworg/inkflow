@@ -3348,6 +3348,60 @@ async function runTests() {
   });
 
   // ------------------------------------------------------------------------
+  await runStep('Page par défaut dans les paramètres et persistance du modèle', async () => {
+    const data = new Map();
+    const storage = {
+      getItem: (key) => data.get(key) ?? null,
+      setItem: (key, value) => data.set(key, String(value)),
+      removeItem: (key) => data.delete(key)
+    };
+    const local = createAppSandbox(storage);
+    const localApi = local.__plumeStudioApi;
+    await localApi.waitForInitialDbLoad();
+    localApi.openAppSettingsModal();
+    const el = (id) => local.document.getElementById(id);
+    const choose = (id, value) => {
+      const input = el(id);
+      input.value = String(value);
+      input.dispatchEvent({ type: 'change', target: input });
+    };
+
+    choose('settingsDefaultPaperType', 'dotted');
+    choose('settingsDefaultPageSize', 'a5');
+    choose('settingsDefaultPageOrientation', 'landscape');
+    choose('settingsDefaultPaperTone', 'ivory');
+    choose('settingsDefaultGridSize', 34);
+    assert.equal(el('settingsApplyDefaultPage').checked, true);
+    localApi.closeAppSettingsModal();
+
+    const { notebook, firstPage } = await localApi.createNotebookProgrammatically('Page par défaut', 'seyes');
+    const added = await localApi.addNewPageToActiveNotebook();
+    assert.deepEqual(
+      [added.paperType, added.pageSize, added.pageOrientation, added.paperTone, added.gridSize, added.pageWidth, added.pageHeight],
+      ['dotted', 'a5', 'landscape', 'ivory', 34, 1091, 769]
+    );
+    assert.equal(firstPage.paperType, 'seyes');
+
+    const reopened = createAppSandbox(storage);
+    const reopenedApi = reopened.__plumeStudioApi;
+    await reopenedApi.waitForInitialDbLoad();
+    reopenedApi.openAppSettingsModal();
+    assert.equal(reopened.document.getElementById('settingsDefaultPageSize').value, 'a5');
+    assert.equal(reopened.document.getElementById('settingsApplyDefaultPage').checked, true);
+
+    choose('settingsDefaultPageSize', 'infinite');
+    assert.equal(el('settingsDefaultPageOrientation').disabled, true);
+    assert.equal((await localApi.addNewPageToActiveNotebook()).viewMode, 'infinite');
+    const inherit = el('settingsApplyDefaultPage');
+    inherit.checked = false;
+    inherit.dispatchEvent({ type: 'change', target: inherit });
+    localApi.selectNotebook(notebook.id, firstPage.id);
+    assert.equal((await localApi.addNewPageToActiveNotebook()).paperType, 'seyes');
+    assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8'), /id="gnTplBtnLang"/);
+    return 'Format, orientation, réglure, teinte, espacement, page infinie et retour à l’héritage vérifiés.';
+  });
+
+  // ------------------------------------------------------------------------
   // TEST 23 : Déplacement & déformation de formes après pose (architecture GoodNotes)
   // ------------------------------------------------------------------------
   await runStep('Test 23 : Déplacement & déformation des formes après pose (auto-édition, points de contrôle +, courbure, cancelledShapeEditingByWriting)', async () => {

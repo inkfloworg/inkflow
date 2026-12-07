@@ -2685,7 +2685,7 @@
         </div>
       </header>
 
-      <!-- Barre de filtres GoodNotes : Format, Couleur de papier, Langue, Orientation Portrait/Paysage -->
+      <!-- Filtres : format, couleur du papier et orientation -->
       <div class="gn-tpl-filter-bar" id="gnTplFilterBar">
         <div class="gn-tpl-filter-wrap">
           <button type="button" class="gn-tpl-pill-btn" id="gnTplBtnSize" aria-haspopup="listbox" aria-expanded="false">
@@ -2705,14 +2705,6 @@
             <svg class="gn-tpl-chevron" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"></path></svg>
           </button>
           <div class="gn-tpl-dropdown hidden" id="gnTplColorMenu" role="listbox" aria-label="Couleur du papier"></div>
-        </div>
-
-        <div class="gn-tpl-filter-wrap">
-          <button type="button" class="gn-tpl-pill-btn" id="gnTplBtnLang" aria-haspopup="listbox" aria-expanded="false">
-            <span id="gnTplLangLabel">Français</span>
-            <svg class="gn-tpl-chevron" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"></path></svg>
-          </button>
-          <div class="gn-tpl-dropdown hidden" id="gnTplLangMenu" role="listbox" aria-label="Langue des modèles"></div>
         </div>
 
         <div class="gn-tpl-orient-toggle" role="group" aria-label="Orientation de la page">
@@ -3145,6 +3137,7 @@ npm run build:linux  # Exporter en .AppImage / .deb</pre>
         <nav class="app-settings-nav" aria-label="Rubriques des paramètres">
           <a href="#settingsAppearance">Apparence</a>
           <a href="#settingsWriting">Stylet et écriture</a>
+          <a href="#settingsDefaultPage">Page par défaut</a>
           <a href="#settingsDocuments">PDF et Google Drive</a>
           <a href="#settingsHistory">Historique des pages</a>
           <a href="#settingsBackup">Sauvegarde locale</a>
@@ -3247,6 +3240,46 @@ npm run build:linux  # Exporter en .AppImage / .deb</pre>
                 </div>
                 <button type="button" class="cloud-btn-secondary cloud-btn-compact" id="btnSettingsRadialWheel">Personnaliser</button>
               </div>
+            </section>
+
+            <section class="app-settings-section" aria-labelledby="settingsDefaultPage">
+              <h4 id="settingsDefaultPage" class="app-settings-section-title" tabindex="-1">Page par défaut</h4>
+              <label class="app-settings-row">
+                <span class="app-settings-label">Réglure</span>
+                <select id="settingsDefaultPaperType" class="app-settings-select"></select>
+              </label>
+              <label class="app-settings-row">
+                <span class="app-settings-label">Format</span>
+                <select id="settingsDefaultPageSize" class="app-settings-select"></select>
+              </label>
+              <label class="app-settings-row">
+                <span class="app-settings-label">Orientation</span>
+                <select id="settingsDefaultPageOrientation" class="app-settings-select">
+                  <option value="portrait">Portrait</option>
+                  <option value="landscape">Paysage</option>
+                </select>
+              </label>
+              <label class="app-settings-row">
+                <span class="app-settings-label">Teinte du papier</span>
+                <select id="settingsDefaultPaperTone" class="app-settings-select"></select>
+              </label>
+              <div class="app-settings-row">
+                <label class="app-settings-label" for="settingsDefaultGridSize">Espacement de la réglure</label>
+                <div class="app-settings-delay-control">
+                  <input type="range" class="range-slider" id="settingsDefaultGridSize" min="16" max="56" step="2" value="28" />
+                  <output id="settingsDefaultGridSizeValue" for="settingsDefaultGridSize">28 px</output>
+                </div>
+              </div>
+              <label class="app-settings-row app-settings-toggle-row">
+                <span class="app-settings-row-info">
+                  <span class="app-settings-label">Utiliser pour les pages ajoutées</span>
+                  <span class="app-settings-sub">Quand cette option est désactivée, une page ajoutée reprend le modèle de la page actuelle.</span>
+                </span>
+                <span class="gn-ios-switch">
+                  <input type="checkbox" id="settingsApplyDefaultPage" />
+                  <span class="gn-ios-slider"></span>
+                </span>
+              </label>
             </section>
 
             <section class="app-settings-section" aria-labelledby="settingsDocuments">
