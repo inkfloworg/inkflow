@@ -932,6 +932,12 @@
       return Math.max(0.05, Math.min(1.0, evt.pressure));
     }
     const now = evt.timeStamp || performance.now();
+    const hasScreen = Number.isFinite(evt.clientX) && Number.isFinite(evt.clientY);
+    if (hasScreen && state.lastRawScreenPoint && state.lastRawScreenTime) {
+      const dt = Math.max(1, now - state.lastRawScreenTime);
+      const dist = Math.hypot(evt.clientX - state.lastRawScreenPoint.x, evt.clientY - state.lastRawScreenPoint.y);
+      return Math.max(0.22, Math.min(0.88, 0.78 - (dist / dt) * 0.22));
+    }
     if (state.lastPointerPoint && state.lastPointerTime) {
       const dt = Math.max(1, now - state.lastPointerTime);
       const dist = Math.hypot(worldPt.x - state.lastPointerPoint.x, worldPt.y - state.lastPointerPoint.y) * state.zoom;
@@ -1134,9 +1140,16 @@
       }
     }
     const worldPt = clampPointToPage(page, rawWorldPt);
+    state.lastRawScreenPoint = null;
+    state.lastRawScreenTime = 0;
     const pressure = extractEffectivePressure(e, worldPt);
+    const downEvtTs = e.timeStamp || performance.now();
+    if (Number.isFinite(e.clientX) && Number.isFinite(e.clientY)) {
+      state.lastRawScreenPoint = { x: e.clientX, y: e.clientY };
+      state.lastRawScreenTime = downEvtTs;
+    }
     state.lastPointerPoint = worldPt;
-    state.lastPointerTime = e.timeStamp || performance.now();
+    state.lastPointerTime = downEvtTs;
     updateTelemetryHUD(e, 1, pressure, true);
 
     // Mode Révision : un appui sur un cache ne trace rien (il le révèle ou le masque au relevé du doigt/stylet)
@@ -1638,17 +1651,34 @@
       const pageB = bounded ? getPageBounds(activePageForMove) : null;
       let lastP = 0.5;
       const zoom = state.zoom;
-      const minMoveDist = state.tool === 'pen' && state.smoothing > 0.02
+      const isZoomedOutWriting = !(state.currentStroke && state.currentStroke._isInstantShapeStroke) &&
+        (state.tool === 'pen' || state.tool === 'pencil') &&
+        zoom < 0.85;
+      const minMoveDist = ((state.tool === 'pen' || state.tool === 'pencil') && (state.smoothing > 0.02 || isZoomedOutWriting))
         ? Math.min(1.15, 0.85 / zoom)
         : 0.85 / zoom;
       let addedCount = 0;
 
-      for (const ce of coalesced) {
+      const firstCeTs = coalesced[0] && typeof coalesced[0].timeStamp === 'number' ? coalesced[0].timeStamp : 0;
+      const lastCeTs = coalesced[coalesced.length - 1] && typeof coalesced[coalesced.length - 1].timeStamp === 'number'
+        ? coalesced[coalesced.length - 1].timeStamp
+        : 0;
+      const prevBatchTs = (state.currentStroke && state.currentStroke._lastCoalescedBatchTs) || state.lastPointerTime || 0;
+      const hasSharedCoalescedTs = coalesced.length > 1 && firstCeTs > 0 && Math.abs(lastCeTs - firstCeTs) <= 0.5 && firstCeTs > prevBatchTs;
+      const sharedBatchSpanMs = hasSharedCoalescedTs ? Math.min(32, Math.max(2, firstCeTs - prevBatchTs)) : 0;
+      const sharedBatchStartMs = hasSharedCoalescedTs ? (firstCeTs - sharedBatchSpanMs) : 0;
+
+      for (let ceIdx = 0; ceIdx < coalesced.length; ceIdx++) {
+        const ce = coalesced[ceIdx];
         if (!Number.isFinite(ce.clientX) || !Number.isFinite(ce.clientY)) continue;
         const rawPt = snapWorldPointToVirtualRuler(screenToWorld(ce.clientX, ce.clientY), false);
+        const ptTime = hasSharedCoalescedTs
+          ? (sharedBatchStartMs + sharedBatchSpanMs * ((ceIdx + 1) / coalesced.length))
+          : (ce.timeStamp || performance.now());
         const p = extractEffectivePressure(ce, rawPt);
+        state.lastRawScreenPoint = { x: ce.clientX, y: ce.clientY };
+        state.lastRawScreenTime = ptTime;
         lastP = p;
-        const ptTime = ce.timeStamp || performance.now();
 
         if (bounded) {
           const inside = rawPt.x >= 0 && rawPt.x <= pageB.maxX && rawPt.y >= 0 && rawPt.y <= pageB.maxY;
@@ -1670,9 +1700,13 @@
               }
               const finishedStroke = state.currentStroke;
               const wasInstantShape = Boolean(finishedStroke._isInstantShapeStroke);
+              if (!wasInstantShape && !virtualRulerState.activeEdge) {
+                polishZoomedOutStrokePoints(finishedStroke, zoom);
+              }
               delete finishedStroke._liveEuroX;
               delete finishedStroke._liveEuroY;
               delete finishedStroke._lastRawPt;
+              delete finishedStroke._lastCoalescedBatchTs;
               delete finishedStroke._stabLastRawX;
               delete finishedStroke._stabLastRawY;
               delete finishedStroke._stabPrevDirX;
@@ -1794,6 +1828,9 @@
           t: ptTime
         });
         addedCount++;
+      }
+      if (state.currentStroke && lastCeTs > 0) {
+        state.currentStroke._lastCoalescedBatchTs = lastCeTs;
       }
 
       const pts = state.currentStroke ? state.currentStroke.points : [];
@@ -2224,23 +2261,55 @@
           if (finishedStroke._liveStabilized && finishedStroke._lastRawPt && finishedStroke.points.length >= 2) {
             const tail = finishedStroke.points[finishedStroke.points.length - 1];
             const rawEnd = finishedStroke._lastRawPt;
-            const lagOnScreen = Math.hypot(rawEnd.x - tail.x, rawEnd.y - tail.y) * state.zoom;
+            const zoomNow = state.zoom;
+            let catchDx = rawEnd.x - tail.x;
+            let catchDy = rawEnd.y - tail.y;
+            if (
+              !finishedStroke._isInstantShapeStroke &&
+              (finishedStroke.tool === 'pen' || finishedStroke.tool === 'pencil') &&
+              zoomNow < 0.85
+            ) {
+              // Amortit l'écart latéral de quantification brute au relevé du stylet pour éviter tout crochet en fin de trait dézoomé
+              const refPt = finishedStroke.points[Math.max(0, finishedStroke.points.length - 4)];
+              const tx = tail.x - refPt.x;
+              const ty = tail.y - refPt.y;
+              const tLen = Math.hypot(tx, ty);
+              if (tLen > 1e-3) {
+                const ux = tx / tLen;
+                const uy = ty / tLen;
+                const nx = -uy;
+                const ny = ux;
+                const dPar = catchDx * ux + catchDy * uy;
+                const dPerp = catchDx * nx + catchDy * ny;
+                if (dPar > 0 && Math.abs(dPerp) * zoomNow < 2.6) {
+                  const zStrength = Math.min(1, (0.85 - zoomNow) / 0.45);
+                  const dampedPerp = dPerp * (1 - 0.78 * zStrength);
+                  catchDx = ux * dPar + nx * dampedPerp;
+                  catchDy = uy * dPar + ny * dampedPerp;
+                }
+              }
+            }
+            const lagOnScreen = Math.hypot(catchDx, catchDy) * zoomNow;
             if (lagOnScreen > 1.5 && lagOnScreen < 36) {
               const ratio = Math.min(0.68, 22 / lagOnScreen);
-              const midX = tail.x + (rawEnd.x - tail.x) * (ratio * 0.5);
-              const midY = tail.y + (rawEnd.y - tail.y) * (ratio * 0.5);
-              const endX = tail.x + (rawEnd.x - tail.x) * ratio;
-              const endY = tail.y + (rawEnd.y - tail.y) * ratio;
+              const midX = tail.x + catchDx * (ratio * 0.5);
+              const midY = tail.y + catchDy * (ratio * 0.5);
+              const endX = tail.x + catchDx * ratio;
+              const endY = tail.y + catchDy * ratio;
               finishedStroke.points.push(
                 { x: midX, y: midY, pressure: (tail.pressure + rawEnd.pressure) * 0.5, tiltX: rawEnd.tiltX, tiltY: rawEnd.tiltY, t: rawEnd.t },
                 { x: endX, y: endY, pressure: rawEnd.pressure, tiltX: rawEnd.tiltX, tiltY: rawEnd.tiltY, t: rawEnd.t }
               );
             }
           }
+          if (!virtualRulerState.activeEdge) {
+            polishZoomedOutStrokePoints(finishedStroke, state.zoom);
+          }
 
           delete finishedStroke._liveEuroX;
           delete finishedStroke._liveEuroY;
           delete finishedStroke._lastRawPt;
+          delete finishedStroke._lastCoalescedBatchTs;
           delete finishedStroke._stabLastRawX;
           delete finishedStroke._stabLastRawY;
           delete finishedStroke._stabPrevDirX;

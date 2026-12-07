@@ -1694,7 +1694,60 @@ async function runTests() {
       const distantLoop = loopNoise(0.35, 978);
       assert.ok(distantLoop < normalLoop * 0.75,
         `Une petite boucle dézoomée doit suivre la courbe de référence (${distantLoop.toFixed(3)} / ${normalLoop.toFixed(3)} px)`);
-      return `Courbes stables au zoom et micro-oscillations dézoomées réduites de ${normalWobble.toFixed(3)} à ${distantWobble.toFixed(3)} px.`;
+
+      // Trait diagonal lent quantifié au pixel écran + ondulation numériseur + lots coalescés à même timeStamp :
+      // rezoomé dans le monde, le trait écrit à 25 % ne doit présenter ni marches d'escalier ni crochet final.
+      function recordQuantizedDiagonal(zoom, pointerId, smoothingVal = 0.65) {
+        Object.assign(st, { zoom, panX: 0, panY: 0, smoothing: smoothingVal });
+        const screenLen = Math.hypot(44, 100) * zoom;
+        const steps = Math.max(12, Math.round(((screenLen / 60) * 1000) / 4.16));
+        const rawEvents = [];
+        for (let i = 0; i <= steps; i++) {
+          const u = i / steps;
+          const sx = Math.round(200 + 44 * zoom * u + 0.40 * Math.sin(u * screenLen * 1.2));
+          const sy = Math.round(500 - 100 * zoom * u - 0.30 * Math.cos(u * screenLen * 1.2));
+          if (rawEvents.length > 0) {
+            const prev = rawEvents[rawEvents.length - 1];
+            if (sx === prev.clientX && sy === prev.clientY) continue;
+          }
+          rawEvents.push({ clientX: sx, clientY: sy, pressure: 0.55, rawTime: 7000 + i * 4.16 });
+        }
+        const pen = { pointerId, pointerType: 'pen', button: 0, buttons: 1, preventDefault() {} };
+        api.handlePointerDown({ ...pen, clientX: rawEvents[0].clientX, clientY: rawEvents[0].clientY, pressure: 0.55, timeStamp: rawEvents[0].rawTime });
+        for (let i = 1; i < rawEvents.length; i += 3) {
+          const slice = rawEvents.slice(i, i + 3);
+          const sharedTs = slice[slice.length - 1].rawTime;
+          const batch = slice.map((pt) => ({ ...pen, clientX: pt.clientX, clientY: pt.clientY, pressure: pt.pressure, timeStamp: sharedTs }));
+          api.handlePointerMove({ ...batch[batch.length - 1], getCoalescedEvents: () => batch });
+        }
+        const lastEv = rawEvents[rawEvents.length - 1];
+        api.handlePointerUpOrCancel({ ...pen, clientX: lastEv.clientX, clientY: lastEv.clientY, buttons: 0, pressure: 0, timeStamp: lastEv.rawTime + 4 });
+        return firstPage.strokes[firstPage.strokes.length - 1].points;
+      }
+      function measureWorldSaccadeRipple(pts) {
+        const p0 = pts[0], pN = pts[pts.length - 1];
+        const ux = pN.x - p0.x, uy = pN.y - p0.y, len = Math.hypot(ux, uy) || 1;
+        const nx = -uy / len, ny = ux / len;
+        const lat = pts.map((p) => (p.x - p0.x) * nx + (p.y - p0.y) * ny);
+        let maxLocalJump = 0;
+        for (let i = 2; i < lat.length - 2; i++) {
+          const localMean = (lat[i - 2] + lat[i - 1] + lat[i] + lat[i + 1] + lat[i + 2]) / 5;
+          maxLocalJump = Math.max(maxLocalJump, Math.abs(lat[i] - localMean));
+        }
+        return maxLocalJump;
+      }
+      const zoomedInDiag = recordQuantizedDiagonal(2.5, 980, 0.65);
+      const zoomedOutDiag25 = recordQuantizedDiagonal(0.25, 981, 0.65);
+      const zoomedOutDiagZeroSmooth = recordQuantizedDiagonal(0.25, 982, 0);
+      const rippleZoomedIn = measureWorldSaccadeRipple(zoomedInDiag);
+      const rippleZoomedOut25 = measureWorldSaccadeRipple(zoomedOutDiag25);
+      const rippleZoomedOutZero = measureWorldSaccadeRipple(zoomedOutDiagZeroSmooth);
+      assert.ok(rippleZoomedOut25 < 0.12,
+        `Le trait diagonal écrit à 25 % ne doit pas saccader au rezoom (${rippleZoomedOut25.toFixed(3)} unité monde, réf zoomé=${rippleZoomedIn.toFixed(3)})`);
+      assert.ok(rippleZoomedOutZero < 0.35,
+        `Même à stabilisation 0 %, l'escalier pixel au dézoom 25 % doit être lissé (${rippleZoomedOutZero.toFixed(3)} unité monde)`);
+
+      return `Courbes stables au zoom, micro-oscillations réduites (${distantWobble.toFixed(3)} px) et saccades diagonales à 25 % éliminées (${rippleZoomedOut25.toFixed(3)} u).`;
     } finally {
       Object.assign(st, before);
       await api.deleteNotebookById(notebook.id);
