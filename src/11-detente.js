@@ -3151,10 +3151,6 @@
     if (chkScribble) chkScribble.checked = Boolean(state.scribbleToErase);
     const chkEraserAuto = document.getElementById('chkSettingsEraserAutoDeselect');
     if (chkEraserAuto) chkEraserAuto.checked = Boolean(state.eraserAutoDeselect);
-    const selPdf = document.getElementById('selectSettingsPdfMaxPages');
-    if (selPdf && typeof getPdfMaxImportPages === 'function') {
-      selPdf.value = String(getPdfMaxImportPages());
-    }
     const driveFmt = typeof getGdriveDefaultSaveFormat === 'function' ? getGdriveDefaultSaveFormat() : 'json';
     if (typeof document.querySelectorAll === 'function') {
       document.querySelectorAll('#settingsDriveFormatPills [data-settings-drive-format]').forEach((btn) => {
@@ -3303,11 +3299,6 @@
       const gnAutoDes = document.getElementById('gnEraserAutoDeselect');
       if (gnAutoDes) gnAutoDes.checked = state.eraserAutoDeselect;
       if (typeof saveEraserPrefs === 'function') saveEraserPrefs();
-    });
-    document.getElementById('selectSettingsPdfMaxPages')?.addEventListener('change', (e) => {
-      if (typeof setPdfMaxImportPages === 'function') {
-        setPdfMaxImportPages(Number(e.target.value) || 100);
-      }
     });
     document.getElementById('btnSettingsRadialWheel')?.addEventListener('click', () => {
       closeAppSettingsModal();

@@ -2911,17 +2911,6 @@ npm run build:linux  # Exporter en .AppImage / .deb</pre>
         </div>
       </div>
 
-      <div class="pdf-limit-row">
-        <label for="selectPdfMaxPages">Limite de pages (Lazy Loading)</label>
-        <select id="selectPdfMaxPages" class="gn-sort-select" aria-label="Limite maximale de pages PDF par import">
-          <option value="100">100 pages (standard)</option>
-          <option value="250">250 pages</option>
-          <option value="500">500 pages</option>
-          <option value="1000">1 000 pages</option>
-          <option value="0">Illimité</option>
-        </select>
-      </div>
-
       <div class="pdf-import-error hidden" id="pdfImportErrorBanner" role="alert"></div>
 
       <div class="pdf-import-progress gn-pdf-progress hidden" id="pdfImportProgressWrap">
@@ -3262,18 +3251,6 @@ npm run build:linux  # Exporter en .AppImage / .deb</pre>
 
             <section class="app-settings-section" aria-labelledby="settingsDocuments">
               <h4 id="settingsDocuments" class="app-settings-section-title" tabindex="-1">Documents PDF &amp; Google Drive</h4>
-              <div class="app-settings-row">
-                <div class="app-settings-row-info">
-                  <span class="app-settings-label">Limite d'importation PDF</span>
-                  <span class="app-settings-sub">Nombre maximal de pages importées par document</span>
-                </div>
-                <select id="selectSettingsPdfMaxPages" class="app-settings-select" aria-label="Limite d'importation PDF">
-                  <option value="50">50 pages</option>
-                  <option value="100">100 pages</option>
-                  <option value="250">250 pages</option>
-                  <option value="500">500 pages</option>
-                </select>
-              </div>
               <div class="app-settings-row">
                 <div class="app-settings-row-info">
                   <span class="app-settings-label">Format sur Google Drive</span>

@@ -7,7 +7,7 @@
  *  1. Création, renommage, navigation et suppression de cahiers & pages (et persistance IndexedDB)
  *  2. Sauvegarde vectorielle & absence d'écrasement/corruption IndexedDB lors d'un changement de page en plein tracé
  *  3. Historique Annuler / Rétablir (Ctrl+Z / Ctrl+Y) y compris frappe frénétique (x50) sur historique vide ou en plein tracé
- *  4. Scénarios limites (Edge cases) d'importation PDF : fichier vide (0 octet), binaire corrompu, PDF tronqué, et PDF > 100 pages
+ *  4. Import PDF : erreurs de fichiers invalides et acceptation des documents de plus de 100 pages
  *  5. Gestion de la mémoire (Fuites RAM) : éviction des canvas PDF haute résolution, remise à zéro des tampons bitmap, nettoyage des cartes DOM et destruction des PDFDocumentProxy
  *  6. Exportation PDF vectorielle annotée (pdf-lib) combinant le PDF d'origine verrouillé et les annotations (stylo, surligneur, formes, texte/LaTeX)
  */
@@ -1406,9 +1406,9 @@ async function runTests() {
   });
 
   // ------------------------------------------------------------------------
-  // TEST 4 : Scénarios limites d'importation PDF (vide, corrompu, tronqué, > 100 pages)
+  // TEST 4 : Importation des PDF invalides et des documents de plus de 100 pages
   // ------------------------------------------------------------------------
-  await runStep('Test 4 : Gestion propre des PDF vides (0 octet), corrompus, tronqués et > 100 pages', async () => {
+  await runStep('Test 4 : Rejet des PDF invalides et import d’un PDF de 105 pages', async () => {
     const st = api.getState();
     const nbCountBefore = st.notebooks.length;
     const banner = sandbox.document.getElementById('pdfImportErrorBanner');
@@ -1440,30 +1440,24 @@ async function runTests() {
       corruptedBodyErr = err.message;
     }
 
-    // 4D. PDF de plus de 100 pages (105 pages générées via pdf-lib)
-    let tooManyPagesErr = null;
-    const bigPdf = await sandbox.PDFLib.PDFDocument.create();
-    for (let i = 0; i < 105; i++) {
-      bigPdf.addPage();
-    }
-    const bigPdfBytes = await bigPdf.save();
-    try {
-      await api.importPdfFromBuffer(bigPdfBytes, 'Cours-105-Pages.pdf', 'new-notebook');
-    } catch (err) {
-      tooManyPagesErr = err.message;
-    }
-    const bannerTextAfter105 = banner.textContent;
-    const nbCountAfter = st.notebooks.length;
-
     assert.ok(emptyErr && /vide/i.test(emptyErr), `Attendu erreur PDF vide, reçu: ${emptyErr}`);
     assert.equal(bannerVisibleAfterEmpty, true, 'La bannière d’erreur #pdfImportErrorBanner doit être visible à l’écran');
     assert.ok(invalidHeaderErr && /(%PDF-|valide|corrompu)/i.test(invalidHeaderErr), `Attendu erreur en-tête %PDF-, reçu: ${invalidHeaderErr}`);
     assert.ok(corruptedBodyErr && /corrompu|illisible/i.test(corruptedBodyErr), `Attendu erreur structure PDF corrompue, reçu: ${corruptedBodyErr}`);
-    assert.ok(tooManyPagesErr && /105 pages/i.test(tooManyPagesErr) && /100 pages/i.test(tooManyPagesErr), `Attendu erreur limite 100 pages, reçu: ${tooManyPagesErr}`);
-    assert.ok(bannerTextAfter105.includes('100 pages'), 'La bannière UI doit expliquer clairement la limite de 100 pages');
-    assert.equal(nbCountAfter, nbCountBefore, 'Aucun cahier fantôme ne doit être créé lorsqu’un import PDF échoue');
+    assert.equal(st.notebooks.length, nbCountBefore, 'Aucun cahier fantôme ne doit être créé lorsqu’un import PDF échoue');
 
-    return `4 cas limites rejetés proprement avec bannière UI explicite (0 octet, sans en-tête, corrompu, 105 pages > 100).`;
+    const bigPdf = await sandbox.PDFLib.PDFDocument.create();
+    for (let i = 0; i < 105; i++) bigPdf.addPage();
+    const imported = await api.importPdfFromBuffer(await bigPdf.save(), 'Cours-105-Pages.pdf', 'new-notebook');
+    try {
+      assert.equal(imported.pages.length, 105, 'Toutes les pages doivent être importées');
+      assert.equal(imported.pages[104].pdfPageNumber, 105);
+      assert.equal(banner.classList.contains('hidden'), true, 'Un import réussi doit masquer la bannière d’erreur');
+    } finally {
+      await api.deleteNotebookById(imported.notebook.id);
+    }
+
+    return 'Trois fichiers invalides rejetés et les 105 pages du PDF valide importées.';
   });
 
   // ------------------------------------------------------------------------
@@ -2421,9 +2415,9 @@ async function runTests() {
   });
 
   // ------------------------------------------------------------------------
-  // TEST 14 : Sommaire PDF (getOutline), liens internes (getAnnotations) & limite de pages configurable
+  // TEST 14 : Sommaire PDF (getOutline) et liens internes (getAnnotations)
   // ------------------------------------------------------------------------
-  await runStep('Test 14 : Sommaire PDF cliquable (getOutline), liens internes (getAnnotations) et limite configurable', async () => {
+  await runStep('Test 14 : Sommaire PDF cliquable (getOutline) et liens internes (getAnnotations)', async () => {
     const nbRes = await api.createNotebookProgrammatically('Cours PDF Sommaire', '#dc2626', 'blank');
     const nb = nbRes.notebook;
     const p1 = nbRes.firstPage;
@@ -2483,20 +2477,8 @@ async function runTests() {
     assert.equal(api.navigateBackFromPdfLink(), true);
     assert.equal(api.getActivePage().id, p1.id, 'Le bouton retour doit revenir à la page 1');
 
-    // Limite de pages configurable : 100 par défaut → 250 accepte un PDF de 105 pages !
-    assert.equal(api.getPdfMaxImportPages(), 100);
-    api.setPdfMaxImportPages(250);
-    assert.equal(api.getPdfMaxImportPages(), 250);
-    const pdf105 = await sandbox.PDFLib.PDFDocument.create();
-    for (let i = 0; i < 105; i++) pdf105.addPage();
-    const bytes105 = await pdf105.save();
-    const imported105 = await api.importPdfFromBuffer(bytes105, 'Cours-105-Configurable.pdf', 'new-notebook');
-    assert.equal(imported105.pages.length, 105, 'Avec limite à 250, un PDF de 105 pages doit s’importer via Lazy Loading');
-
-    await api.deleteNotebookById(imported105.notebook.id);
     await api.deleteNotebookById(nb.id);
-    api.setPdfMaxImportPages(100);
-    return 'Sommaire PDF hiérarchique (2 niveaux), liens internes (hit-test + saut + retour p.1) et limite configurable (105 pages importées à 250 max) vérifiés.';
+    return 'Sommaire PDF hiérarchique (2 niveaux) et navigation aller-retour par lien interne vérifiés.';
   });
 
   // ------------------------------------------------------------------------
@@ -3331,22 +3313,18 @@ async function runTests() {
     const st = api.getState();
     const prevAutoShape = st.autoShapeEnabled;
     const prevScribble = st.scribbleToErase;
-    const prevPdfMax = api.getPdfMaxImportPages();
     try {
       st.autoShapeEnabled = false;
       st.scribbleToErase = false;
-      api.setPdfMaxImportPages(250);
       api.syncAppSettingsModalUi();
       assert.equal(sandbox.document.getElementById('chkSettingsAutoShape').checked, false);
       assert.equal(sandbox.document.getElementById('chkSettingsScribbleErase').checked, false);
-      assert.equal(sandbox.document.getElementById('selectSettingsPdfMaxPages').value, '250');
 
       assert.equal(api.closeAppSettingsModal(), true);
       assert.equal(modal.classList.contains('hidden'), true, 'closeAppSettingsModal() doit refermer la modale');
     } finally {
       st.autoShapeEnabled = prevAutoShape;
       st.scribbleToErase = prevScribble;
-      api.setPdfMaxImportPages(prevPdfMax);
     }
 
     return 'Position #btnFilesOpenSettings au-dessus de Retour à la note, ouverture/fermeture et synchronisation des réglages (thème, stylet, PDF, Drive) vérifiés.';

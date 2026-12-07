@@ -4035,8 +4035,6 @@
     return await pdfDoc.save();
   }
 
-  const MAX_PDF_IMPORT_PAGES = 100;
-
   function showPdfImportError(msg) {
     const cleanMsg = String(msg || 'Erreur lors de la lecture du fichier PDF.');
     if (dom.pdfImportErrorBanner) {
@@ -4115,14 +4113,6 @@
         try { await pdfDoc.destroy(); } catch (_) {}
       }
       throw new Error(`Le document PDF « ${fileName} » ne contient aucune page (0 page).`);
-    }
-
-    const maxImportPages = typeof getPdfMaxImportPages === 'function' ? getPdfMaxImportPages() : MAX_PDF_IMPORT_PAGES;
-    if (maxImportPages > 0 && numPages > maxImportPages) {
-      if (pdfDoc && typeof pdfDoc.destroy === 'function') {
-        try { await pdfDoc.destroy(); } catch (_) {}
-      }
-      throw new Error(`Ce PDF contient ${numPages} pages. La limite maximale est fixée à ${maxImportPages} pages par import pour garantir la fluidité et préserver la mémoire RAM.`);
     }
 
     // Vérifie que la première page est décodable (détecte les arbres de pages PDF corrompus)

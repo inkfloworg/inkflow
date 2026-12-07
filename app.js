@@ -11637,41 +11637,8 @@
 
   // >>> MODULE: src/07c-pdf-outline-links.js
   // ============================================================================
-  // 11D. TABLE DES MATIÈRES PDF (OUTLINE), LIENS INTERNES & LIMITE CONFIGURABLE
+  // 11D. TABLE DES MATIÈRES PDF (OUTLINE) & LIENS INTERNES
   // ============================================================================
-
-  const PDF_MAX_PAGES_STORAGE_KEY = 'inkflow.pdf.maxImportPages.v1';
-  const PDF_DEFAULT_MAX_IMPORT_PAGES = 100;
-
-  // 0 signifie « illimité » (grâce au Lazy Loading {k-1, k, k+1})
-  let configuredPdfMaxImportPages = null;
-
-  function getPdfMaxImportPages() {
-    if (configuredPdfMaxImportPages !== null) return configuredPdfMaxImportPages;
-    try {
-      const raw = readLocalSetting(PDF_MAX_PAGES_STORAGE_KEY, '');
-      if (raw !== '') {
-        const parsed = Number(raw);
-        if (Number.isInteger(parsed) && parsed >= 0 && parsed <= 10000) {
-          configuredPdfMaxImportPages = parsed;
-          return configuredPdfMaxImportPages;
-        }
-      }
-    } catch (_) {}
-    return PDF_DEFAULT_MAX_IMPORT_PAGES;
-  }
-
-  function setPdfMaxImportPages(limit) {
-    const n = Number(limit);
-    const clean = (Number.isFinite(n) && n >= 0) ? Math.min(10000, Math.floor(n)) : PDF_DEFAULT_MAX_IMPORT_PAGES;
-    configuredPdfMaxImportPages = clean;
-    try {
-      writeLocalSetting(PDF_MAX_PAGES_STORAGE_KEY, String(clean));
-    } catch (_) {}
-    const sel = document.getElementById('selectPdfMaxPages');
-    if (sel) sel.value = String(clean);
-    return clean;
-  }
 
   // Caches mémoire pour la table des matières et les liens internes PDF (purgés dans destroyPdfDocumentResources)
   const pdfOutlineCache = new Map();       // pdfId -> Array<{ id, title, level, pageNumber, pageId, url }>
@@ -16404,8 +16371,6 @@
     return await pdfDoc.save();
   }
 
-  const MAX_PDF_IMPORT_PAGES = 100;
-
   function showPdfImportError(msg) {
     const cleanMsg = String(msg || 'Erreur lors de la lecture du fichier PDF.');
     if (dom.pdfImportErrorBanner) {
@@ -16484,14 +16449,6 @@
         try { await pdfDoc.destroy(); } catch (_) {}
       }
       throw new Error(`Le document PDF « ${fileName} » ne contient aucune page (0 page).`);
-    }
-
-    const maxImportPages = typeof getPdfMaxImportPages === 'function' ? getPdfMaxImportPages() : MAX_PDF_IMPORT_PAGES;
-    if (maxImportPages > 0 && numPages > maxImportPages) {
-      if (pdfDoc && typeof pdfDoc.destroy === 'function') {
-        try { await pdfDoc.destroy(); } catch (_) {}
-      }
-      throw new Error(`Ce PDF contient ${numPages} pages. La limite maximale est fixée à ${maxImportPages} pages par import pour garantir la fluidité et préserver la mémoire RAM.`);
     }
 
     // Vérifie que la première page est décodable (détecte les arbres de pages PDF corrompus)
@@ -30656,10 +30613,6 @@
     if (chkScribble) chkScribble.checked = Boolean(state.scribbleToErase);
     const chkEraserAuto = document.getElementById('chkSettingsEraserAutoDeselect');
     if (chkEraserAuto) chkEraserAuto.checked = Boolean(state.eraserAutoDeselect);
-    const selPdf = document.getElementById('selectSettingsPdfMaxPages');
-    if (selPdf && typeof getPdfMaxImportPages === 'function') {
-      selPdf.value = String(getPdfMaxImportPages());
-    }
     const driveFmt = typeof getGdriveDefaultSaveFormat === 'function' ? getGdriveDefaultSaveFormat() : 'json';
     if (typeof document.querySelectorAll === 'function') {
       document.querySelectorAll('#settingsDriveFormatPills [data-settings-drive-format]').forEach((btn) => {
@@ -30808,11 +30761,6 @@
       const gnAutoDes = document.getElementById('gnEraserAutoDeselect');
       if (gnAutoDes) gnAutoDes.checked = state.eraserAutoDeselect;
       if (typeof saveEraserPrefs === 'function') saveEraserPrefs();
-    });
-    document.getElementById('selectSettingsPdfMaxPages')?.addEventListener('change', (e) => {
-      if (typeof setPdfMaxImportPages === 'function') {
-        setPdfMaxImportPages(Number(e.target.value) || 100);
-      }
     });
     document.getElementById('btnSettingsRadialWheel')?.addEventListener('click', () => {
       closeAppSettingsModal();
@@ -37663,14 +37611,7 @@
       // #3 Modale recadrage d'images
       initImageCropModalEvents();
 
-      // #P3.2 Limite de pages PDF configurable & bouton Retour lien interne PDF
-      const selPdfLimit = document.getElementById('selectPdfMaxPages');
-      if (selPdfLimit && typeof getPdfMaxImportPages === 'function') {
-        selPdfLimit.value = String(getPdfMaxImportPages());
-        selPdfLimit.addEventListener('change', () => {
-          setPdfMaxImportPages(Number(selPdfLimit.value));
-        });
-      }
+      // Bouton Retour après un saut par lien interne PDF
       const btnPdfBack = document.getElementById('pdfLinkBackPill');
       if (btnPdfBack && typeof navigateBackFromPdfLink === 'function') {
         btnPdfBack.addEventListener('click', (ev) => {
@@ -39251,8 +39192,6 @@
       openDriveTargetPicker,
       resetGdriveSyncMeta,
       gdriveSyncState,
-      getPdfMaxImportPages,
-      setPdfMaxImportPages,
       resolvePdfDestinationToPageNumber,
       extractPdfOutlineTree,
       ensurePdfOutlineLoadedForNotebook,

@@ -1,39 +1,6 @@
   // ============================================================================
-  // 11D. TABLE DES MATIÈRES PDF (OUTLINE), LIENS INTERNES & LIMITE CONFIGURABLE
+  // 11D. TABLE DES MATIÈRES PDF (OUTLINE) & LIENS INTERNES
   // ============================================================================
-
-  const PDF_MAX_PAGES_STORAGE_KEY = 'inkflow.pdf.maxImportPages.v1';
-  const PDF_DEFAULT_MAX_IMPORT_PAGES = 100;
-
-  // 0 signifie « illimité » (grâce au Lazy Loading {k-1, k, k+1})
-  let configuredPdfMaxImportPages = null;
-
-  function getPdfMaxImportPages() {
-    if (configuredPdfMaxImportPages !== null) return configuredPdfMaxImportPages;
-    try {
-      const raw = readLocalSetting(PDF_MAX_PAGES_STORAGE_KEY, '');
-      if (raw !== '') {
-        const parsed = Number(raw);
-        if (Number.isInteger(parsed) && parsed >= 0 && parsed <= 10000) {
-          configuredPdfMaxImportPages = parsed;
-          return configuredPdfMaxImportPages;
-        }
-      }
-    } catch (_) {}
-    return PDF_DEFAULT_MAX_IMPORT_PAGES;
-  }
-
-  function setPdfMaxImportPages(limit) {
-    const n = Number(limit);
-    const clean = (Number.isFinite(n) && n >= 0) ? Math.min(10000, Math.floor(n)) : PDF_DEFAULT_MAX_IMPORT_PAGES;
-    configuredPdfMaxImportPages = clean;
-    try {
-      writeLocalSetting(PDF_MAX_PAGES_STORAGE_KEY, String(clean));
-    } catch (_) {}
-    const sel = document.getElementById('selectPdfMaxPages');
-    if (sel) sel.value = String(clean);
-    return clean;
-  }
 
   // Caches mémoire pour la table des matières et les liens internes PDF (purgés dans destroyPdfDocumentResources)
   const pdfOutlineCache = new Map();       // pdfId -> Array<{ id, title, level, pageNumber, pageId, url }>

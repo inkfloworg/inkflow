@@ -14,7 +14,7 @@
   - Roue de couleurs radiale (`#radialColorWheel`) : maintien immobile ~340 ms avec le bouton lasso.
   - Formes géométriques auto (`Hold-to-Shape`, activable via `#autoShapeToggle`) : maintien immobile ~460 ms en fin de tracé (cercle/ellipse, flèche, ligne, rectangle, triangle).
 - **Cartes de texte clavier** (`.world-text-card`), éditeur LaTeX avec aperçu direct, reconnaissance manuscrite (texte & équations).
-- **PDF 100 % hors-ligne** : import via `pdfjs-dist` (worker local), rendu HiDPI verrouillé sur `#pdfBgCanvas` avec Lazy Loading `{k-1, k, k+1}` en RAM, binaire PDF stocké séparément dans IndexedDB, gestion propre des edge cases (PDF vide, corrompu, > 100 pages via `#pdfImportErrorBanner`), export vectoriel annoté via `pdf-lib`.
+- **PDF 100 % hors-ligne** : import via `pdfjs-dist` (worker local), rendu HiDPI verrouillé sur `#pdfBgCanvas` avec Lazy Loading `{k-1, k, k+1}` en RAM, binaire PDF stocké séparément dans IndexedDB, import sans plafond de pages, erreurs de fichiers vides ou corrompus affichées via `#pdfImportErrorBanner`, export vectoriel annoté via `pdf-lib`.
 
 ## Architecture Performance 60/120 FPS (règles critiques)
 - **Triple canvas** :

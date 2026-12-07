@@ -4401,14 +4401,7 @@
       // #3 Modale recadrage d'images
       initImageCropModalEvents();
 
-      // #P3.2 Limite de pages PDF configurable & bouton Retour lien interne PDF
-      const selPdfLimit = document.getElementById('selectPdfMaxPages');
-      if (selPdfLimit && typeof getPdfMaxImportPages === 'function') {
-        selPdfLimit.value = String(getPdfMaxImportPages());
-        selPdfLimit.addEventListener('change', () => {
-          setPdfMaxImportPages(Number(selPdfLimit.value));
-        });
-      }
+      // Bouton Retour après un saut par lien interne PDF
       const btnPdfBack = document.getElementById('pdfLinkBackPill');
       if (btnPdfBack && typeof navigateBackFromPdfLink === 'function') {
         btnPdfBack.addEventListener('click', (ev) => {
@@ -5989,8 +5982,6 @@
       openDriveTargetPicker,
       resetGdriveSyncMeta,
       gdriveSyncState,
-      getPdfMaxImportPages,
-      setPdfMaxImportPages,
       resolvePdfDestinationToPageNumber,
       extractPdfOutlineTree,
       ensurePdfOutlineLoadedForNotebook,

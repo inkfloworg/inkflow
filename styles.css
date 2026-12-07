@@ -14695,21 +14695,7 @@ svg.bj-card.back .card-hatch {
   color: var(--accent-primary, #0072ce);
 }
 
-/* ---------- Limite PDF configurable, Liens internes PDF & Synchro Drive ---------- */
-.pdf-limit-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 6px 2px 2px;
-  font-size: 12.5px;
-  color: var(--text-secondary);
-}
-
-.pdf-limit-row select {
-  max-width: 170px;
-}
-
+/* ---------- Liens internes PDF & Synchro Drive ---------- */
 .pdf-link-back-pill {
   position: absolute;
   right: 18px;
