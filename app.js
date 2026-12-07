@@ -30641,6 +30641,15 @@
       closeAppSettingsModal();
     });
     settingsModal?.addEventListener('keydown', (ev) => ev.stopPropagation());
+    settingsModal?.querySelector('.app-settings-nav')?.addEventListener('click', (event) => {
+      const link = event.target.closest('a');
+      if (!link) return;
+      const title = document.getElementById(link.getAttribute('href').slice(1));
+      if (!title) return;
+      event.preventDefault();
+      title.focus({ preventScroll: true });
+      title.scrollIntoView({ block: 'start' });
+    });
     if (typeof document.querySelectorAll === 'function') {
       document.querySelectorAll('#settingsThemePills [data-settings-theme]').forEach((btn) => {
         btn.addEventListener('click', () => {
