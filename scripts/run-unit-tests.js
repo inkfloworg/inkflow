@@ -1592,6 +1592,66 @@ async function runTests() {
   });
 
   // ------------------------------------------------------------------------
+  await runStep('Lissage du stylet au zoom et au dézoom', async () => {
+    const { notebook, firstPage } = await api.createNotebookProgrammatically('Lissage selon le zoom');
+    const st = api.getState();
+    const before = {
+      tool: st.tool,
+      zoom: st.zoom,
+      panX: st.panX,
+      panY: st.panY,
+      smoothing: st.smoothing,
+      autoShapeEnabled: st.autoShapeEnabled,
+      scribbleToErase: st.scribbleToErase,
+      instantShapeMode: st.instantShapeMode,
+      autoAdvanceWriting: st.autoAdvanceWriting
+    };
+    try {
+      Object.assign(st, {
+        tool: 'pen', smoothing: 0.65, autoShapeEnabled: false,
+        scribbleToErase: false, instantShapeMode: false, autoAdvanceWriting: false
+      });
+      const inputs = Array.from({ length: 49 }, (_, i) => {
+        const angle = i * Math.PI / 20;
+        const jitter = i % 2 ? 0.95 : -0.95;
+        return {
+          clientX: 220 + (22 + jitter) * Math.cos(angle),
+          clientY: 210 + (17 + jitter) * Math.sin(angle),
+          pressure: 0.55,
+          timeStamp: 4000 + i * 4
+        };
+      });
+      function record(zoom, pointerId) {
+        Object.assign(st, { zoom, panX: 0, panY: 0 });
+        const pen = { pointerId, pointerType: 'pen', button: 0, buttons: 1, preventDefault() {} };
+        api.handlePointerDown({ ...pen, ...inputs[0] });
+        for (let i = 1; i < inputs.length; i += 4) {
+          const batch = inputs.slice(i, i + 4).map((point) => ({ ...pen, ...point }));
+          api.handlePointerMove({ ...batch[batch.length - 1], getCoalescedEvents: () => batch });
+        }
+        api.handlePointerUpOrCancel({ ...pen, ...inputs[inputs.length - 1], buttons: 0, pressure: 0 });
+        return firstPage.strokes[firstPage.strokes.length - 1].points;
+      }
+
+      const atNormalZoom = record(1, 971);
+      assert.ok(atNormalZoom.length > 12, 'La courbe doit conserver suffisamment de points');
+      for (const [zoom, pointerId] of [[0.35, 972], [2, 973]]) {
+        const points = record(zoom, pointerId);
+        assert.equal(points.length, atNormalZoom.length, `Le filtrage doit conserver les mêmes points au zoom ${zoom}`);
+        points.forEach((point, i) => {
+          const other = atNormalZoom[i];
+          assert.ok(Math.hypot(point.x * zoom - other.x, point.y * zoom - other.y) < 0.02,
+            `Le point ${i} doit suivre la même courbe en pixels écran au zoom ${zoom}`);
+        });
+      }
+      return 'Même courbe écran au stylet à 35 %, 100 % et 200 %, avec événements coalescés.';
+    } finally {
+      Object.assign(st, before);
+      await api.deleteNotebookById(notebook.id);
+    }
+  });
+
+  // ------------------------------------------------------------------------
   // TEST 7 : Rendu Double Canvas (60/120 FPS) & Sauvegarde différée (Debounce 500 ms)
   // ------------------------------------------------------------------------
   await runStep('Test 7 : Rendu Double Canvas 60/120 FPS (trait long 500 pts O(1) incrémental + pan cache bitmap + Debounce 500 ms)', async () => {

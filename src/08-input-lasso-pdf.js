@@ -934,7 +934,7 @@
     const now = evt.timeStamp || performance.now();
     if (state.lastPointerPoint && state.lastPointerTime) {
       const dt = Math.max(1, now - state.lastPointerTime);
-      const dist = Math.hypot(worldPt.x - state.lastPointerPoint.x, worldPt.y - state.lastPointerPoint.y);
+      const dist = Math.hypot(worldPt.x - state.lastPointerPoint.x, worldPt.y - state.lastPointerPoint.y) * state.zoom;
       return Math.max(0.22, Math.min(0.88, 0.78 - (dist / dt) * 0.22));
     }
     return 0.55;
@@ -1637,7 +1637,8 @@
       const bounded = isBoundedPage(activePageForMove);
       const pageB = bounded ? getPageBounds(activePageForMove) : null;
       let lastP = 0.5;
-      const minMoveDist = 0.85 / Math.max(0.25, state.zoom);
+      const zoom = state.zoom;
+      const minMoveDist = 0.85 / zoom;
       let addedCount = 0;
 
       for (const ce of coalesced) {
@@ -1765,7 +1766,7 @@
         const pts = state.currentStroke.points;
         const prevPt = pts[pts.length - 1];
         // Stabilisation One-Euro en TEMPS RÉEL pendant le tracé (contournée si guidage sur règle actif)
-        const stabPt = virtualRulerState.activeEdge ? rawPt : applyLiveStabilization(state.currentStroke, rawPt.x, rawPt.y, ptTime);
+        const stabPt = virtualRulerState.activeEdge ? rawPt : applyLiveStabilization(state.currentStroke, rawPt.x, rawPt.y, ptTime, zoom);
         const finalPt = bounded ? clampPointToPage(activePageForMove, stabPt) : stabPt;
         const effP = computeLiveEffectivePressure(state.currentStroke, p, ce.tiltX || 0, ce.tiltY || 0, prevPt ? prevPt.pressure : null);
         state.currentStroke._lastRawPt = {
@@ -2221,10 +2222,9 @@
           if (finishedStroke._liveStabilized && finishedStroke._lastRawPt && finishedStroke.points.length >= 2) {
             const tail = finishedStroke.points[finishedStroke.points.length - 1];
             const rawEnd = finishedStroke._lastRawPt;
-            const lagDist = Math.hypot(rawEnd.x - tail.x, rawEnd.y - tail.y);
-            if (lagDist > 1.5 && lagDist < 36) {
-              const pull = Math.min(22, lagDist * 0.68);
-              const ratio = pull / lagDist;
+            const lagOnScreen = Math.hypot(rawEnd.x - tail.x, rawEnd.y - tail.y) * state.zoom;
+            if (lagOnScreen > 1.5 && lagOnScreen < 36) {
+              const ratio = Math.min(0.68, 22 / lagOnScreen);
               const midX = tail.x + (rawEnd.x - tail.x) * (ratio * 0.5);
               const midY = tail.y + (rawEnd.y - tail.y) * (ratio * 0.5);
               const endX = tail.x + (rawEnd.x - tail.x) * ratio;

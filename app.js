@@ -647,7 +647,7 @@
    * Filtre adaptatif One-Euro (GoodNotes CommonSwift/Ink fn#73659) :
    * fc = minCutoff + beta * |dxHat|, dt = max(1e-4, t - tPrev)
    */
-  function oneEuroFilterStep(val, tSec, st) {
+  function oneEuroFilterStep(val, tSec, st, screenScale = 1) {
     if (!st.initialized) {
       st.initialized = true;
       st.xPrev = val;
@@ -665,7 +665,7 @@
     const dx = (val - st.xPrev) / dt;
     const dxHat = dx * alphaD + st.dxPrev * (1 - alphaD);
     st.dxPrev = dxHat;
-    const fc = (st.minCutoff || 1.4) + (st.beta || 0.002) * Math.abs(dxHat);
+    const fc = (st.minCutoff || 1.4) + (st.beta || 0.002) * Math.abs(dxHat) * screenScale;
     const r = 6.283185307179586 * fc * dt;
     const alpha = r / (r + 1);
     const xHat = alpha * val + (1 - alpha) * st.xPrev;
@@ -675,7 +675,7 @@
 
   function initLiveStabilizer(stroke, x, y, tMs) {
     const s = Math.max(0, Math.min(1.0, stroke.smoothing ?? 0.65));
-    // Paramètres One-Euro calibrés pour coordonnées pixels monde (0% = brut, 100% = ultra-fluide StreamLine)
+    // Le filtre stocke des coordonnées monde et adapte sa réponse à la vitesse en pixels écran.
     const minCutoff = Math.max(0.42, 5.2 - s * 4.78);
     const invS = 1 - s;
     const beta = 0.00035 + invS * invS * 0.0078;
@@ -691,7 +691,7 @@
     oneEuroFilterStep(y, tSec, stroke._liveEuroY);
   }
 
-  function applyLiveStabilization(stroke, rawX, rawY, tMs) {
+  function applyLiveStabilization(stroke, rawX, rawY, tMs, screenScale) {
     const s = Math.max(0, Math.min(1.0, stroke.smoothing ?? 0.65));
     if (s <= 0.02 || !stroke._liveEuroX || !stroke._liveEuroY) {
       return { x: rawX, y: rawY };
@@ -702,7 +702,7 @@
     const vx = rawX - (stroke._stabLastRawX ?? rawX);
     const vy = rawY - (stroke._stabLastRawY ?? rawY);
     const vLen = Math.hypot(vx, vy);
-    if (vLen > 2.2) {
+    if (vLen * screenScale > 2.2) {
       const ux = vx / vLen;
       const uy = vy / vLen;
       const pLen = Math.hypot(stroke._stabPrevDirX || 0, stroke._stabPrevDirY || 0);
@@ -720,8 +720,8 @@
       stroke._stabLastRawY = rawY;
     }
 
-    const fx = oneEuroFilterStep(rawX, tSec, stroke._liveEuroX);
-    const fy = oneEuroFilterStep(rawY, tSec, stroke._liveEuroY);
+    const fx = oneEuroFilterStep(rawX, tSec, stroke._liveEuroX, screenScale);
+    const fy = oneEuroFilterStep(rawY, tSec, stroke._liveEuroY, screenScale);
     const blend = Math.min(1.0, s / 0.20);
     return {
       x: rawX * (1 - blend) + fx * blend,
@@ -13285,7 +13285,7 @@
     const now = evt.timeStamp || performance.now();
     if (state.lastPointerPoint && state.lastPointerTime) {
       const dt = Math.max(1, now - state.lastPointerTime);
-      const dist = Math.hypot(worldPt.x - state.lastPointerPoint.x, worldPt.y - state.lastPointerPoint.y);
+      const dist = Math.hypot(worldPt.x - state.lastPointerPoint.x, worldPt.y - state.lastPointerPoint.y) * state.zoom;
       return Math.max(0.22, Math.min(0.88, 0.78 - (dist / dt) * 0.22));
     }
     return 0.55;
@@ -13988,7 +13988,8 @@
       const bounded = isBoundedPage(activePageForMove);
       const pageB = bounded ? getPageBounds(activePageForMove) : null;
       let lastP = 0.5;
-      const minMoveDist = 0.85 / Math.max(0.25, state.zoom);
+      const zoom = state.zoom;
+      const minMoveDist = 0.85 / zoom;
       let addedCount = 0;
 
       for (const ce of coalesced) {
@@ -14116,7 +14117,7 @@
         const pts = state.currentStroke.points;
         const prevPt = pts[pts.length - 1];
         // Stabilisation One-Euro en TEMPS RÉEL pendant le tracé (contournée si guidage sur règle actif)
-        const stabPt = virtualRulerState.activeEdge ? rawPt : applyLiveStabilization(state.currentStroke, rawPt.x, rawPt.y, ptTime);
+        const stabPt = virtualRulerState.activeEdge ? rawPt : applyLiveStabilization(state.currentStroke, rawPt.x, rawPt.y, ptTime, zoom);
         const finalPt = bounded ? clampPointToPage(activePageForMove, stabPt) : stabPt;
         const effP = computeLiveEffectivePressure(state.currentStroke, p, ce.tiltX || 0, ce.tiltY || 0, prevPt ? prevPt.pressure : null);
         state.currentStroke._lastRawPt = {
@@ -14572,10 +14573,9 @@
           if (finishedStroke._liveStabilized && finishedStroke._lastRawPt && finishedStroke.points.length >= 2) {
             const tail = finishedStroke.points[finishedStroke.points.length - 1];
             const rawEnd = finishedStroke._lastRawPt;
-            const lagDist = Math.hypot(rawEnd.x - tail.x, rawEnd.y - tail.y);
-            if (lagDist > 1.5 && lagDist < 36) {
-              const pull = Math.min(22, lagDist * 0.68);
-              const ratio = pull / lagDist;
+            const lagOnScreen = Math.hypot(rawEnd.x - tail.x, rawEnd.y - tail.y) * state.zoom;
+            if (lagOnScreen > 1.5 && lagOnScreen < 36) {
+              const ratio = Math.min(0.68, 22 / lagOnScreen);
               const midX = tail.x + (rawEnd.x - tail.x) * (ratio * 0.5);
               const midY = tail.y + (rawEnd.y - tail.y) * (ratio * 0.5);
               const endX = tail.x + (rawEnd.x - tail.x) * ratio;

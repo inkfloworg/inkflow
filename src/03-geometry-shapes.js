@@ -40,7 +40,7 @@
    * Filtre adaptatif One-Euro (GoodNotes CommonSwift/Ink fn#73659) :
    * fc = minCutoff + beta * |dxHat|, dt = max(1e-4, t - tPrev)
    */
-  function oneEuroFilterStep(val, tSec, st) {
+  function oneEuroFilterStep(val, tSec, st, screenScale = 1) {
     if (!st.initialized) {
       st.initialized = true;
       st.xPrev = val;
@@ -58,7 +58,7 @@
     const dx = (val - st.xPrev) / dt;
     const dxHat = dx * alphaD + st.dxPrev * (1 - alphaD);
     st.dxPrev = dxHat;
-    const fc = (st.minCutoff || 1.4) + (st.beta || 0.002) * Math.abs(dxHat);
+    const fc = (st.minCutoff || 1.4) + (st.beta || 0.002) * Math.abs(dxHat) * screenScale;
     const r = 6.283185307179586 * fc * dt;
     const alpha = r / (r + 1);
     const xHat = alpha * val + (1 - alpha) * st.xPrev;
@@ -68,7 +68,7 @@
 
   function initLiveStabilizer(stroke, x, y, tMs) {
     const s = Math.max(0, Math.min(1.0, stroke.smoothing ?? 0.65));
-    // Paramètres One-Euro calibrés pour coordonnées pixels monde (0% = brut, 100% = ultra-fluide StreamLine)
+    // Le filtre stocke des coordonnées monde et adapte sa réponse à la vitesse en pixels écran.
     const minCutoff = Math.max(0.42, 5.2 - s * 4.78);
     const invS = 1 - s;
     const beta = 0.00035 + invS * invS * 0.0078;
@@ -84,7 +84,7 @@
     oneEuroFilterStep(y, tSec, stroke._liveEuroY);
   }
 
-  function applyLiveStabilization(stroke, rawX, rawY, tMs) {
+  function applyLiveStabilization(stroke, rawX, rawY, tMs, screenScale) {
     const s = Math.max(0, Math.min(1.0, stroke.smoothing ?? 0.65));
     if (s <= 0.02 || !stroke._liveEuroX || !stroke._liveEuroY) {
       return { x: rawX, y: rawY };
@@ -95,7 +95,7 @@
     const vx = rawX - (stroke._stabLastRawX ?? rawX);
     const vy = rawY - (stroke._stabLastRawY ?? rawY);
     const vLen = Math.hypot(vx, vy);
-    if (vLen > 2.2) {
+    if (vLen * screenScale > 2.2) {
       const ux = vx / vLen;
       const uy = vy / vLen;
       const pLen = Math.hypot(stroke._stabPrevDirX || 0, stroke._stabPrevDirY || 0);
@@ -113,8 +113,8 @@
       stroke._stabLastRawY = rawY;
     }
 
-    const fx = oneEuroFilterStep(rawX, tSec, stroke._liveEuroX);
-    const fy = oneEuroFilterStep(rawY, tSec, stroke._liveEuroY);
+    const fx = oneEuroFilterStep(rawX, tSec, stroke._liveEuroX, screenScale);
+    const fy = oneEuroFilterStep(rawY, tSec, stroke._liveEuroY, screenScale);
     const blend = Math.min(1.0, s / 0.20);
     return {
       x: rawX * (1 - blend) + fx * blend,
