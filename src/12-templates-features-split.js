@@ -5335,11 +5335,92 @@
       <div class="perso-studio-intro">
         <div class="perso-studio-intro-text">
           <h2>Atelier de personnalisation</h2>
-          <p>Adaptez l'apparence d'InkFlow, votre barre d'outils, vos modèles par défaut et votre roue au stylet.</p>
         </div>
       </div>
 
       <div class="perso-studio-grid">
+        <!-- CARTE 2 : BARRE D'OUTILS & ESPACE DE TRAVAIL -->
+        <section class="perso-card perso-card-toolbar" aria-label="Barre d'outils">
+          <div class="perso-card-head">
+            <div class="perso-card-head-left">
+              <span class="perso-card-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><line x1="3" y1="9" x2="21" y2="9"></line></svg>
+              </span>
+              <div>
+                <h3 class="perso-card-title">Barre d'outils</h3>
+                <p class="perso-card-sub">Composez votre barre et choisissez les outils à afficher</p>
+              </div>
+            </div>
+            <button type="button" class="cloud-btn-secondary cloud-btn-compact" id="btnPersoResetToolbar">Par défaut</button>
+          </div>
+
+          <div class="perso-toolbar-workspace">
+            <div class="perso-toolbar-controls">
+              <div class="perso-toolbar-preview-card">
+                <span class="perso-field-label">Aperçu de la barre</span>
+                <div class="perso-toolbar-stage" aria-hidden="true">
+                  <div class="perso-toolbar-preview">
+                    ${[['btnUndo'], ['toolPen', 'toolEraser'], ['btnReadOnlyToggle']].map((group) => `
+                      <span class="perso-preview-group">${group.map((id) => `
+                        <span class="tool-btn${id === 'toolPen' ? ' active' : ''}">${document.getElementById(id)?.querySelector('svg')?.outerHTML || ''}</span>
+                      `).join('')}</span>
+                    `).join('')}
+                  </div>
+                </div>
+              </div>
+              <div class="perso-row">
+                <span class="perso-row-title">Style de la barre</span>
+                <div class="gdrive-format-pills" role="group" aria-label="Style de la barre d'outils">
+                  <button type="button" class="drive-format-pill${tbCfg.layout === 'bar' ? ' active' : ''}" data-perso-tb-layout="bar" aria-pressed="${tbCfg.layout === 'bar'}">Bandeau</button>
+                  <button type="button" class="drive-format-pill${tbCfg.layout === 'bubbles' ? ' active' : ''}" data-perso-tb-layout="bubbles" aria-pressed="${tbCfg.layout === 'bubbles'}">Bulles</button>
+                  <button type="button" class="drive-format-pill${tbCfg.layout === 'groups' ? ' active' : ''}" data-perso-tb-layout="groups" aria-pressed="${tbCfg.layout === 'groups'}">Trois bulles</button>
+                </div>
+              </div>
+
+              <div class="perso-toolbar-finish-row">
+                <span class="perso-row-title">Finition</span>
+                <div class="gdrive-format-pills" role="group" aria-label="Finition de la barre d'outils">
+                  ${TOOLBAR_FINISH_OPTIONS.map(({ id, label }) => `
+                    <button type="button" class="drive-format-pill${tbCfg.finish === id ? ' active' : ''}" data-perso-tb-finish="${id}" aria-pressed="${tbCfg.finish === id}">${label}</button>
+                  `).join('')}
+                </div>
+              </div>
+
+              <div class="perso-toolbar-colors">
+                <label class="perso-toolbar-color"><span>Fond</span><input type="color" id="persoToolbarSurface" value="${tbCfg.surfaceColor || (resolveEffectiveThemeFromMode(curThemeMode) === 'dark' ? '#1e2028' : '#f6f7fa')}" /></label>
+                <label class="perso-toolbar-color"><span>Fond de l’outil actif</span><input type="color" id="persoToolbarActive" value="${tbCfg.activeColor || curAccent}" /></label>
+                <button type="button" class="cloud-btn-secondary cloud-btn-compact" id="btnPersoResetToolbarColors">Couleurs du thème</button>
+              </div>
+
+              <div class="perso-row">
+                <span class="perso-row-title">Position de la barre</span>
+                <div class="gdrive-format-pills" role="radiogroup" aria-label="Position de la barre d'outils">
+                  <button type="button" class="drive-format-pill${tbCfg.position !== 'bottom' ? ' active' : ''}" data-perso-tb-pos="top">En haut</button>
+                  <button type="button" class="drive-format-pill${tbCfg.position === 'bottom' ? ' active' : ''}" data-perso-tb-pos="bottom">En bas</button>
+                </div>
+              </div>
+
+              <label class="perso-row" style="cursor:pointer;">
+                <span class="perso-row-title">Afficher la barre d'onglets des cahiers</span>
+                <span class="gn-ios-switch">
+                  <input type="checkbox" id="persoChkShowDocTabs" ${tbCfg.showDocTabs !== false ? 'checked' : ''} />
+                  <span class="gn-ios-slider"></span>
+                </span>
+              </label>
+
+            </div>
+            <div class="perso-toolbar-organizer">
+              <h4>Outils affichés</h4>
+              <div class="perso-tb-tabs" role="tablist">
+                <button type="button" class="perso-tb-tab-btn${persoState.toolbarSectionTab !== 'right' ? ' active' : ''}" data-perso-tb-tab="center">Outils principaux</button>
+                <button type="button" class="perso-tb-tab-btn${persoState.toolbarSectionTab === 'right' ? ' active' : ''}" data-perso-tb-tab="right">Actions rapides</button>
+              </div>
+
+              <div class="perso-tb-list" id="persoToolbarItemsList"></div>
+            </div>
+          </div>
+        </section>
+
         <!-- CARTE 1 : THÈME & COULEUR D'ACCENTUATION -->
         <section class="perso-card" aria-label="Apparence et couleurs">
           <div class="perso-card-head">
@@ -5348,8 +5429,8 @@
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path></svg>
               </span>
               <div>
-                <h3 class="perso-card-title">Thème &amp; Couleurs d'interface</h3>
-                <p class="perso-card-sub">Ambiance claire, sombre et teinte d'accentuation</p>
+                <h3 class="perso-card-title">Apparence</h3>
+                <p class="perso-card-sub">Thème et couleur d’accentuation</p>
               </div>
             </div>
           </div>
@@ -5386,79 +5467,6 @@
           </div>
         </section>
 
-        <!-- CARTE 2 : BARRE D'OUTILS & ESPACE DE TRAVAIL -->
-        <section class="perso-card" aria-label="Barre d'outils">
-          <div class="perso-card-head">
-            <div class="perso-card-head-left">
-              <span class="perso-card-icon" aria-hidden="true">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><line x1="3" y1="9" x2="21" y2="9"></line></svg>
-              </span>
-              <div>
-                <h3 class="perso-card-title">Barre d'outils</h3>
-                <p class="perso-card-sub">Style, couleurs et disposition des outils</p>
-              </div>
-            </div>
-            <button type="button" class="cloud-btn-secondary cloud-btn-compact" id="btnPersoResetToolbar">Par défaut</button>
-          </div>
-
-          <div class="perso-row">
-            <span class="perso-row-title">Style de la barre</span>
-            <div class="gdrive-format-pills" role="group" aria-label="Style de la barre d'outils">
-              <button type="button" class="drive-format-pill${tbCfg.layout === 'bar' ? ' active' : ''}" data-perso-tb-layout="bar" aria-pressed="${tbCfg.layout === 'bar'}">Bandeau</button>
-              <button type="button" class="drive-format-pill${tbCfg.layout === 'bubbles' ? ' active' : ''}" data-perso-tb-layout="bubbles" aria-pressed="${tbCfg.layout === 'bubbles'}">Bulles</button>
-              <button type="button" class="drive-format-pill${tbCfg.layout === 'groups' ? ' active' : ''}" data-perso-tb-layout="groups" aria-pressed="${tbCfg.layout === 'groups'}">Trois bulles</button>
-            </div>
-          </div>
-
-          <div class="perso-toolbar-finish-row">
-            <span class="perso-row-title">Finition</span>
-            <div class="gdrive-format-pills" role="group" aria-label="Finition de la barre d'outils">
-              ${TOOLBAR_FINISH_OPTIONS.map(({ id, label }) => `
-                <button type="button" class="drive-format-pill${tbCfg.finish === id ? ' active' : ''}" data-perso-tb-finish="${id}" aria-pressed="${tbCfg.finish === id}">${label}</button>
-              `).join('')}
-            </div>
-          </div>
-
-          <div class="perso-toolbar-stage" aria-hidden="true">
-            <div class="perso-toolbar-preview">
-              ${[['btnUndo'], ['toolPen', 'toolEraser'], ['btnReadOnlyToggle']].map((group) => `
-                <span class="perso-preview-group">${group.map((id) => `
-                  <span class="tool-btn${id === 'toolPen' ? ' active' : ''}">${document.getElementById(id)?.querySelector('svg')?.outerHTML || ''}</span>
-                `).join('')}</span>
-              `).join('')}
-            </div>
-          </div>
-
-          <div class="perso-toolbar-colors">
-            <label class="perso-toolbar-color"><span>Fond</span><input type="color" id="persoToolbarSurface" value="${tbCfg.surfaceColor || (resolveEffectiveThemeFromMode(curThemeMode) === 'dark' ? '#1e2028' : '#f6f7fa')}" /></label>
-            <label class="perso-toolbar-color"><span>Fond de l’outil actif</span><input type="color" id="persoToolbarActive" value="${tbCfg.activeColor || curAccent}" /></label>
-            <button type="button" class="cloud-btn-secondary cloud-btn-compact" id="btnPersoResetToolbarColors">Couleurs du thème</button>
-          </div>
-
-          <div class="perso-row">
-            <span class="perso-row-title">Position de la barre</span>
-            <div class="gdrive-format-pills" role="radiogroup" aria-label="Position de la barre d'outils">
-              <button type="button" class="drive-format-pill${tbCfg.position !== 'bottom' ? ' active' : ''}" data-perso-tb-pos="top">En haut</button>
-              <button type="button" class="drive-format-pill${tbCfg.position === 'bottom' ? ' active' : ''}" data-perso-tb-pos="bottom">En bas</button>
-            </div>
-          </div>
-
-          <label class="perso-row" style="cursor:pointer;">
-            <span class="perso-row-title">Afficher la barre d'onglets des cahiers</span>
-            <span class="gn-ios-switch">
-              <input type="checkbox" id="persoChkShowDocTabs" ${tbCfg.showDocTabs !== false ? 'checked' : ''} />
-              <span class="gn-ios-slider"></span>
-            </span>
-          </label>
-
-          <div class="perso-tb-tabs" role="tablist">
-            <button type="button" class="perso-tb-tab-btn${persoState.toolbarSectionTab !== 'right' ? ' active' : ''}" data-perso-tb-tab="center">Outils principaux</button>
-            <button type="button" class="perso-tb-tab-btn${persoState.toolbarSectionTab === 'right' ? ' active' : ''}" data-perso-tb-tab="right">Actions rapides</button>
-          </div>
-
-          <div class="perso-tb-list" id="persoToolbarItemsList"></div>
-        </section>
-
         <!-- CARTE 3 : MODÈLE DE CAHIER PAR DÉFAUT -->
         <section class="perso-card" aria-label="Modèles par défaut">
           <div class="perso-card-head">
@@ -5467,7 +5475,7 @@
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
               </span>
               <div>
-                <h3 class="perso-card-title">Modèles &amp; Papier par défaut</h3>
+                <h3 class="perso-card-title">Papier par défaut</h3>
                 <p class="perso-card-sub">Appliqué automatiquement aux nouveaux cahiers</p>
               </div>
             </div>

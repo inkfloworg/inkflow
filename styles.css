@@ -16614,9 +16614,10 @@ html.is-canvas-interacting .detente-page {
 
 .gn-files-content.mode-personalization {
   display: block;
-  max-width: 1120px;
+  max-width: 1240px;
   margin: 0 auto;
-  padding: 6px 6px 40px;
+  padding: 12px clamp(4px, 1.4vw, 22px) 40px;
+  container-type: inline-size;
 }
 
 .perso-studio-intro {
@@ -16625,41 +16626,110 @@ html.is-canvas-interacting .detente-page {
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
-  margin-bottom: 18px;
+  margin-bottom: 24px;
+  padding: 16px 0 16px 18px;
+  border-inline-start: 4px solid var(--accent-primary);
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--accent-primary-soft), transparent 68%);
 }
 
 .perso-studio-intro-text h2 {
-  font-size: 20px;
+  font-size: clamp(24px, 3vw, 36px);
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.04em;
   color: var(--text-primary);
-  margin: 0 0 3px;
-}
-
-.perso-studio-intro-text p {
-  font-size: 13px;
-  color: var(--text-secondary);
   margin: 0;
 }
 
 .perso-studio-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 16px;
   align-items: start;
 }
 
-@media (max-width: 960px) {
-  .perso-studio-grid {
-    grid-template-columns: 1fr;
+.perso-card-toolbar {
+  grid-column: 1 / -1;
+}
+
+.perso-toolbar-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 18px;
+}
+
+.perso-toolbar-controls,
+.perso-toolbar-organizer {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 12px;
+}
+
+.perso-toolbar-controls .perso-row {
+  flex-wrap: wrap;
+}
+
+.perso-toolbar-organizer,
+.perso-toolbar-preview-card {
+  padding: clamp(12px, 2cqi, 20px);
+  border: 1px solid var(--border-color);
+  border-radius: 18px;
+  background: var(--surface-subtle);
+}
+
+.perso-toolbar-organizer h4 {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+
+.perso-toolbar-preview-card .perso-field-label {
+  margin-bottom: 10px;
+}
+
+.perso-toolbar-preview-card .perso-toolbar-stage {
+  display: grid;
+  align-content: start;
+  min-height: 124px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border-color);
+  background:
+    radial-gradient(circle, color-mix(in srgb, var(--accent-primary) 30%, transparent) 1px, transparent 1.4px) 0 0 / 14px 14px,
+    linear-gradient(135deg, var(--surface-panel-solid), var(--accent-primary-soft));
+}
+
+html.toolbar-pos-bottom .perso-toolbar-preview-card .perso-toolbar-stage {
+  align-content: end;
+}
+
+.perso-toolbar-preview-card .perso-toolbar-preview {
+  width: min(100%, 400px);
+  justify-self: center;
+}
+
+@container (min-width: 760px) {
+  .perso-toolbar-workspace {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  }
+}
+
+@container (max-width: 395px) {
+  .perso-tpl-showcase {
+    flex-wrap: wrap;
+  }
+  .perso-tpl-info {
+    flex-basis: 100%;
   }
 }
 
 .perso-card {
   background: #ffffff;
   border: 1px solid rgba(15, 23, 42, 0.08);
-  border-radius: 18px;
-  padding: 20px;
+  border-radius: 22px;
+  padding: clamp(14px, 2cqi, 24px);
   box-shadow: 0 4px 18px rgba(15, 23, 42, 0.04);
   display: flex;
   flex-direction: column;
@@ -16698,7 +16768,7 @@ html.is-canvas-interacting .detente-page {
 }
 
 .perso-card-title {
-  font-size: 15.5px;
+  font-size: 17px;
   font-weight: 700;
   color: var(--text-primary);
   margin: 0;
@@ -16707,7 +16777,8 @@ html.is-canvas-interacting .detente-page {
 .perso-card-sub {
   font-size: 12px;
   color: var(--text-secondary);
-  margin: 2px 0 0;
+  margin: 4px 0 0;
+  line-height: 1.35;
 }
 
 .perso-field-label {
@@ -16728,6 +16799,7 @@ html.is-canvas-interacting .detente-page {
 }
 
 .perso-theme-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -16757,6 +16829,25 @@ html.is-canvas-interacting .detente-page {
   border-color: var(--accent-primary);
   background: var(--accent-primary-soft);
   color: var(--accent-primary);
+}
+
+.perso-theme-card.active::after {
+  content: '✓';
+  position: absolute;
+  inset: 5px 5px auto auto;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--accent-primary);
+  color: var(--accent-contrast, #ffffff);
+  font-size: 11px;
+}
+
+.mode-personalization :is(button, input, select):focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 3px;
 }
 
 .perso-theme-mock {
@@ -16947,7 +17038,7 @@ html.is-canvas-interacting .detente-page {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  max-height: 256px;
+  max-height: 316px;
   overflow-y: auto;
   padding-right: 2px;
 }
