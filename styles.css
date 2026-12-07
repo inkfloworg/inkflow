@@ -15012,6 +15012,53 @@ svg.bj-card.back .card-hatch {
   cursor: pointer;
 }
 
+@supports (appearance: base-select) and selector(::picker(select)) {
+  #settingsWritingAdvance,
+  #settingsWritingAdvance::picker(select) {
+    appearance: base-select;
+  }
+
+  #settingsWritingAdvance {
+    gap: 12px;
+    padding-inline: 12px;
+  }
+
+  #settingsWritingAdvance::picker-icon {
+    color: var(--text-secondary);
+  }
+
+  #settingsWritingAdvance::picker(select) {
+    margin-block: 6px;
+    padding: 5px;
+    border: 1px solid var(--border-color);
+    border-radius: 14px;
+    background: var(--surface-panel-solid);
+    color: var(--text-primary);
+    box-shadow: var(--shadow-popover);
+  }
+
+  #settingsWritingAdvance option {
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+
+  #settingsWritingAdvance option:checked {
+    background: var(--accent-primary-soft);
+    font-weight: 700;
+  }
+
+  #settingsWritingAdvance option:hover,
+  #settingsWritingAdvance option:focus-visible {
+    background: var(--surface-hover);
+  }
+
+  #settingsWritingAdvance option:checked::checkmark {
+    color: var(--accent-primary);
+  }
+}
+
 [data-theme="dark"] #modalAppSettings .app-settings-select {
   color-scheme: dark;
 }
