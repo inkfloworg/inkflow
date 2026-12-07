@@ -91,6 +91,26 @@
     }
     const tSec = (typeof tMs === 'number' && Number.isFinite(tMs) ? tMs : performance.now()) * 0.001;
 
+    if (stroke.tool === 'pen' && !stroke._isInstantShapeStroke && screenScale < 0.85) {
+      // Filtre les petites oscillations avant la détection des angles et la décimation.
+      // Le noyau symétrique retarde d'un échantillon les petits mouvements dézoomés.
+      const filterX = stroke._liveEuroX;
+      const filterY = stroke._liveEuroY;
+      const prevX = filterX.rawPrev ?? filterX.xPrev;
+      const prevY = filterY.rawPrev ?? filterY.xPrev;
+      const prev2X = filterX.rawPrev2 ?? prevX;
+      const prev2Y = filterY.rawPrev2 ?? prevY;
+      const step = Math.max(Math.hypot(rawX - prevX, rawY - prevY), Math.hypot(prevX - prev2X, prevY - prev2Y)) * screenScale;
+      const smallMotion = Math.max(0, Math.min(1, (6 - step) / 3));
+      const weight = Math.min(1, (0.85 - screenScale) / 0.5) * Math.min(1, s / 0.65) * smallMotion;
+      filterX.rawPrev2 = prevX;
+      filterY.rawPrev2 = prevY;
+      filterX.rawPrev = rawX;
+      filterY.rawPrev = rawY;
+      rawX += ((prev2X + 2 * prevX + rawX) * 0.25 - rawX) * weight;
+      rawY += ((prev2Y + 2 * prevY + rawY) * 0.25 - rawY) * weight;
+    }
+
     // Préservation légère des angles vifs (sommets de lettres m, n, v, 7, z) sans casser la fluidité des courbes
     const vx = rawX - (stroke._stabLastRawX ?? rawX);
     const vy = rawY - (stroke._stabLastRawY ?? rawY);

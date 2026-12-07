@@ -1638,7 +1638,9 @@
       const pageB = bounded ? getPageBounds(activePageForMove) : null;
       let lastP = 0.5;
       const zoom = state.zoom;
-      const minMoveDist = 0.85 / zoom;
+      const minMoveDist = state.tool === 'pen' && state.smoothing > 0.02
+        ? Math.min(1.15, 0.85 / zoom)
+        : 0.85 / zoom;
       let addedCount = 0;
 
       for (const ce of coalesced) {
