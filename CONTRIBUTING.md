@@ -5,7 +5,7 @@ Merci de contribuer au projet ! Ce guide décrit le workflow recommandé pour le
 ## 1. Préparer votre environnement local
 
 ```bash
-git clone https://github.com/vtudkbgy/inkflow.git
+git clone https://github.com/inkfloworg/inkflow.git
 cd inkflow
 npm install
 npm test

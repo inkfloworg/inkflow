@@ -41,7 +41,7 @@ Application de prise de notes manuscrites **100 % locale et hors-ligne** (Window
 
 ```bash
 # 1. Cloner le dépôt
-git clone https://github.com/vtudkbgy/inkflow.git
+git clone https://github.com/inkfloworg/inkflow.git
 cd inkflow
 
 # 2. Installer les dépendances npm

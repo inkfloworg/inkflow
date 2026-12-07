@@ -28107,8 +28107,8 @@
   const DETENTE_BONS_PUBLIC_KEY = { kty: 'EC', crv: 'P-256', x: '1cFoTBrSWy0O7CjE_ml6ywJOJNXQgdV_olQlhT4Foas', y: 'lH908q2W0y4pooY9U-G1k1BOgmftzWQbhd8dVUwDhNQ' };
   // </bons-cle-publique>
   const DETENTE_BONS_SOURCES = [
-    { url: 'https://api.github.com/repos/vtudkbgy/inkflow/contents/credits/bons.json?ref=main', api: true },
-    { url: 'https://raw.githubusercontent.com/vtudkbgy/inkflow/main/credits/bons.json', api: false }
+    { url: 'https://api.github.com/repos/inkfloworg/inkflow/contents/credits/bons.json?ref=main', api: true },
+    { url: 'https://raw.githubusercontent.com/inkfloworg/inkflow/main/credits/bons.json', api: false }
   ];
   const DETENTE_BONS_CLAIMED_KEY = 'inkflow.detente.bonsRecus.v1';
   const DETENTE_ACCOUNT_KEY = 'inkflow.detente.compte.v1';

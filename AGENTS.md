@@ -1,7 +1,7 @@
 # InkFlow (ex-Plume Studio Pro) — Contexte Technique & Directives
 
 ## Projet & Dépôt
-- **Nom** : InkFlow — dépôt GitHub : `https://github.com/vtudkbgy/inkflow.git` (compte `vtudkbgy`).
+- **Nom** : InkFlow — dépôt GitHub : `https://github.com/inkfloworg/inkflow.git` (organisation `inkfloworg`).
 - Application de prise de notes manuscrites 100 % locale et hors-ligne (HTML/CSS/JS Vanilla : `index.html`, `styles.css`, `app.js`, IndexedDB, `vendor/pdf.min.js`, `vendor/pdf.worker.min.js`, `vendor/pdf-lib.min.js`), compilable en `.exe` Windows natif via Tauri v2 (`src-tauri/`).
 - Reverse Engineer Anything (REA) est intégré : skill dans `.agents/skills/reverse-engineer-anything/`, serveur MCP dans `mcp.json`, et lanceur CLI via `scripts/rea-cli.js` (`npm run rea`).
 

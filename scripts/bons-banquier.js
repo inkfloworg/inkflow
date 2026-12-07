@@ -51,7 +51,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const REPO = 'vtudkbgy/inkflow';
+const REPO = 'inkfloworg/inkflow';
 const BRANCH = 'main';
 const BONS_PATH = 'credits/bons.json';
 const PAYLOAD_TAG = 'inkflow-bon-v1';
