@@ -38997,7 +38997,7 @@
               <div class="perso-tpl-name">${escapeHtml(activePaperItem.label || 'Quadrillé')}</div>
               <div class="perso-tpl-meta">${escapeHtml([activeSize.label, activeTone.label, activeSize.isInfinite ? null : (isLand ? 'Paysage' : 'Portrait')].filter(Boolean).join(' · '))}</div>
               <div class="perso-btn-row">
-                <button type="button" class="cloud-btn-primary cloud-btn-compact" id="btnPersoOpenTemplateGallery">Galerie de papiers &amp; couvertures…</button>
+                <button type="button" class="cloud-btn-primary cloud-btn-compact" id="btnPersoOpenTemplateGallery">Galerie</button>
               </div>
             </div>
           </div>
