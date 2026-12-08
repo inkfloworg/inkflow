@@ -121,8 +121,7 @@ html, body {
   transform: translate3d(0, 0, 0);
   will-change: transform;
   contain: layout style paint;
-  transition: transform 0.26s var(--ease-gn-smooth, cubic-bezier(0.22, 1, 0.36, 1)),
-              box-shadow 0.26s var(--ease-gn-smooth, cubic-bezier(0.22, 1, 0.36, 1));
+  transition: transform 220ms var(--ease-gn-smooth);
 }
 
 [data-theme="dark"] .sidebar {
@@ -137,6 +136,12 @@ html, body {
   box-shadow: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar {
+    transition: none;
+  }
 }
 
 .sidebar-header {
@@ -1240,8 +1245,6 @@ html, body {
   gap: 10px;
   flex-wrap: wrap;
   justify-content: center;
-  transform-origin: top center;
-  animation: subDockPopIn 0.24s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 [data-theme="dark"] .sub-dock {
@@ -1261,6 +1264,41 @@ html, body {
 
 .sub-dock.hidden {
   display: none !important;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (transition-behavior: allow-discrete) {
+    /* Liquid Glass draws these rails on a separate canvas. */
+    html:not([data-toolbar-finish="liquid-glass"]) .tool-options-panel {
+      --tool-options-slide: -4px;
+      --tool-options-duration: 150ms;
+      transition: opacity var(--tool-options-duration) var(--ease-gn-smooth),
+                  translate var(--tool-options-duration) var(--ease-gn-smooth),
+                  display var(--tool-options-duration) allow-discrete;
+    }
+
+    html.toolbar-pos-bottom:not([data-toolbar-finish="liquid-glass"]) .tool-options-panel {
+      --tool-options-slide: 4px;
+    }
+
+    html:not([data-toolbar-finish="liquid-glass"]) .tool-options-panel.hidden {
+      --tool-options-duration: 100ms;
+      opacity: 0;
+      translate: 0 var(--tool-options-slide);
+    }
+
+    /* A different tool's panel replaces the outgoing one in the same row. */
+    .gn-header:has(> .tool-options-panel:not(.hidden)) > .tool-options-panel.hidden {
+      transition: none;
+    }
+
+    @starting-style {
+      html:not([data-toolbar-finish="liquid-glass"]) .tool-options-panel:not(.hidden) {
+        opacity: 0;
+        translate: 0 var(--tool-options-slide);
+      }
+    }
+  }
 }
 
 .swatch-group {
@@ -2563,7 +2601,7 @@ html, body {
   z-index: 60;
   pointer-events: none;
   filter: drop-shadow(0 14px 28px rgba(15, 23, 42, 0.28));
-  animation: radialWheelPop 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: radialWheelPop 140ms var(--ease-gn-smooth);
   user-select: none;
 }
 
@@ -2578,7 +2616,7 @@ html, body {
 @keyframes radialWheelPop {
   from {
     opacity: 0;
-    transform: translate(-50%, -50%) scale(0.72);
+    transform: translate(-50%, -50%) scale(0.95);
   }
   to {
     opacity: 1;
@@ -2600,6 +2638,28 @@ html, body {
 .radial-slice.hovered {
   transform: scale(1.09);
   filter: brightness(1.08) drop-shadow(0 3px 6px rgba(0, 0, 0, 0.25));
+}
+
+.radial-color-wheel .radial-slice {
+  transition: transform 100ms var(--ease-gn-smooth);
+}
+
+.radial-color-wheel .radial-slice.hovered {
+  transform: scale(1.04);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .radial-color-wheel {
+    animation: none;
+  }
+
+  .radial-color-wheel .radial-slice {
+    transition: none;
+  }
+
+  .radial-color-wheel .radial-slice.hovered {
+    transform: none;
+  }
 }
 
 .radial-slice.active-color {
@@ -4854,7 +4914,6 @@ html, body {
   -webkit-backdrop-filter: blur(28px) saturate(180%);
   border: 1px solid rgba(30, 27, 27, 0.12);
   box-shadow: 0 10px 32px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
-  animation: gnSubBarFadeIn 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 [data-theme="dark"] .gn-pen-subbar {
@@ -6148,7 +6207,6 @@ html, body {
   -webkit-backdrop-filter: blur(28px) saturate(180%);
   border: 1px solid rgba(30, 27, 27, 0.12);
   box-shadow: 0 10px 32px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
-  animation: gnSubBarFadeIn 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 [data-theme="dark"] .gn-shape-subbar {
@@ -6391,7 +6449,6 @@ html, body {
   border: 1px solid rgba(30, 27, 27, 0.14);
   box-shadow: 0 10px 30px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
   overflow: hidden;
-  animation: gnSubBarFadeIn 0.2s cubic-bezier(0.34, 1.4, 0.64, 1);
 }
 
 [data-theme="dark"] .gn-eraser-subbar {
@@ -9597,7 +9654,6 @@ html, body {
   -webkit-backdrop-filter: blur(28px) saturate(180%);
   border: 1px solid rgba(30, 27, 27, 0.12);
   box-shadow: 0 10px 32px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
-  animation: gnSubBarFadeIn 0.18s cubic-bezier(0.22, 1, 0.36, 1);
   max-width: calc(100vw - 24px);
   flex-wrap: nowrap;
   overflow-x: auto;
@@ -11441,7 +11497,6 @@ html, body {
   -webkit-backdrop-filter: blur(28px) saturate(180%);
   border: 1px solid rgba(30, 27, 27, 0.12);
   box-shadow: 0 10px 32px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
-  animation: gnSubBarFadeIn 0.18s cubic-bezier(0.22, 1, 0.36, 1);
   max-width: calc(100vw - 24px);
   flex-wrap: nowrap;
   overflow-x: auto;

@@ -1645,17 +1645,19 @@
     const showGnTextBar = Boolean(state.toolOptionsOpen && isGnTextBarTool);
     const showGnLassoBar = Boolean(state.toolOptionsOpen && isGnLassoBarTool);
     const showDock = Boolean(state.toolOptionsOpen && state.tool !== 'pan' && !isGnPenBarTool && !isGnShapeBarTool && !isGnEraserBarTool && !isGnTextBarTool && !isGnLassoBarTool);
-    dom.toolOptionsDock.classList.toggle('hidden', !showDock);
-    const gnSubBarEl = document.getElementById('gnPenSubBar');
-    if (gnSubBarEl) gnSubBarEl.classList.toggle('hidden', !showGnSubBar);
-    const gnShapeBarEl = document.getElementById('gnShapeSubBar');
-    if (gnShapeBarEl) gnShapeBarEl.classList.toggle('hidden', !showGnShapeBar);
-    const gnEraserBarEl = document.getElementById('gnEraserSubBar');
-    if (gnEraserBarEl) gnEraserBarEl.classList.toggle('hidden', !showGnEraserBar);
-    const gnTextBarEl = document.getElementById('gnTextSubBar');
-    if (gnTextBarEl) gnTextBarEl.classList.toggle('hidden', !showGnTextBar);
-    const gnLassoBarEl = document.getElementById('gnLassoSubBar');
-    if (gnLassoBarEl) gnLassoBarEl.classList.toggle('hidden', !showGnLassoBar);
+    const optionPanels = [
+      [dom.toolOptionsDock, showDock],
+      [document.getElementById('gnPenSubBar'), showGnSubBar],
+      [document.getElementById('gnShapeSubBar'), showGnShapeBar],
+      [document.getElementById('gnEraserSubBar'), showGnEraserBar],
+      [document.getElementById('gnTextSubBar'), showGnTextBar],
+      [document.getElementById('gnLassoSubBar'), showGnLassoBar]
+    ];
+    for (const [panel, visible] of optionPanels) {
+      if (!panel) continue;
+      panel.classList.toggle('hidden', !visible);
+      panel.inert = !visible;
+    }
     if (!showGnSubBar) {
       state.gnPenPopoverOpen = false;
       state.gnPencilPopoverOpen = false;
