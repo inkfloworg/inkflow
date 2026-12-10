@@ -565,6 +565,8 @@
     if (key === 'split') {
       if (!state.splitView || !state.splitView.open) return [];
       const p = typeof getSplitPaneActivePage === 'function' ? getSplitPaneActivePage() : null;
+      const stack = getSplitPaneStack(p);
+      if (stack) return stack.items.map((it) => ({ page: it.page, offX: it.relX, offY: it.relY }));
       return p ? [{ page: p, offX: 0, offY: 0 }] : [];
     }
     const active = getActivePage();

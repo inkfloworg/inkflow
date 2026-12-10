@@ -863,21 +863,14 @@ async function runVerification() {
   }
   api.fitSplitPaneToWidth();
   const baseSplitZoom = state.splitView.zoom;
-  const btnSplitZIn = sandbox.document.getElementById('btnSplitZoomIn');
-  const btnSplitZOut = sandbox.document.getElementById('btnSplitZoomOut');
   const btnSplitFZIn = sandbox.document.getElementById('btnSplitFloatZoomIn');
   const btnSplitFZOut = sandbox.document.getElementById('btnSplitFloatZoomOut');
   const btnSplitFZFit = sandbox.document.getElementById('btnSplitFloatZoomFit');
-  if (!btnSplitZIn || !btnSplitZOut || !btnSplitFZIn || !btnSplitFZOut || !btnSplitFZFit) {
-    throw new Error('Les contrôles de zoom Split View (barre haute + barre flottante) sont introuvables');
+  if (!btnSplitFZIn || !btnSplitFZOut || !btnSplitFZFit) {
+    throw new Error('Les contrôles flottants de zoom du Split View sont introuvables');
   }
-  btnSplitZIn.dispatchEvent({ type: 'click', stopPropagation: () => {} });
-  if (!(state.splitView.zoom > baseSplitZoom)) {
-    throw new Error('Le bouton Zoom avant (+) du Split View n\'a pas augmenté le zoom');
-  }
-  const zoomedInOnce = state.splitView.zoom;
   btnSplitFZIn.dispatchEvent({ type: 'click', stopPropagation: () => {} });
-  if (!(state.splitView.zoom > zoomedInOnce)) {
+  if (!(state.splitView.zoom > baseSplitZoom)) {
     throw new Error('Le bouton flottant Zoom avant (+) du Split View n\'a pas augmenté le zoom');
   }
   const zoomedInTwice = state.splitView.zoom;

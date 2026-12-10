@@ -1505,10 +1505,10 @@
     return { minX: 0, minY: 0, maxX: pw, maxY: ph, width: pw, height: ph };
   }
 
-  function getBoundedStackInfo(refPage = getActivePage()) {
+  function getBoundedStackInfo(refPage = getActivePage(), pages = getActiveNotebookPages()) {
     if (!isBoundedPage(refPage)) return null;
-    const boundedPages = state.splitView.open ? [refPage] : getActiveNotebookPages().filter((p) => isBoundedPage(p));
-    const list = boundedPages.length > 0 ? boundedPages : [refPage];
+    const boundedPages = pages.filter(isBoundedPage);
+    const list = boundedPages.some((page) => page.id === refPage.id) ? boundedPages : [refPage];
     let maxW = 0;
     for (let i = 0; i < list.length; i++) {
       const b = getPageBounds(list[i]);
@@ -1598,7 +1598,13 @@
     if (!stack || stack.items.length <= 1 || !dom.canvasViewport) return false;
     const rect = dom.canvasViewport.getBoundingClientRect();
     if (!rect || rect.height <= 0) return false;
-    const viewProbeY = (rect.height * 0.45 - state.panY) / state.zoom;
+    const bestItem = getStackItemAtViewportCenter(stack, rect.height, state.panY, state.zoom);
+    if (bestItem.page.id !== state.activePageId) return switchActivePageInStack(bestItem.page.id);
+    return false;
+  }
+
+  function getStackItemAtViewportCenter(stack, height, panY, zoom) {
+    const viewProbeY = (height * 0.45 - panY) / zoom;
     let bestItem = stack.activeItem;
     let bestDist = Infinity;
     for (let i = 0; i < stack.items.length; i++) {
@@ -1614,10 +1620,7 @@
         bestItem = it;
       }
     }
-    if (bestItem && bestItem.page.id !== state.activePageId) {
-      return switchActivePageInStack(bestItem.page.id);
-    }
-    return false;
+    return bestItem;
   }
 
   function isPointInsidePage(page, x, y, margin = 0) {
@@ -1847,18 +1850,15 @@
     const clampedX = clampViewportPan(rawPanX, limits.minPanY, state.zoom, page).panX;
 
     // En défilement vertical continu multi-pages : le "Tirer pour ajouter une page" se déclenche en bas de la DERNIÈRE page
-    const pullingTop = state.splitView.open && rawPanY > limits.maxPanY;
-    if (pullingTop || rawPanY < limits.minPanY) {
-      const edgeY = pullingTop ? limits.maxPanY : limits.minPanY;
-      const rawExcess = Math.abs(rawPanY - edgeY);
+    if (rawPanY < limits.minPanY) {
+      const rawExcess = limits.minPanY - rawPanY;
       const visualOffset = Math.min(GN_PULL_TO_ADD_MAX_VISUAL_PX, rawExcess * GN_PULL_TO_ADD_RUBBER_FACTOR);
       const percentage = rawExcess / GN_PULL_TO_ADD_THRESHOLD_PX;
-      const canAdd = !pullingTop && (!state.splitView.open || getActiveNotebookPages().at(-1)?.id === page.id);
       state.panX = clampedX;
-      state.panY = edgeY + (pullingTop ? visualOffset : -visualOffset);
+      state.panY = limits.minPanY - visualOffset;
       state.pullToAdd.active = rawExcess > 0;
-      state.pullToAdd.direction = pullingTop ? 'top' : 'bottom';
-      state.pullToAdd.action = canAdd ? 'add' : null;
+      state.pullToAdd.direction = 'bottom';
+      state.pullToAdd.action = 'add';
       state.pullToAdd.rawExcess = rawExcess;
       state.pullToAdd.visualOffset = visualOffset;
       state.pullToAdd.percentage = percentage;

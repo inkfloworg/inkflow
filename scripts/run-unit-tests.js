@@ -3591,6 +3591,53 @@ async function runTests() {
   });
 
   // ------------------------------------------------------------------------
+  await runStep('Vue divisée : défilement continu des deux cahiers et sélecteurs latéraux', async () => {
+    const format = { viewMode: 'page', pageWidth: 800, pageHeight: 1000 };
+    const left = await api.createNotebookProgrammatically('Volet gauche', 'grid', undefined, format);
+    const leftNext = await api.addNewPageToActiveNotebook({ sourcePage: left.firstPage });
+    const right = await api.createNotebookProgrammatically('Volet droit', 'grid', undefined, format);
+    const rightNext = await api.addNewPageToActiveNotebook({ sourcePage: right.firstPage });
+    const element = (id) => sandbox.document.getElementById(id);
+    const wheel = (id, deltaY) => element(id).dispatchEvent({ type: 'wheel', deltaY, preventDefault() {} });
+    try {
+      api.selectNotebook(left.notebook.id, left.firstPage.id);
+      assert.equal(api.openSplitView(right.notebook.id, right.firstPage.id), true);
+      const st = api.getState();
+      assert.equal(api.getBoundedStackInfo(left.firstPage).items.length, 2);
+      assert.equal(element('btnSplitPrimaryNotebookPicker').classList.contains('hidden'), false);
+      assert.equal(element('btnSplitNotebookPicker').classList.contains('hidden'), false);
+      Object.assign(st, { zoom: 1, panX: 0, panY: 16 });
+      Object.assign(st.splitView, { zoom: 1, panX: 0, panY: 16 });
+
+      for (let i = 0; i < 7; i++) wheel('canvasViewport', 128);
+      assert.equal(st.activePageId, leftNext.id, 'La molette doit atteindre la page suivante à gauche');
+      assert.equal(st.zoom, 1);
+      assert.equal(st.splitView.pageId, right.firstPage.id, 'Le défilement des deux volets doit rester indépendant');
+      wheel('splitViewport', 896);
+      assert.equal(st.splitView.pageId, rightNext.id, 'La molette doit atteindre la page suivante à droite');
+      assert.equal(st.splitView.zoom, 1);
+      assert.ok(st.splitView.panY > 0, 'Le changement de page conserve la position relative du défilement');
+      wheel('splitViewport', -896);
+      assert.equal(st.splitView.pageId, right.firstPage.id);
+      assert.ok(Math.abs(st.splitView.panY - 16) < 1);
+
+      api.swapSplitViewPanes({ silent: true });
+      assert.equal(element('splitPrimaryNbTriggerLabel').textContent, left.notebook.title);
+      assert.equal(element('splitNbTriggerLabel').textContent, right.notebook.title);
+      element('btnSplitPrimaryNotebookPicker').dispatchEvent({ type: 'click', stopPropagation() {} });
+      assert.equal(st.splitView.pickerMode, 'split', 'Le bouton gauche vise toujours le volet gauche');
+      api.closeSplitView();
+      assert.equal(element('btnSplitPrimaryNotebookPicker').classList.contains('hidden'), true);
+      assert.equal(element('btnSplitNotebookPicker').classList.contains('hidden'), true);
+    } finally {
+      api.closeSplitView();
+      await api.deleteNotebookById(left.notebook.id);
+      await api.deleteNotebookById(right.notebook.id);
+    }
+    return 'Pages reliées en continu dans les deux volets, position et zoom conservés, sélecteurs alignés sur le côté physique.';
+  });
+
+  // ------------------------------------------------------------------------
   // TEST 23 : Déplacement & déformation de formes après pose (architecture GoodNotes)
   // ------------------------------------------------------------------------
   await runStep('Test 23 : Déplacement & déformation des formes après pose (auto-édition, points de contrôle +, courbure, cancelledShapeEditingByWriting)', async () => {

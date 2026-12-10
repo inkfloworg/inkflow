@@ -212,6 +212,13 @@
               </svg>
               <span class="gn-sr-label">Fichiers</span>
             </button>
+            <button class="split-nb-trigger hidden" id="btnSplitPrimaryNotebookPicker" type="button" aria-haspopup="dialog" aria-controls="splitNotebookPopover" aria-expanded="false" aria-label="Choisir le document à gauche" title="Choisir un cahier ou un PDF">
+              <span class="split-nb-trigger-dot" id="splitPrimaryNbTriggerDot"></span>
+              <span class="split-nb-trigger-label" id="splitPrimaryNbTriggerLabel">Cahier</span>
+              <svg class="split-nb-trigger-chevron" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2.5 4.2L6 7.8L9.5 4.2"></path>
+              </svg>
+            </button>
 
             <button class="tool-btn gn-sidebar-btn" id="btnToggleSidebar" title="Bibliothèque — Cahiers, dossiers & pages (Ctrl+B)">
               <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
@@ -359,6 +366,13 @@
 
           <!-- ZONE DROITE : Lecture seule, Recherche, IA, Papier, Thème, Plein écran, Vue divisée & Personnalisation -->
           <div class="gn-bar-group gn-bar-right" id="gnBarRight">
+            <button class="split-nb-trigger hidden" id="btnSplitNotebookPicker" type="button" aria-haspopup="dialog" aria-controls="splitNotebookPopover" aria-expanded="false" aria-label="Choisir le document à droite" title="Choisir un cahier ou un PDF">
+              <span class="split-nb-trigger-dot" id="splitNbTriggerDot"></span>
+              <span class="split-nb-trigger-label" id="splitNbTriggerLabel">Cahier</span>
+              <svg class="split-nb-trigger-chevron" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2.5 4.2L6 7.8L9.5 4.2"></path>
+              </svg>
+            </button>
             <button class="tool-btn gn-icon-only" id="btnReadOnlyToggle" type="button" title="Mode lecture seule (verrouiller l'écriture)" aria-label="Basculer le mode lecture seule" aria-pressed="false">
               <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
                 <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
@@ -1880,20 +1894,6 @@
       <!-- ZONE SPLIT VIEW : PANNEAU PRINCIPAL + SÉPARATEUR REDIMENSIONNABLE + PANNEAU SECONDAIRE -->
       <div class="workspace-split-shell" id="workspaceSplitShell">
       <section class="split-primary-pane" aria-label="Page principale">
-        <div class="split-pane-toolbar split-primary-toolbar" id="splitPrimaryToolbar">
-          <button class="split-nb-trigger" id="btnSplitPrimaryNotebookPicker" type="button" aria-haspopup="dialog" aria-controls="splitNotebookPopover" aria-expanded="false" aria-label="Choisir le document du volet d’édition" title="Choisir un cahier ou un PDF">
-            <span class="split-nb-trigger-dot" id="splitPrimaryNbTriggerDot"></span>
-            <span class="split-nb-trigger-label" id="splitPrimaryNbTriggerLabel">Cahier</span>
-            <svg class="split-nb-trigger-chevron" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M2.5 4.2L6 7.8L9.5 4.2"></path>
-            </svg>
-          </button>
-          <div class="split-page-nav">
-            <button class="split-icon-btn" id="btnSplitPrimaryPrev" type="button" title="Page précédente" aria-label="Page précédente dans ce volet">◀</button>
-            <span class="split-page-readout" id="splitPrimaryPageReadout">1 / 1</span>
-            <button class="split-icon-btn" id="btnSplitPrimaryNext" type="button" title="Page suivante" aria-label="Page suivante dans ce volet">▶</button>
-          </div>
-        </div>
       <!-- CANEVAS INTERACTIF INFINI : CALQUE DE FOND PDF VERROUILLÉ + DOUBLE CANVAS (STATIQUE + ACTIF ADAPTATIF) -->
       <div class="canvas-viewport drawing-mode-active" id="canvasViewport">
         <div id="manualWritingControls" role="group" aria-label="Avance à l’écriture" hidden>
@@ -2131,50 +2131,6 @@
 
       <!-- PANNEAU SECONDAIRE SPLIT VIEW (Consultation interactive d'un 2e cahier ou d'une autre page) -->
       <section class="split-secondary-pane hidden" id="splitSecondaryPane" aria-label="Panneau secondaire Vue divisée">
-        <div class="split-pane-toolbar" id="splitPaneToolbar">
-          <div class="split-pane-left">
-            <button class="split-nb-trigger" id="btnSplitNotebookPicker" type="button" aria-haspopup="dialog" aria-controls="splitNotebookPopover" aria-expanded="false" aria-label="Choisir le document de l’autre volet" title="Choisir un cahier ou un PDF">
-              <span class="split-nb-trigger-dot" id="splitNbTriggerDot"></span>
-              <span class="split-nb-trigger-label" id="splitNbTriggerLabel">Cahier</span>
-              <span class="split-nb-trigger-badge hidden" id="splitNbTriggerBadge">Actif</span>
-              <svg class="split-nb-trigger-chevron" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M2.5 4.2L6 7.8L9.5 4.2"></path>
-              </svg>
-            </button>
-            <div class="split-page-nav">
-              <button class="split-icon-btn" id="btnSplitPrevPage" type="button" title="Page précédente" aria-label="Page précédente">◀</button>
-              <span class="split-page-readout" id="splitPageReadout">1 / 1</span>
-              <button class="split-icon-btn" id="btnSplitNextPage" type="button" title="Page suivante" aria-label="Page suivante">▶</button>
-            </div>
-          </div>
-          <div class="split-pane-right">
-            <span class="split-readonly-badge" id="splitReadOnlyBadge" title="Ce panneau est en visualisation">Lecture seule</span>
-            <div class="split-zoom-group">
-              <button class="split-icon-btn" id="btnSplitZoomOut" type="button" title="Zoom arrière" aria-label="Zoom arrière">−</button>
-              <button class="split-zoom-readout" id="btnSplitZoomFit" type="button" title="Ajuster à la largeur">100%</button>
-              <button class="split-icon-btn" id="btnSplitZoomIn" type="button" title="Zoom avant" aria-label="Zoom avant">+</button>
-            </div>
-            <button class="split-lock-btn" id="btnSplitLockPane" type="button" aria-pressed="false" title="Verrouiller uniquement ce côté en lecture seule (défilement libre au stylet sans écrire)">
-              <svg class="split-lock-ico-unlocked" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-                <path d="M7 11V7a5 5 0 0 1 9.9-1"></path>
-              </svg>
-              <svg class="split-lock-ico-locked" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-              </svg>
-              <span id="splitLockBtnLabel">Lecture seule</span>
-            </button>
-            <button class="split-swap-btn" id="btnSplitSwapPanes" type="button" title="Basculer l'édition sur ce panneau">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 20h9"></path>
-                <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
-              </svg>
-              <span id="splitSwapBtnLabel">Éditer ici</span>
-            </button>
-            <button class="split-icon-btn danger" id="btnSplitClose" type="button" title="Fermer la vue divisée (Ctrl+\)" aria-label="Fermer la vue divisée">✕</button>
-          </div>
-        </div>
         <div class="split-viewport" id="splitViewport">
           <canvas id="splitCanvas"></canvas>
           <div class="world-objects-layer reveal-masks-layer" id="splitRevealMasksLayer" aria-hidden="true"></div>

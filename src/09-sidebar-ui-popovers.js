@@ -1016,7 +1016,7 @@
   let draggedPageIndex = null;
 
   function renderPagesSidebar() {
-    syncSplitPrimaryNavigation();
+    syncSplitNotebookButtons();
     const allPages = getActiveNotebookPages();
     const subTab = state.pagesSubTab || 'pages';
     const filterBookmarks = subTab === 'bookmarks' || state.pagesFilterBookmarks;
@@ -4881,10 +4881,6 @@
             } else if (dy > 0 && (state.panY - dy) < limits.minPanY - 0.5) {
               const overshoot = state.panY <= limits.minPanY + 1 ? dy * 0.65 : (limits.minPanY - (state.panY - dy));
               applyBoundedPanWithPullToAdd(state.panX - dx, limits.minPanY - overshoot, 'wheel');
-              handledPull = true;
-            } else if (state.splitView.open && dy < 0 && state.panY - dy > limits.maxPanY + 0.5) {
-              const overshoot = state.panY >= limits.maxPanY - 1 ? -dy * 0.65 : state.panY - dy - limits.maxPanY;
-              applyBoundedPanWithPullToAdd(state.panX - dx, limits.maxPanY + overshoot, 'wheel');
               handledPull = true;
             }
           }
