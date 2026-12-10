@@ -134,3 +134,5 @@ Le dépôt [`inkfloworg/inkflow`](https://github.com/inkfloworg/inkflow) est pub
 ## 📄 Licence
 
 Distribué sous licence [MIT](LICENSE).
+
+Icônes de la barre d’outils empruntées à [Solar Linear par 480 Design](https://icon-sets.iconify.design/solar/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) et à [Phosphor Icons](https://github.com/phosphor-icons/core/blob/main/LICENSE) (plume Duotone, MIT). Les icônes sont intégrées localement et ajustées à la taille et à la couleur du bandeau.

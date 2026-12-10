@@ -172,24 +172,53 @@
     <main class="workspace-area" id="workspaceArea">
       <!-- BARRE D'OUTILS GOODNOTES 6 EN HAUT (PLEINE LARGEUR, 1 SEULE LIGNE, ICÔNES ÉPURÉES) -->
       <header class="floating-header gn-header">
+        <!-- Icônes de la barre d’outils, ajustées à la taille et à la couleur du bandeau.
+             Solar Linear, 480 Design : https://icon-sets.iconify.design/solar/
+             Licence CC BY 4.0 : https://creativecommons.org/licenses/by/4.0/
+             Phosphor Pen Nib Duotone : https://github.com/phosphor-icons/core
+
+             MIT License
+
+             Copyright (c) 2023 Phosphor Icons
+
+             Permission is hereby granted, free of charge, to any person obtaining a copy
+             of this software and associated documentation files (the "Software"), to deal
+             in the Software without restriction, including without limitation the rights
+             to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+             copies of the Software, and to permit persons to whom the Software is
+             furnished to do so, subject to the following conditions:
+
+             The above copyright notice and this permission notice shall be included in all
+             copies or substantial portions of the Software.
+
+             THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+             IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+             FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+             AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+             LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+             OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+             SOFTWARE.
+        -->
         <div class="unified-top-bar gn-toolbar" role="toolbar" aria-label="Barre d'outils principale">
           <!-- ZONE GAUCHE : Mes fichiers + Bibliothèque Cahiers + Annuler / Rétablir -->
           <div class="gn-bar-group gn-bar-left" id="gnBarLeft">
             <button class="tool-btn gn-icon-only gn-files-trigger-btn" id="btnOpenFilesView" title="Mes fichiers — Bibliothèque (Ctrl+Shift+L)" aria-label="Ouvrir la page des fichiers">
-              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h4.2l2 2.4h6.8A2.5 2.5 0 0 1 21 9.9v7.6a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5v-10z" fill="currentColor" fill-opacity="0.16"></path>
-                <line x1="7.5" y1="13" x2="16.5" y2="13" stroke-opacity="0.72"></line>
-                <line x1="7.5" y1="16" x2="13" y2="16" stroke-opacity="0.72"></line>
+              <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
+                <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
+                  <path d="M20 11.5V9.34843V9.34841C20 7.37415 20 6.38701 19.3844 5.74537C19.3278 5.68635 19.2679 5.63018 19.2049 5.5771C18.5205 5 17.4676 5 15.3617 5H15.0627C14.1398 5 13.6783 5 13.2483 4.88508C13.012 4.82195 12.7844 4.73353 12.5697 4.62157C12.1789 4.41775 11.8526 4.11184 11.2 3.50001L11.2 3.5L10.7598 3.08731L10.7598 3.08731C10.5411 2.88224 10.4317 2.77971 10.3168 2.69039C9.82122 2.30528 9.21332 2.06921 8.57246 2.01303C8.42381 2 8.26914 2 7.9598 2C7.25377 2 6.90076 2 6.60671 2.05201C5.31225 2.28098 4.29971 3.23023 4.05548 4.44379C4 4.71946 4 5.05041 4 5.71231V11.5"/>
+                  <path d="M14 17H10"/>
+                  <path d="M8.70531 22H15.2947C17.2149 22 18.175 22 18.8982 21.5101C19.0858 21.383 19.2585 21.2338 19.4129 21.0655C20.008 20.4167 20.1798 19.4391 20.5233 17.4839C21.0004 14.7678 21.239 13.4097 20.6609 12.433C20.5134 12.1838 20.3315 11.9582 20.1209 11.7634C19.2958 11 17.9621 11 15.2947 11H8.7053C6.0379 11 4.7042 11 3.87908 11.7634C3.66852 11.9582 3.4866 12.1838 3.33908 12.433C2.761 13.4097 2.99958 14.7678 3.47674 17.4839C3.82024 19.4391 3.99198 20.4167 4.58706 21.0655C4.74145 21.2338 4.9142 21.383 5.10183 21.5101C5.825 22 6.7851 22 8.70531 22Z"/>
+                </g>
               </svg>
               <span class="gn-sr-label">Fichiers</span>
             </button>
 
             <button class="tool-btn gn-sidebar-btn" id="btnToggleSidebar" title="Bibliothèque — Cahiers, dossiers & pages (Ctrl+B)">
-              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="3" y="3" width="7.5" height="7.5" rx="2" fill="currentColor" fill-opacity="0.18"></rect>
-                <rect x="13.5" y="3" width="7.5" height="7.5" rx="2"></rect>
-                <rect x="3" y="13.5" width="7.5" height="7.5" rx="2"></rect>
-                <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"></rect>
+              <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
+                <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
+                  <path d="M10 21H14C17.7712 21 19.6569 21 20.8284 19.8284C22 18.6569 22 16.7712 22 13V11C22 7.22876 22 5.34315 20.8284 4.17157C19.6569 3 17.7712 3 14 3H10C6.22876 3 4.34315 3 3.17157 4.17157C2 5.34315 2 7.22876 2 11V13C2 16.7712 2 18.6569 3.17157 19.8284C4.34315 21 6.22876 21 10 21Z"/>
+                  <path d="M15 21L15 3"/>
+                </g>
               </svg>
               <span>Cahiers</span>
             </button>
@@ -197,15 +226,13 @@
             <div class="dock-divider"></div>
 
             <button class="tool-btn gn-icon-only" id="btnUndo" title="Annuler (Ctrl+Z)" disabled>
-              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M8.5 6.5L4 11l4.5 4.5"></path>
-                <path d="M4.5 11H14a5.5 5.5 0 1 1 0 11h-2.5"></path>
+              <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 7H15C16.8692 7 17.8039 7 18.5 7.40193C18.9561 7.66523 19.3348 8.04394 19.5981 8.49999C20 9.19615 20 10.1308 20 12C20 13.8692 20 14.8038 19.5981 15.5C19.3348 15.9561 18.9561 16.3348 18.5 16.5981C17.8039 17 16.8692 17 15 17H8.00001M7 10L4 7L7 4"/>
               </svg>
             </button>
             <button class="tool-btn gn-icon-only" id="btnRedo" title="Rétablir (Ctrl+Y)" disabled>
-              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M15.5 6.5L20 11l-4.5 4.5"></path>
-                <path d="M19.5 11H10a5.5 5.5 0 1 0 0 11h2.5"></path>
+              <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M20 7H9.00001C7.13077 7 6.19615 7 5.5 7.40193C5.04395 7.66523 4.66524 8.04394 4.40193 8.49999C4 9.19615 4 10.1308 4 12C4 13.8692 4 14.8038 4.40192 15.5C4.66523 15.9561 5.04394 16.3348 5.5 16.5981C6.19615 17 7.13077 17 9 17H16M17 10L20 7L17 4"/>
               </svg>
             </button>
           </div>
@@ -213,23 +240,22 @@
           <!-- ZONE CENTRALE : Palette d'outils personnalisable -->
           <div class="gn-bar-group gn-bar-center" id="gnBarCenter">
             <button class="tool-btn gn-tool-icon active" data-tool="pen" id="toolPen" title="Stylo, Surligneur & Ruban (P) — Re-cliquer pour la barre d'outils">
-              <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 2.5L7.2 12.2a1.8 1.8 0 0 0 .35 2.05L9.5 16.2h5l1.95-1.95a1.8 1.8 0 0 0 .35-2.05L12 2.5z" fill="currentColor" fill-opacity="0.14"></path>
-                <line x1="12" y1="2.5" x2="12" y2="10.2"></line>
-                <circle cx="12" cy="11.4" r="1.25" fill="currentColor" stroke="none"></circle>
-                <rect x="8.8" y="16.2" width="6.4" height="2.4" rx="0.8" fill="currentColor" fill-opacity="0.24"></rect>
-                <path d="M9.6 18.6v2.2a1 1 0 0 0 1 1h2.8a1 1 0 0 0 1-1v-2.2"></path>
+              <svg width="23" height="23" viewBox="0 0 256 256" aria-hidden="true">
+                <g fill="currentColor">
+                  <path d="M128 48L68.32 70.38a8 8 0 0 0-5.08 6.17L40 216l139.45-23.24a8 8 0 0 0 6.17-5.08L208 128Zm-4 104a20 20 0 1 1 20-20a20 20 0 0 1-20 20" opacity=".2"/>
+                  <path d="M248 92.68a15.86 15.86 0 0 0-4.69-11.31l-68.68-68.69a16 16 0 0 0-22.63 0l-28.43 28.43l-58 21.77a16.06 16.06 0 0 0-10.22 12.35L32.11 214.68A8 8 0 0 0 40 224a8.4 8.4 0 0 0 1.32-.11l139.44-23.24a16 16 0 0 0 12.35-10.17l21.77-58L243.31 104A15.87 15.87 0 0 0 248 92.68m-69.87 92.19L63.32 204l47.37-47.37a28 28 0 1 0-11.32-11.32L52 192.7L71.13 77.86L126 57.29L198.7 130ZM112 132a12 12 0 1 1 12 12a12 12 0 0 1-12-12m96-15.32L139.31 48l24-24L232 92.68Z"/>
+                </g>
               </svg>
               <span class="gn-sr-label">Stylo</span>
               <span class="color-indicator" id="penColorDot" style="background:#1e293b"></span>
             </button>
 
             <button class="tool-btn gn-tool-icon" data-tool="eraser" id="toolEraser" title="Gomme vectorielle (E) — Re-cliquer pour les options">
-              <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M11.6 5.2l7.2 7.2a2.1 2.1 0 0 1 0 3l-4.4 4.4H8.6l-4.8-4.8a2.1 2.1 0 0 1 0-3l4.8-6.8a2.1 2.1 0 0 1 3 0z"></path>
-                <path d="M9.6 8.1l7.1 7.1-2.3 2.3-7.1-7.1z" fill="currentColor" fill-opacity="0.22" stroke="none"></path>
-                <line x1="8.8" y1="8.9" x2="15.9" y2="16"></line>
-                <line x1="12.5" y1="19.8" x2="21" y2="19.8" stroke-opacity="0.65"></line>
+              <svg width="23" height="23" viewBox="0 0 24 24" aria-hidden="true">
+                <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
+                  <path d="M13.7713 17.314L6.68596 10.2287M11.4096 5.50506C13.0796 3.83502 13.9146 3 14.9522 3C15.9899 3 16.8249 3.83502 18.4949 5.50506C20.165 7.1751 21 8.01012 21 9.04776C21 10.0854 20.165 10.9204 18.4949 12.5904L12.5904 18.4949C10.9204 20.165 10.0854 21 9.04776 21C8.01012 21 7.1751 20.165 5.50506 18.4949C3.83502 16.8249 3 15.9899 3 14.9522C3 13.9146 3.83502 13.0796 5.50506 11.4096L11.4096 5.50506Z"/>
+                  <path d="M9 21H21"/>
+                </g>
               </svg>
               <span class="gn-sr-label">Gomme</span>
             </button>
@@ -244,54 +270,69 @@
             </button>
 
             <button class="tool-btn gn-tool-icon" data-tool="shape" id="toolShape" title="Formes géométriques (S) — Re-cliquer pour les options">
-              <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="3" y="10.5" width="9.5" height="9.5" rx="2.2" fill="currentColor" fill-opacity="0.14"></rect>
-                <circle cx="16.2" cy="14.8" r="5" fill="currentColor" fill-opacity="0.10"></circle>
-                <path d="M11.6 3.2l5 8.4H6.6l5-8.4z" fill="currentColor" fill-opacity="0.18"></path>
+              <svg width="23" height="23" viewBox="0 0 24 24" aria-hidden="true">
+                <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
+                  <path d="M7 12H6C4.11438 12 3.17157 12 2.58579 12.5858C2 13.1716 2 14.1144 2 16V18C2 19.8856 2 20.8284 2.58579 21.4142C3.17157 22 4.11438 22 6 22H8C9.88562 22 10.8284 22 11.4142 21.4142C12 20.8284 12 19.8856 12 18V17"/>
+                  <path d="M12 7H11C9.11438 7 8.17157 7 7.58579 7.58579C7 8.17157 7 9.11438 7 11V12V13C7 14.8856 7 15.8284 7.58579 16.4142C8.17157 17 9.11438 17 11 17H13C14.8856 17 15.8284 17 16.4142 16.4142C17 15.8284 17 14.8856 17 13V12"/>
+                  <path d="M16 12H18C19.8856 12 20.8284 12 21.4142 11.4142C22 10.8284 22 9.88562 22 8V6C22 4.11438 22 3.17157 21.4142 2.58579C20.8284 2 19.8856 2 18 2H16C14.1144 2 13.1716 2 12.5858 2.58579C12 3.17157 12 4.11438 12 6V7V8C12 9.88562 12 10.8284 12.5858 11.4142C13.1716 12 14.1144 12 16 12Z"/>
+                </g>
               </svg>
               <span class="gn-sr-label">Formes</span>
             </button>
 
             <button class="tool-btn gn-tool-icon" data-tool="fill" id="toolFill" title="Remplissage (F) — Touchez une forme, un trait fermé ou une zone délimitée. Re-cliquer pour les options">
-              <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"></path>
+              <svg width="23" height="23" viewBox="0 0 24 24" aria-hidden="true">
+                <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
+                  <path d="M13.7271 8.91138L2.72705 5.41138"/>
+                  <path d="M1.9082 13.9114H17.7222"/>
+                  <path d="M22.0923 19.0649C22.0923 20.1555 21.2435 21.0396 20.1965 21.0396C19.1495 21.0396 18.3008 20.1555 18.3008 19.0649C18.3008 18.3825 19.0429 17.4717 19.5985 16.8855C19.9274 16.5385 20.4656 16.5385 20.7945 16.8855C21.3501 17.4717 22.0923 18.3825 22.0923 19.0649Z"/>
+                  <path stroke-linejoin="round" d="M11.0092 3.61173L4.68406 9.93658L4.68406 9.93659C2.83317 11.7875 1.90771 12.7129 1.90771 13.8629C1.90771 15.0126 2.83254 15.9375 4.68248 17.7874L5.33831 18.4432L5.33832 18.4432C7.18915 20.2941 8.11467 21.2196 9.26465 21.2196C10.4146 21.2196 11.3402 20.2941 13.191 18.4432L19.517 12.1173L19.5175 12.1168C20.079 11.5552 20.3599 11.2743 20.3476 10.913C20.3353 10.5516 20.0346 10.2509 19.4332 9.64943L13.4791 3.69536C12.8776 3.09391 12.5769 2.79319 12.2155 2.7809C11.8541 2.76862 11.5731 3.04958 11.0112 3.61149"/>
+                </g>
               </svg>
               <span class="gn-sr-label">Remplir</span>
             </button>
 
             <button class="tool-btn gn-tool-icon" data-tool="text" id="toolText" title="Zone de texte clavier (T) — Re-cliquer pour les options">
-              <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="4" y="4" width="16" height="16" rx="2.2" stroke-opacity="0.55" fill="currentColor" fill-opacity="0.06"></rect>
-                <rect x="2.6" y="2.6" width="3" height="3" rx="0.7" fill="currentColor" stroke="none"></rect>
-                <rect x="18.4" y="2.6" width="3" height="3" rx="0.7" fill="currentColor" stroke="none"></rect>
-                <rect x="2.6" y="18.4" width="3" height="3" rx="0.7" fill="currentColor" stroke="none"></rect>
-                <rect x="18.4" y="18.4" width="3" height="3" rx="0.7" fill="currentColor" stroke="none"></rect>
-                <path d="M8.5 8.8h7M12 8.8v7.2M10.2 16h3.6" stroke-width="2"></path>
+              <svg width="23" height="23" viewBox="0 0 24 24" aria-hidden="true">
+                <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
+                  <path d="M2 12C2 8.22876 2 6.34315 3.17157 5.17157C4.34315 4 6.22876 4 10 4H14C17.7712 4 19.6569 4 20.8284 5.17157C22 6.34315 22 8.22876 22 12C22 15.7712 22 17.6569 20.8284 18.8284C19.6569 20 17.7712 20 14 20H10C6.22876 20 4.34315 20 3.17157 18.8284C2 17.6569 2 15.7712 2 12Z"/>
+                  <path stroke-linejoin="round" d="M9 8.5H7.925C7.05492 8.5 6.61989 8.5 6.33575 8.75249C6.30638 8.77858 6.27858 8.80638 6.25249 8.83575C6 9.11989 6 9.55492 6 10.425M9 8.5H10.075C10.9451 8.5 11.3801 8.5 11.6643 8.75249C11.6936 8.77858 11.7214 8.80638 11.7475 8.83575C12 9.11989 12 9.55492 12 10.425M9 8.5V15.5M9 15.5H7M9 15.5H11"/>
+                </g>
               </svg>
               <span class="gn-sr-label">Texte</span>
             </button>
 
             <button class="tool-btn gn-tool-icon" id="btnInsertImage" title="Insérer une image / sticker (Ctrl+V)">
-              <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="3" y="3.8" width="18" height="16.4" rx="3"></rect>
-                <circle cx="8.6" cy="8.8" r="1.7" fill="currentColor" stroke="none"></circle>
-                <path d="M4.2 18.4l5.2-5.4a1.2 1.2 0 0 1 1.7 0l2.4 2.4 2.6-2.8a1.2 1.2 0 0 1 1.8.1l2.8 3.6v2.1a1.5 1.5 0 0 1-1.5 1.5H5.7a1.5 1.5 0 0 1-1.5-1.5z" fill="currentColor" fill-opacity="0.18" stroke="none"></path>
-                <path d="M4 17.8l5.3-5.2a1.2 1.2 0 0 1 1.7 0l2.3 2.3 2.7-2.8a1.2 1.2 0 0 1 1.8.1L20.5 16"></path>
+              <svg width="23" height="23" viewBox="0 0 24 24" aria-hidden="true">
+                <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
+                  <path d="M22 12C22 16.714 22 19.0711 20.5355 20.5355C19.0711 22 16.714 22 12 22C7.28595 22 4.92893 22 3.46447 20.5355C2 19.0711 2 16.714 2 12C2 7.28595 2 4.92893 3.46447 3.46447C4.92893 2 7.28595 2 12 2"/>
+                  <path d="M2 12.4999L3.75159 10.9673C4.66286 10.1699 6.03628 10.2156 6.89249 11.0719L11.1822 15.3616C11.8694 16.0488 12.9512 16.1425 13.7464 15.5837L14.0446 15.3741C15.1888 14.57 16.7369 14.6631 17.7765 15.5987L21 18.4999"/>
+                  <path d="M15 5.5H18.5M18.5 5.5H22M18.5 5.5V9M18.5 5.5V2"/>
+                </g>
               </svg>
               <span class="gn-sr-label">Image</span>
             </button>
 
             <button class="tool-btn gn-tool-icon" id="btnElementsLibrary" title="Éléments &amp; stickers réutilisables (repères, schémas, modèles)">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 3l2.6 5.3 5.9.85-4.25 4.15 1 5.85L12 16.4l-5.25 2.75 1-5.85L3.5 9.15l5.9-.85L12 3z" fill="currentColor" fill-opacity="0.14"></path>
+              <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+                <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
+                  <path d="M15 22H12C7.28595 22 4.92893 22 3.46447 20.5355C2 19.0711 2 16.714 2 12C2 7.28595 2 4.92893 3.46447 3.46447C4.92893 2 7.28595 2 12 2C16.714 2 19.0711 2 20.5355 3.46447C22 4.92893 22 7.28595 22 12V15C22 18.866 18.866 22 15 22Z"/>
+                  <path d="M15 22C15 20.1387 15 19.2081 15.2447 18.4549C15.7393 16.9327 16.9327 15.7393 18.4549 15.2447C19.2081 15 20.1387 15 22 15"/>
+                </g>
               </svg>
               <span class="gn-sr-label">Éléments</span>
             </button>
 
             <button class="tool-btn gn-tool-icon" id="btnToggleRuler" title="Règle graduée virtuelle (R) — Guide le stylo, rotative à la molette ou 2 doigts" aria-pressed="false">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M16.2 3.3l4.5 4.5-12.9 12.9-4.5-4.5L16.2 3.3z" fill="currentColor" fill-opacity="0.14"></path>
-                <path d="M13.5 6l2 2M10.8 8.7l1.5 1.5M8.1 11.4l2 2M5.4 14.1l1.5 1.5"></path>
+              <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+                <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
+                  <path d="M11.2769 19.9546L19.9546 11.2769C21.3182 9.91327 22 9.23148 22 8.38426C22 7.53704 21.3182 6.85525 19.9546 5.49167L18.5083 4.04537C17.1448 2.68179 16.463 2 15.6157 2C14.7685 2 14.0867 2.68179 12.7231 4.04537L4.04537 12.7231C2.68179 14.0867 2 14.7685 2 15.6157C2 16.463 2.68179 17.1448 4.04537 18.5083L5.49167 19.9546C6.85525 21.3182 7.53704 22 8.38426 22C9.23148 22 9.91327 21.3182 11.2769 19.9546Z"/>
+                  <path d="M8.46436 8.46448L9.87857 9.87869"/>
+                  <path d="M12.707 4.2218L14.1212 5.63602"/>
+                  <path d="M4.22192 12.7072L5.63614 14.1214"/>
+                  <path d="M6.34326 10.5858L8.46458 12.7071"/>
+                  <path d="M10.5857 6.34314L12.707 8.46446"/>
+                </g>
               </svg>
               <span class="gn-sr-label">Règle</span>
             </button>
@@ -319,77 +360,109 @@
           <!-- ZONE DROITE : Lecture seule, Recherche, IA, Papier, Thème, Plein écran, Vue divisée & Personnalisation -->
           <div class="gn-bar-group gn-bar-right" id="gnBarRight">
             <button class="tool-btn gn-icon-only" id="btnReadOnlyToggle" type="button" title="Mode lecture seule (verrouiller l'écriture)" aria-label="Basculer le mode lecture seule" aria-pressed="false">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 20h9"></path>
-                <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
-                <line x1="3" y1="3" x2="21" y2="21"></line>
+              <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+                <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
+                  <path d="M8 22H16C18.8284 22 20.2426 22 21.1213 21.1213C22 20.2426 22 18.8284 22 16C22 13.1716 22 11.7574 21.1213 10.8787C20.2426 10 18.8284 10 16 10H8C5.17157 10 3.75736 10 2.87868 10.8787C2 11.7574 2 13.1716 2 16C2 18.8284 2 20.2426 2.87868 21.1213C3.75736 22 5.17157 22 8 22Z"/>
+                  <circle cx="12" cy="16" r="2"/>
+                  <path d="M6 10V8C6 4.68629 8.68629 2 12 2C15.3137 2 18 4.68629 18 8V10"/>
+                </g>
               </svg>
             </button>
 
             <button class="tool-btn gn-icon-only" id="btnPdfSearch" title="Rechercher du texte dans le PDF / cahier (Ctrl+F)" aria-label="Rechercher du texte">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="11" cy="11" r="7.2"></circle>
-                <line x1="20.2" y1="20.2" x2="16.2" y2="16.2"></line>
+              <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+                <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
+                  <circle cx="11.5" cy="11.5" r="9.5"/>
+                  <path d="M18.2168 18.2178L21.9994 22.0004"/>
+                </g>
               </svg>
               <span class="gn-sr-label">Rechercher</span>
             </button>
 
             <button class="tool-btn ai-btn gn-icon-only" id="btnOpenRecognition" title="Reconnaître l'écriture manuscrite et les équations (IA / LaTeX)">
-              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" fill="currentColor" fill-opacity="0.22"></path>
-                <path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z"></path>
+              <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
+                <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
+                  <path d="M9 9H15"/>
+                  <path d="M12 15L12 9"/>
+                  <path d="M6 4C6 5.10457 5.10457 6 4 6C2.89543 6 2 5.10457 2 4C2 2.89543 2.89543 2 4 2C5.10457 2 6 2.89543 6 4Z"/>
+                  <path d="M6 20C6 21.1046 5.10457 22 4 22C2.89543 22 2 21.1046 2 20C2 18.8954 2.89543 18 4 18C5.10457 18 6 18.8954 6 20Z"/>
+                  <path d="M22 4C22 5.10457 21.1046 6 20 6C18.8954 6 18 5.10457 18 4C18 2.89543 18.8954 2 20 2C21.1046 2 22 2.89543 22 4Z"/>
+                  <path d="M22 20C22 21.1046 21.1046 22 20 22C18.8954 22 18 21.1046 18 20C18 18.8954 18.8954 18 20 18C21.1046 18 22 18.8954 22 20Z"/>
+                  <path d="M6 20H18"/>
+                  <path d="M18 4H6"/>
+                  <path d="M20 18V6"/>
+                  <path d="M4 6V18"/>
+                </g>
               </svg>
               <span class="gn-sr-label">Reconnaître</span>
             </button>
 
             <button class="tool-btn gn-icon-only" id="btnPaperSettings" title="Modèle & fond de page (Seyès, Cornell, Quadrillé, Planner, Sombre...)">
-              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="4" y="3" width="16" height="18" rx="2.5" fill="currentColor" fill-opacity="0.08"></rect>
-                <line x1="4" y1="8.5" x2="20" y2="8.5" stroke-opacity="0.7"></line>
-                <line x1="4" y1="13.5" x2="20" y2="13.5" stroke-opacity="0.7"></line>
-                <line x1="9.5" y1="3" x2="9.5" y2="21" stroke-opacity="0.7"></line>
+              <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
+                <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
+                  <path d="M9 22H15C17.8284 22 19.2426 22 20.1213 21.1213C21 20.2426 21 18.8284 21 16V8C21 5.17157 21 3.75736 20.1213 2.87868C19.2426 2 17.8284 2 15 2H9C6.17157 2 4.75736 2 3.87868 2.87868C3 3.75736 3 5.17157 3 8V16C3 18.8284 3 20.2426 3.87868 21.1213C4.75736 22 6.17157 22 9 22Z"/>
+                  <path d="M8 2.5V22"/>
+                  <path d="M2 12H4"/>
+                  <path d="M2 16H4"/>
+                  <path d="M2 8H4"/>
+                  <path d="M11.5 6.5H16.5"/>
+                  <path d="M11.5 10H16.5"/>
+                </g>
               </svg>
               <span class="gn-sr-label">Fonds</span>
             </button>
 
             <button class="tool-btn gn-icon-only" id="btnThemeToggle" title="Basculer le thème Clair / Sombre">
-              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M20.4 13.4A8.4 8.4 0 1 1 10.6 3.6a6.6 6.6 0 0 0 9.8 9.8z" fill="currentColor" fill-opacity="0.16"></path>
-                <path d="M18.2 4.5v2.4M17 5.7h2.4" stroke-width="1.6"></path>
+              <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 22C17.5228 22 22 17.5228 22 12C22 11.5373 21.3065 11.4608 21.0672 11.8568C19.9289 13.7406 17.8615 15 15.5 15C11.9101 15 9 12.0899 9 8.5C9 6.13845 10.2594 4.07105 12.1432 2.93276C12.5392 2.69347 12.4627 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22Z"/>
               </svg>
             </button>
 
             <button class="tool-btn gn-icon-only fullscreen-toggle" id="btnFullscreenToggle" title="Plein écran (F11)" aria-label="Basculer le mode plein écran" aria-pressed="false">
-              <svg class="icon-fs-enter" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="15 3 21 3 21 9"></polyline>
-                <polyline points="9 21 3 21 3 15"></polyline>
-                <line x1="21" y1="3" x2="14" y2="10"></line>
-                <line x1="3" y1="21" x2="10" y2="14"></line>
+              <svg class="icon-fs-enter" width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
+                <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
+                  <path d="M22 14C22 17.7712 22 19.6569 20.8284 20.8284C19.6569 22 17.7712 22 14 22"/>
+                  <path d="M10 22C6.22876 22 4.34315 22 3.17157 20.8284C2 19.6569 2 17.7712 2 14"/>
+                  <path d="M10 2C6.22876 2 4.34315 2 3.17157 3.17157C2 4.34315 2 6.22876 2 10"/>
+                  <path d="M14 2C17.7712 2 19.6569 2 20.8284 3.17157C22 4.34315 22 6.22876 22 10"/>
+                </g>
               </svg>
-              <svg class="icon-fs-exit" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="4 14 10 14 10 20"></polyline>
-                <polyline points="20 10 14 10 14 4"></polyline>
-                <line x1="14" y1="10" x2="21" y2="3"></line>
-                <line x1="3" y1="21" x2="10" y2="14"></line>
+              <svg class="icon-fs-exit" width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
+                <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
+                  <path d="M14 22C14 18.2288 14 16.3431 15.1716 15.1716C16.3431 14 18.2288 14 22 14"/>
+                  <path d="M2 14C5.77124 14 7.65685 14 8.82843 15.1716C10 16.3431 10 18.2288 10 22"/>
+                  <path d="M2 10C5.77124 10 7.65685 10 8.82843 8.82843C10 7.65685 10 5.77124 10 2"/>
+                  <path d="M22 10C18.2288 10 16.3431 10 15.1716 8.82843C14 7.65685 14 5.77124 14 2"/>
+                </g>
               </svg>
               <span class="gn-sr-label">Plein écran</span>
             </button>
 
             <button class="tool-btn gn-icon-only" id="btnToggleSplitView" type="button" title="Vue divisée — Afficher 2 cahiers côte à côte (Ctrl+\)" aria-label="Basculer la vue divisée" aria-pressed="false">
-              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="3" y="4" width="18" height="16" rx="2.5"></rect>
-                <line x1="12" y1="4" x2="12" y2="20"></line>
+              <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
+                <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
+                  <path d="M2 15.333L11 15.333"/>
+                  <path d="M2 8.6665L11 8.6665"/>
+                  <path d="M5 2.00879L5 21.9914"/>
+                  <path d="M13.5 2.00879V3.67267M13.5 20.3502V22.014M13.5 7.00269V10.3488M13.5 13.66V17.0062"/>
+                  <path d="M2 2L3 2C6.77124 2 8.65685 2 9.82843 3.17157C11 4.34315 11 6.22876 11 10L11 14C11 17.7712 11 19.6569 9.82843 20.8284C8.65685 22 6.77124 22 3 22L2 22"/>
+                  <path d="M21.9985 15.333L16.0043 15.333"/>
+                  <path d="M21.9918 2.00891C19.5201 2.04522 18.1175 2.23012 17.176 3.17161C16.0044 4.34318 16.0044 6.2288 16.0044 10L16.0044 14C16.0044 17.7713 16.0044 19.6569 17.176 20.8285C18.1183 21.7708 19.5227 21.9552 21.9987 21.9913"/>
+                  <path d="M21.9941 8.6665L16.0043 8.6665"/>
+                </g>
               </svg>
             </button>
 
             <button class="tool-btn gn-icon-only" id="btnCustomizeToolbar" type="button" title="Personnaliser la barre d'outils" aria-label="Personnaliser la barre d'outils">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <line x1="4" y1="7" x2="20" y2="7"></line>
-                <circle cx="9" cy="7" r="2.2" fill="currentColor"></circle>
-                <line x1="4" y1="12" x2="20" y2="12"></line>
-                <circle cx="15.5" cy="12" r="2.2" fill="currentColor"></circle>
-                <line x1="4" y1="17" x2="20" y2="17"></line>
-                <circle cx="10.5" cy="17" r="2.2" fill="currentColor"></circle>
+              <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+                <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
+                  <path d="M9.5 14C11.1569 14 12.5 15.3431 12.5 17C12.5 18.6568 11.1569 20 9.5 20C7.84315 20 6.5 18.6568 6.5 17C6.5 15.3431 7.84315 14 9.5 14Z"/>
+                  <path d="M14.5 3.99998C12.8431 3.99998 11.5 5.34312 11.5 6.99998C11.5 8.65683 12.8431 9.99998 14.5 9.99998C16.1569 9.99998 17.5 8.65683 17.5 6.99998C17.5 5.34312 16.1569 3.99998 14.5 3.99998Z"/>
+                  <path d="M15 16.9585L22 16.9585"/>
+                  <path d="M9 6.9585L2 6.9585"/>
+                  <path d="M2 16.9585L4 16.9585"/>
+                  <path d="M22 6.9585L20 6.9585"/>
+                </g>
               </svg>
               <span class="gn-sr-label">Personnaliser</span>
             </button>
@@ -3186,6 +3259,16 @@ npm run build:linux  # Exporter en .AppImage / .deb</pre>
 
             <section class="app-settings-section" aria-labelledby="settingsWriting">
               <h4 id="settingsWriting" class="app-settings-section-title" tabindex="-1">Stylet &amp; Écriture</h4>
+              <label class="app-settings-row">
+                <span class="app-settings-row-info">
+                  <span class="app-settings-label">Boutons gomme et lasso</span>
+                  <span class="app-settings-sub">En appui simple, l’outil précédent revient dès que vous levez la pointe.</span>
+                </span>
+                <select id="settingsPenButtonMode" class="app-settings-select">
+                  <option value="hold">Maintenir le bouton</option>
+                  <option value="tap">Appuyer une fois</option>
+                </select>
+              </label>
               <label class="app-settings-row">
                 <span class="app-settings-row-info">
                   <span class="app-settings-label">Avance à l’écriture</span>

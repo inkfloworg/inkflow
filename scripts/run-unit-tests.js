@@ -5515,9 +5515,10 @@ async function runTests() {
       api.selectPage(pg.id);
       assert.equal(splitFilled, true, 'L’outil Remplissage fonctionne depuis le volet secondaire de la vue divisée');
 
-      // Barre d'outils : bouton Feather « droplet », personnalisation (ordre, visibilité), options masquées
+      // Barre d'outils : icône du pot de peinture, personnalisation et options masquées
       const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-      assert.ok(/data-tool="fill" id="toolFill"/.test(html) && html.includes('M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z'), 'Le bouton Remplissage utilise l’icône Feather droplet');
+      const fillButton = html.match(/<button\b[^>]*\bdata-tool="fill"[^>]*\bid="toolFill"[^>]*>[\s\S]*?<\/button>/)?.[0];
+      assert.match(fillButton || '', /<path d="M13\.7271 8\.91138L2\.72705 5\.41138"\/>/, 'Le bouton Remplissage utilise le pot de peinture Solar Linear');
       assert.ok(html.indexOf('id="fillControlGroup"') > html.indexOf('id="toolOptionsDock"'), 'Les options (opacité) sont dans la sous-barre d’options');
       const cfg = api.getToolbarCustomizationConfig();
       assert.ok(cfg.centerOrder.indexOf('toolFill') === cfg.centerOrder.indexOf('toolShape') + 1, 'toolFill suit toolShape dans l’ordre par défaut');
@@ -5527,7 +5528,7 @@ async function runTests() {
       api.moveToolbarItemByDelta('center', 'toolFill', 1);
       assert.ok(api.getToolbarCustomizationConfig().centerOrder.indexOf('toolFill') > api.getToolbarCustomizationConfig().centerOrder.indexOf('toolShape') + 1, 'Le bouton Remplissage peut être réordonné');
       api.resetToolbarCustomization();
-      return `Persistance (zone, forme, trait), lasso déplacer/copier-coller, gomme objet, export PDF (${redFills} aplats rouges émis), vue divisée, barre d’outils (Feather droplet, ordre, visibilité).`;
+      return `Persistance (zone, forme, trait), lasso déplacer/copier-coller, gomme objet, export PDF (${redFills} aplats rouges émis), vue divisée, barre d’outils (Solar Linear, ordre, visibilité).`;
     } finally {
       api.setReadOnlyMode(false, true);
       api.clearLassoSelection();
