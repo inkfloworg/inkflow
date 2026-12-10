@@ -3507,6 +3507,8 @@
     currentStroke: null,
     currentShape: null,
     temporaryEraserOverride: false,
+    penButtonMode: 'hold',
+    queuedPenButton: null,
     previousToolBeforeEraser: null,
     eraserGestureActive: false,
     eraserHistoryPushed: false,
@@ -3635,6 +3637,7 @@
 
   try {
     const savedAutoShape = localStorage.getItem('plume_auto_shape_enabled');
+    if (localStorage.getItem('inkflow_pen_button_mode') === 'tap') state.penButtonMode = 'tap';
     if (savedAutoShape === 'false') state.autoShapeEnabled = false;
     const savedSmoothing = parseFloat(localStorage.getItem('inkflow_smoothing_v1'));
     if (Number.isFinite(savedSmoothing) && savedSmoothing >= 0 && savedSmoothing <= 1) {
@@ -4470,6 +4473,7 @@
    * Nettoie tous les états transitoires d'interaction (timers, pointeurs, captures, roue de couleurs, survols)
    */
   function cleanupTransientInteractionState(commitStrokeFirst = false) {
+    state.queuedPenButton = null;
     if (commitStrokeFirst && state.isDrawing) {
       finalizeActiveDrawingOnCurrentPage();
       return;
@@ -4542,15 +4546,16 @@
 
   // Restaure l'outil d'origine si un outil temporaire du stylet (gomme/lasso) est resté actif sans geste en cours
   // (ex. bouton pressé en survol hors de la page A4/PDF puis relâché)
-  function releaseStaleTemporaryPenTool(e) {
+  function releaseStaleTemporaryPenTool(e, ending = false) {
     if (state.isDrawing || !e || e.pointerType !== 'pen') return;
+    if (state.penButtonMode === 'tap' && !ending) return;
     let changed = false;
-    if (state.temporaryEraserOverride && !isPenEraserButton(e)) {
+    if (state.temporaryEraserOverride && (ending || !isPenEraserButton(e))) {
       state.temporaryEraserOverride = false;
       state.tool = state.previousToolBeforeEraser || 'pen';
       changed = true;
     }
-    if (state.temporaryLassoOverride && !isPenLassoButton(e)) {
+    if (state.temporaryLassoOverride && (ending || !isPenLassoButton(e))) {
       finalizeLassoButtonClickTracking(e, true);
       state.temporaryLassoOverride = false;
       state.tool = state.previousToolBeforeLasso || 'pen';
@@ -12527,6 +12532,10 @@
       (((e.buttons & PEN_LASSO_MASK) !== 0) || e.button === 2 || e.button === 3 || e.button === 4);
   }
 
+  function isPenTipInContact(e) {
+    return (e.buttons & 1) !== 0 || e.pressure > 0.005;
+  }
+
   const RADIAL_WHEEL_DEFAULT_COLORS = [
     { hex: '#1e293b', label: 'Noir' },
     { hex: '#1d4ed8', label: 'Bleu' },
@@ -13564,14 +13573,22 @@
       return;
     }
 
-    // Lien de page potentiellement touché : l'activation se décide au relâchement (appui bref sans glissement)
-    beginPageLinkTap(e);
+    const tapButtonMode = isPen && state.penButtonMode === 'tap';
+    const tipInContact = tapButtonMode && isPenTipInContact(e);
+    const queuedButton = tapButtonMode && state.queuedPenButton?.pointerId === e.pointerId
+      ? state.queuedPenButton : null;
+    const pressedButton = isPenEraserButton(e) ? 'eraser' : isPenLassoButton(e) ? 'lasso' : null;
+    if (tapButtonMode && !pressedButton) state.waitBarrelReleaseBeforeHoverTrigger = false;
+    const freshButton = tapButtonMode && state.waitBarrelReleaseBeforeHoverTrigger ? null : pressedButton;
+    const buttonTool = freshButton || (tipInContact && queuedButton?.tool);
+    if (!(tapButtonMode && buttonTool)) beginPageLinkTap(e);
 
     // Déplacement (Pan) : 1 doigt tactile automatiquement = bouger, Clic molette, Clic droit souris (hors bouton stylet !), Barre Espace, Outil Main, Mode Lecture seule
     const isMiddleOrMouseRight = (!isPen && (e.button === 1 || e.button === 2 || (e.buttons & 4) !== 0 || (e.buttons & 2) !== 0)) ||
       (isPen && e.button === 1 && !isPenLassoButton(e));
     const isTouchPan = e.pointerType === 'touch';
-    if (isMiddleOrMouseRight || state.isSpacePressed || state.tool === 'pan' || isTouchPan || state.readOnlyMode) {
+    if (tapButtonMode && !tipInContact && (!buttonTool || state.readOnlyMode || state.isSpacePressed)) return;
+    if (isMiddleOrMouseRight || state.isSpacePressed || (state.tool === 'pan' && !(tapButtonMode && buttonTool)) || isTouchPan || state.readOnlyMode) {
       cancelAutoAdvanceTimer(true);
       resetPullToAddState();
       state.isPanning = true;
@@ -13593,16 +13610,22 @@
 
     // Boutons latéraux du stylet : Gomme (bouton 5 / mask 32) vs Lasso temporaire (2e bouton / mask 2,8,16)
     // Un double-clic sur le 2e bouton du stylet ouvre directement la roue de couleurs radiale
-    if (isPenEraserButton(e)) {
+    if (tapButtonMode && freshButton) state.waitBarrelReleaseBeforeHoverTrigger = true;
+    if (tapButtonMode && tipInContact) state.queuedPenButton = null;
+    if (buttonTool === 'eraser') {
       state.lastLassoButtonClickTime = 0;
       state.lastLassoButtonClickPos = null;
+      if (tapButtonMode && !tipInContact) {
+        state.queuedPenButton = { pointerId: e.pointerId, tool: 'eraser' };
+        return;
+      }
       if (!state.temporaryEraserOverride) {
-        state.previousToolBeforeEraser = state.tool === 'eraser' ? 'pen' : state.tool;
+        state.previousToolBeforeEraser = !tapButtonMode && state.tool === 'eraser' ? 'pen' : state.tool;
       }
       state.temporaryEraserOverride = true;
       state.tool = 'eraser';
       updateToolbarActiveState();
-    } else if (isPenLassoButton(e)) {
+    } else if (buttonTool === 'lasso') {
       const nowTs = getPointerEventTimestamp(e);
       const prevPos = state.lastLassoButtonClickPos;
       const isDoubleClick = Boolean(
@@ -13611,7 +13634,8 @@
         (nowTs - state.lastLassoButtonClickTime) <= RADIAL_WHEEL_DBLCLICK_MS &&
         Math.hypot(e.clientX - prevPos.x, e.clientY - prevPos.y) <= RADIAL_WHEEL_DBLCLICK_MAX_DIST_PX
       );
-      if (isDoubleClick) {
+      if ((!tipInContact || !queuedButton) && isDoubleClick) {
+        state.queuedPenButton = null;
         state.lastLassoButtonClickTime = 0;
         state.lastLassoButtonClickPos = null;
         state.lassoButtonDownTime = 0;
@@ -13621,14 +13645,18 @@
         openRadialColorWheelAt(e.clientX, e.clientY, true);
         return;
       }
-      if (!state.temporaryLassoOverride) {
-        state.previousToolBeforeLasso = state.tool === 'lasso' ? 'pen' : state.tool;
-      }
-      state.temporaryLassoOverride = true;
-      state.tool = 'lasso';
       state.lassoButtonDownTime = nowTs;
       state.lassoButtonDownPos = { x: e.clientX, y: e.clientY };
       state.lassoButtonMaxTravel = 0;
+      if (tapButtonMode && !tipInContact) {
+        state.queuedPenButton = { pointerId: e.pointerId, tool: 'lasso' };
+        return;
+      }
+      if (!state.temporaryLassoOverride) {
+        state.previousToolBeforeLasso = !tapButtonMode && state.tool === 'lasso' ? 'pen' : state.tool;
+      }
+      state.temporaryLassoOverride = true;
+      state.tool = 'lasso';
       updateToolbarActiveState();
     }
 
@@ -13987,7 +14015,11 @@
   }
 
   function handlePointerMove(e) {
-    const showEraserCircle = !state.readOnlyMode && (state.tool === 'eraser' || (!state.isDrawing && isPenEraserButton(e)));
+    const tapButtonMode = e.pointerType === 'pen' && state.penButtonMode === 'tap';
+    const queuedButton = tapButtonMode && state.queuedPenButton?.pointerId === e.pointerId
+      ? state.queuedPenButton : null;
+    const showEraserCircle = !state.readOnlyMode && (state.tool === 'eraser' ||
+      (!state.isDrawing && (queuedButton?.tool === 'eraser' || isPenEraserButton(e))));
     updateEraserCursor(e.clientX, e.clientY, showEraserCircle);
     updateColorDotCursor(e.clientX, e.clientY, !state.readOnlyMode && shouldShowColorDotCursor(e, showEraserCircle));
 
@@ -14050,8 +14082,8 @@
     }
 
     // Fin propre si un bouton stylet temporaire (Lasso ou Gomme) est relâché en survol sans contact
-    if (state.isDrawing && e.pointerType === 'pen' && e.buttons === 0 && e.pressure <= 0.005 &&
-      (state.temporaryLassoOverride || state.temporaryEraserOverride)) {
+    if (e.pointerType === 'pen' && (tapButtonMode ? !isPenTipInContact(e) : e.buttons === 0 && e.pressure <= 0.005) &&
+      (state.temporaryLassoOverride || state.temporaryEraserOverride) && (state.isDrawing || tapButtonMode)) {
       handlePointerUpOrCancel(e);
       return;
     }
@@ -14060,9 +14092,13 @@
       if (state.readOnlyMode) return;
       if (e.pointerType === 'pen' && !isPenEraserButton(e) && !isPenLassoButton(e)) {
         state.waitBarrelReleaseBeforeHoverTrigger = false;
+        if (queuedButton && !queuedButton.released) {
+          queuedButton.released = true;
+          if (queuedButton.tool === 'lasso') finalizeLassoButtonClickTracking(e, true);
+        }
       }
       releaseStaleTemporaryPenTool(e);
-      if (performance.now() - state.lastPointerUpTime < 40) return;
+      if (!queuedButton && performance.now() - state.lastPointerUpTime < 40) return;
       const tipActive = e.pointerType === 'pen' ? (e.pressure > 0.02 || (e.buttons & 1) !== 0) : false;
       const hoverBarrelAllowed = e.pointerType === 'pen' && !state.waitBarrelReleaseBeforeHoverTrigger &&
         (isPenEraserButton(e) || isPenLassoButton(e));
@@ -14073,7 +14109,7 @@
         if (isStylusOrTouchContact && e.pointerId === state.deselectTapPointerId) return;
         state.deselectTapPointerId = null;
       }
-      if (isStylusOrTouchContact && state.tool !== 'text') {
+      if (isStylusOrTouchContact && (state.tool !== 'text' || queuedButton || (tapButtonMode && hoverBarrelAllowed))) {
         handlePointerDown(e);
         return;
       }
@@ -14501,9 +14537,21 @@
   }
 
   function handlePointerUpOrCancel(e) {
+    const tapButtonMode = e.pointerType === 'pen' && state.penButtonMode === 'tap';
+    if (tapButtonMode && state.queuedPenButton?.pointerId === e.pointerId) {
+      if (e.type === 'pointercancel') {
+        state.queuedPenButton = null;
+        finalizeLassoButtonClickTracking(e, false);
+      } else {
+        if (state.queuedPenButton.tool === 'lasso') finalizeLassoButtonClickTracking(e, true);
+        state.queuedPenButton.released = true;
+      }
+      state.waitBarrelReleaseBeforeHoverTrigger = false;
+      return;
+    }
     state.lastPointerUpTime = performance.now();
     restoreDeferredPageSaveAfterGesture();
-    if (!state.isDrawing && !state.isPanning && !state.colorWheelOpen) releaseStaleTemporaryPenTool(e);
+    if (!state.isDrawing && !state.isPanning && !state.colorWheelOpen) releaseStaleTemporaryPenTool(e, tapButtonMode);
     if (state.deselectTapPointerId != null && (e.pointerId === state.deselectTapPointerId || e.pointerId === undefined)) {
       state.deselectTapPointerId = null;
       try { if (typeof e.pointerId === 'number') dom.inkCanvas.releasePointerCapture(e.pointerId); } catch (_) {}
@@ -19002,6 +19050,7 @@
   }
 
   function setActiveTool(t, toggleOptionsIfSame = false) {
+    state.queuedPenButton = null;
     if (state.colorWheelOpen) closeRadialColorWheel(false);
     state.temporaryEraserOverride = false;
     state.temporaryLassoOverride = false;
@@ -22236,6 +22285,7 @@
       window.addEventListener(type, updateAutoAdvancePenPresence, { capture: true, passive: true });
     }
     window.addEventListener('blur', () => {
+      state.queuedPenButton = null;
       cancelAutoAdvanceTimer(true);
       autoAdvanceRuntime.penPointerId = null;
       autoAdvanceRuntime.penTipDown = false;
@@ -22246,7 +22296,9 @@
     dom.inkCanvas.addEventListener('pointermove', handlePointerMove, { passive: false });
     dom.inkCanvas.addEventListener('pointerup', handlePointerUpOrCancel);
     dom.inkCanvas.addEventListener('pointercancel', handlePointerUpOrCancel);
-    dom.inkCanvas.addEventListener('pointerleave', () => {
+    dom.inkCanvas.addEventListener('pointerleave', (e) => {
+      if (state.queuedPenButton?.pointerId === e.pointerId) state.queuedPenButton = null;
+      if (state.penButtonMode === 'tap') releaseStaleTemporaryPenTool(e, true);
       dom.eraserCursor.style.display = 'none';
       if (dom.colorDotCursor) dom.colorDotCursor.style.display = 'none';
       if (state.shapeHoverConnection) {
@@ -30881,6 +30933,8 @@
     if (chkFs) chkFs.checked = Boolean(document.documentElement && document.documentElement.classList && document.documentElement.classList.contains('is-fullscreen'));
     const chkAutoShape = document.getElementById('chkSettingsAutoShape');
     if (chkAutoShape) chkAutoShape.checked = Boolean(state.autoShapeEnabled);
+    const penButtonMode = document.getElementById('settingsPenButtonMode');
+    if (penButtonMode) penButtonMode.value = state.penButtonMode;
     if (typeof syncAutoAdvanceSwitchesUi === 'function') syncAutoAdvanceSwitchesUi();
     // Peut être appelé pendant l'initialisation, avant l'évaluation du module 14 : on ignore alors l'erreur
     try { if (typeof syncPageHistorySettingsUi === 'function') syncPageHistorySettingsUi(); } catch (_) {}
@@ -31050,6 +31104,11 @@
     document.getElementById('settingsWritingAdvance')?.addEventListener('change', (event) => {
       const mode = event.target.value;
       setAutoAdvanceWriting(mode === 'auto', { manualSide: mode });
+    });
+    document.getElementById('settingsPenButtonMode')?.addEventListener('change', (event) => {
+      state.penButtonMode = event.target.value === 'tap' ? 'tap' : 'hold';
+      state.queuedPenButton = null;
+      try { localStorage.setItem('inkflow_pen_button_mode', state.penButtonMode); } catch (_) {}
     });
     document.getElementById('settingsAutoAdvanceDelay')?.addEventListener('input', (e) => {
       setAutoAdvanceDelayMs(Number(e.target.value));

@@ -3145,6 +3145,8 @@
     if (chkFs) chkFs.checked = Boolean(document.documentElement && document.documentElement.classList && document.documentElement.classList.contains('is-fullscreen'));
     const chkAutoShape = document.getElementById('chkSettingsAutoShape');
     if (chkAutoShape) chkAutoShape.checked = Boolean(state.autoShapeEnabled);
+    const penButtonMode = document.getElementById('settingsPenButtonMode');
+    if (penButtonMode) penButtonMode.value = state.penButtonMode;
     if (typeof syncAutoAdvanceSwitchesUi === 'function') syncAutoAdvanceSwitchesUi();
     // Peut être appelé pendant l'initialisation, avant l'évaluation du module 14 : on ignore alors l'erreur
     try { if (typeof syncPageHistorySettingsUi === 'function') syncPageHistorySettingsUi(); } catch (_) {}
@@ -3314,6 +3316,11 @@
     document.getElementById('settingsWritingAdvance')?.addEventListener('change', (event) => {
       const mode = event.target.value;
       setAutoAdvanceWriting(mode === 'auto', { manualSide: mode });
+    });
+    document.getElementById('settingsPenButtonMode')?.addEventListener('change', (event) => {
+      state.penButtonMode = event.target.value === 'tap' ? 'tap' : 'hold';
+      state.queuedPenButton = null;
+      try { localStorage.setItem('inkflow_pen_button_mode', state.penButtonMode); } catch (_) {}
     });
     document.getElementById('settingsAutoAdvanceDelay')?.addEventListener('input', (e) => {
       setAutoAdvanceDelayMs(Number(e.target.value));

@@ -1558,6 +1558,7 @@
   }
 
   function setActiveTool(t, toggleOptionsIfSame = false) {
+    state.queuedPenButton = null;
     if (state.colorWheelOpen) closeRadialColorWheel(false);
     state.temporaryEraserOverride = false;
     state.temporaryLassoOverride = false;
@@ -4792,6 +4793,7 @@
       window.addEventListener(type, updateAutoAdvancePenPresence, { capture: true, passive: true });
     }
     window.addEventListener('blur', () => {
+      state.queuedPenButton = null;
       cancelAutoAdvanceTimer(true);
       autoAdvanceRuntime.penPointerId = null;
       autoAdvanceRuntime.penTipDown = false;
@@ -4802,7 +4804,9 @@
     dom.inkCanvas.addEventListener('pointermove', handlePointerMove, { passive: false });
     dom.inkCanvas.addEventListener('pointerup', handlePointerUpOrCancel);
     dom.inkCanvas.addEventListener('pointercancel', handlePointerUpOrCancel);
-    dom.inkCanvas.addEventListener('pointerleave', () => {
+    dom.inkCanvas.addEventListener('pointerleave', (e) => {
+      if (state.queuedPenButton?.pointerId === e.pointerId) state.queuedPenButton = null;
+      if (state.penButtonMode === 'tap') releaseStaleTemporaryPenTool(e, true);
       dom.eraserCursor.style.display = 'none';
       if (dom.colorDotCursor) dom.colorDotCursor.style.display = 'none';
       if (state.shapeHoverConnection) {

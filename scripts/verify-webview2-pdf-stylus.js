@@ -421,7 +421,40 @@ async function runVerification() {
   if (state.colorWheelOpen) {
     throw new Error('Un appui hors de la roue de couleurs ne l\'a pas refermée');
   }
-  console.log('✓ [3/4] Boutons physiques du stylet (Gomme=32, Lasso=2 avec retour auto et double-clic roue de couleurs) vérifiés');
+  state.penButtonMode = 'tap';
+  for (const { tool, button, mask, previousTool, liftsWithButtonHeld } of [
+    { tool: 'eraser', button: 5, mask: 32, previousTool: 'highlighter', liftsWithButtonHeld: false },
+    { tool: 'lasso', button: 2, mask: 2, previousTool: 'pencil', liftsWithButtonHeld: true }
+  ]) {
+    state.tool = previousTool;
+    state.waitBarrelReleaseBeforeHoverTrigger = false;
+    const hover = {
+      pointerId: 14, pointerType: 'pen', clientX: 450, clientY: 430, pressure: 0,
+      timeStamp: 3000, cancelable: true, preventDefault: () => {}
+    };
+    api.handlePointerDown({ ...hover, type: 'pointerdown', button, buttons: mask });
+    api.handlePointerUpOrCancel({ ...hover, type: 'pointerup', button, buttons: 0, timeStamp: 3030 });
+    if (state.isDrawing || state.queuedPenButton?.tool !== tool) {
+      throw new Error(`L'appui en survol doit armer ${tool} sans démarrer de geste`);
+    }
+    api.handlePointerDown({ ...hover, type: 'pointerdown', button: 0, buttons: 1, pressure: 0.5, timeStamp: 3100 });
+    if (!state.isDrawing || state.tool !== tool) {
+      throw new Error(`Le premier contact doit utiliser ${tool} même après avoir relâché le bouton`);
+    }
+    const lift = { ...hover, timeStamp: 3210 };
+    if (liftsWithButtonHeld) {
+      api.handlePointerMove({ ...lift, type: 'pointermove', button: -1, buttons: mask });
+    } else {
+      api.handlePointerUpOrCancel({ ...lift, type: 'pointerup', button: 0, buttons: 0 });
+    }
+    if (state.isDrawing || state.tool !== previousTool || state.queuedPenButton) {
+      throw new Error(`Le relevé doit restaurer ${previousTool} après ${tool}`);
+    }
+  }
+  state.penButtonMode = 'hold';
+  state.tool = 'pen';
+  state.waitBarrelReleaseBeforeHoverTrigger = false;
+  console.log('✓ [3/4] Boutons physiques du stylet vérifiés en maintien et en appui simple, avec retour automatique et roue de couleurs');
 
   // 3. Vérification de l'import PDF haute résolution, du stockage IndexedDB séparé et de l'export PDF via Tauri v2 IPC
   const samplePdfBytes = await api.generateSampleCoursePdfBytes();

@@ -204,6 +204,8 @@
     currentStroke: null,
     currentShape: null,
     temporaryEraserOverride: false,
+    penButtonMode: 'hold',
+    queuedPenButton: null,
     previousToolBeforeEraser: null,
     eraserGestureActive: false,
     eraserHistoryPushed: false,
@@ -332,6 +334,7 @@
 
   try {
     const savedAutoShape = localStorage.getItem('plume_auto_shape_enabled');
+    if (localStorage.getItem('inkflow_pen_button_mode') === 'tap') state.penButtonMode = 'tap';
     if (savedAutoShape === 'false') state.autoShapeEnabled = false;
     const savedSmoothing = parseFloat(localStorage.getItem('inkflow_smoothing_v1'));
     if (Number.isFinite(savedSmoothing) && savedSmoothing >= 0 && savedSmoothing <= 1) {
@@ -1167,6 +1170,7 @@
    * Nettoie tous les états transitoires d'interaction (timers, pointeurs, captures, roue de couleurs, survols)
    */
   function cleanupTransientInteractionState(commitStrokeFirst = false) {
+    state.queuedPenButton = null;
     if (commitStrokeFirst && state.isDrawing) {
       finalizeActiveDrawingOnCurrentPage();
       return;
@@ -1239,15 +1243,16 @@
 
   // Restaure l'outil d'origine si un outil temporaire du stylet (gomme/lasso) est resté actif sans geste en cours
   // (ex. bouton pressé en survol hors de la page A4/PDF puis relâché)
-  function releaseStaleTemporaryPenTool(e) {
+  function releaseStaleTemporaryPenTool(e, ending = false) {
     if (state.isDrawing || !e || e.pointerType !== 'pen') return;
+    if (state.penButtonMode === 'tap' && !ending) return;
     let changed = false;
-    if (state.temporaryEraserOverride && !isPenEraserButton(e)) {
+    if (state.temporaryEraserOverride && (ending || !isPenEraserButton(e))) {
       state.temporaryEraserOverride = false;
       state.tool = state.previousToolBeforeEraser || 'pen';
       changed = true;
     }
-    if (state.temporaryLassoOverride && !isPenLassoButton(e)) {
+    if (state.temporaryLassoOverride && (ending || !isPenLassoButton(e))) {
       finalizeLassoButtonClickTracking(e, true);
       state.temporaryLassoOverride = false;
       state.tool = state.previousToolBeforeLasso || 'pen';
