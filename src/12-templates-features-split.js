@@ -879,6 +879,7 @@
       db.savePage(pg);
     });
 
+    inkMotion.page('paper');
     nb.defaultPaperType = st.selectedPaperId;
     nb.updatedAt = Date.now();
     db.saveNotebook(nb);
@@ -1178,6 +1179,7 @@
     if (ids.length === 0 && state.activeNotebookId && nbMap.has(state.activeNotebookId)) {
       ids.push(state.activeNotebookId);
     }
+    const animateTabs = inkMotion.layout(listEl, true);
     listEl.innerHTML = '';
     const canClose = ids.length > 1;
     ids.forEach((id) => {
@@ -1222,6 +1224,7 @@
       });
       listEl.appendChild(tabBtn);
     });
+    animateTabs();
     if (typeof syncSplitViewUi === 'function') syncSplitViewUi();
   }
 
@@ -1884,12 +1887,14 @@
     invalidateStaticInkCache();
     requestRender();
     scheduleSplitPaneRender();
+    inkMotion.split(true);
     return true;
   }
 
   function closeSplitView() {
     stopSplitBounce();
     if (!state.splitView || !state.splitView.open) return false;
+    inkMotion.split(false);
     closeSplitReadOnlyPopover();
     const prevScope = state.splitView.readOnlyScope || 'none';
     state.splitView.open = false;
@@ -5631,7 +5636,7 @@
 
     // Liaisons d'événements Carte 1 (Thème & Accentuation)
     container.querySelectorAll('[data-perso-theme]').forEach((btn) => {
-      btn.addEventListener('click', () => setAppThemeMode(btn.dataset.persoTheme));
+      btn.addEventListener('click', () => inkMotion.theme(btn, btn.dataset.persoTheme));
     });
     container.querySelectorAll('[data-perso-accent]').forEach((btn) => {
       btn.addEventListener('click', () => setAppAccentColor(btn.dataset.persoAccent));
@@ -6100,6 +6105,7 @@
   } else if (dom.canvasViewport && dom.canvasViewport.classList) {
     dom.canvasViewport.classList.add('app-booting');
   }
+  inkMotion.init();
   bindEvents();
   initGoodnotesExtensions();
   initGnTemplateLibraryModal();

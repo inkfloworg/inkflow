@@ -10907,7 +10907,7 @@
       drawSingleStroke(activeCtx, state.currentStroke, effectiveDark, false);
     }
     if (state.currentShape) {
-      drawGeometricShape(activeCtx, state.currentShape, false, effectiveDark);
+      drawGeometricShape(activeCtx, inkMotion.preview(state.currentShape), false, effectiveDark);
     }
     if (state.currentTape) {
       drawTapeItem(activeCtx, state.currentTape, true);
@@ -13459,6 +13459,7 @@
     if (!detected) return;
     if (isAutoShapeTool) applyActiveShapeStrokeStyle(detected);
 
+    inkMotion.snap(pts, detected);
     state.currentShape = detected;
     state.currentStrokeSnappedFromAutoShape = true;
     if (dom.pointerTypeBadge) dom.pointerTypeBadge.textContent = `✨ Forme parfaite : ${detected.detectedName}`;
@@ -17049,6 +17050,7 @@
     await db.saveWorkspaceState(getWorkspaceSnapshotForSave());
     requestRender();
     closeImportPdfModal();
+    inkMotion.imported(numPages);
     showToast(`PDF importé (${numPages} page${numPages > 1 ? 's' : ''}) — Calque de fond verrouillé !`);
 
     return { notebook: targetNb, pages: createdPages, pdfId };
@@ -17542,6 +17544,427 @@
     return pdfBytes;
   }
 
+  // >>> MODULE: src/08b-motion.js
+  // Mouvement décoratif uniquement. Aucun délai sur les changements d'état.
+  const inkMotion = (() => {
+    const enabled = typeof Element !== 'undefined' && Element.prototype.animate &&
+      typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: no-preference)');
+    const smooth = 'cubic-bezier(0.22, 1, 0.36, 1)';
+    const running = new Set();
+    const paper = new Set();
+    let themeTransition;
+    const canPlay = () => enabled?.matches && !document.hidden;
+    function play(el, frames, duration = 200, delay = 0, group = null) {
+      if (!el || !canPlay()) return;
+      const animation = el.animate(frames, { duration, delay, easing: smooth, fill: 'backwards' });
+      running.add(animation);
+      group?.add(animation);
+      animation.onfinish = animation.oncancel = () => {
+        running.delete(animation);
+        group?.delete(animation);
+      };
+      return animation;
+    }
+    function stopPaper() {
+      themeTransition?.skipTransition();
+      themeTransition = null;
+      for (const animation of paper) animation.cancel();
+      paper.clear();
+    }
+    function overlay(el, rect, frames, duration, delay = 0) {
+      if (!rect?.width || !canPlay()) return;
+      el.inert = true;
+      el.setAttribute('aria-hidden', 'true');
+      Object.assign(el.style, {
+        position: 'fixed', pointerEvents: 'none', margin: '0', zIndex: '100000',
+        top: rect.top + 'px', left: rect.left + 'px', width: rect.width + 'px', height: rect.height + 'px'
+      });
+      document.body.append(el);
+      const animation = play(el, frames, duration, delay, paper);
+      animation.finished.then(() => el.remove(), () => el.remove());
+    }
+    const center = r => [r.left + r.width / 2, r.top + r.height / 2];
+    function between(a, b) {
+      const [x, y] = center(a), [u, v] = center(b);
+      return { translate: `${u - x}px ${v - y}px`, scale: `${b.width / a.width} ${b.height / a.height}` };
+    }
+
+    // Les menus restent positionnés par leurs contrôleurs. La couche visuelle
+    // suit le bouton, même lorsque le menu a été contraint au bord de l'écran.
+    let anchor, lastMenu;
+    const boxes = new WeakMap();
+    function menus(records) {
+      if (!canPlay()) return;
+      const changes = new Map();
+      for (const { target, oldValue } of records) {
+        if (!changes.has(target)) changes.set(target, oldValue.split(' ').includes('hidden'));
+      }
+      for (const [el, hidden] of changes) {
+        if (!hidden && el.classList.contains('hidden') && boxes.has(el)) {
+          // Un clic rapide peut interrompre l'ouverture en cours.
+          for (const a of el.getAnimations({ subtree: true })) if (running.has(a)) a.cancel();
+          lastMenu = { box: boxes.get(el), time: performance.now(), el };
+        }
+      }
+      for (const [el, hidden] of changes) {
+        if (!hidden || el.classList.contains('hidden')) continue;
+        const box = el.getBoundingClientRect();
+        if (!box.width || !box.height) continue;
+        boxes.set(el, box);
+        const [cx, cy] = center(box);
+        const [x, y] = anchor && performance.now() - anchor.time < 600 ? anchor.point : [cx, box.top];
+        el.style.transformOrigin = `${x - box.left}px ${y - box.top}px`;
+        const prev = lastMenu && lastMenu.el !== el && performance.now() - lastMenu.time < 180
+          && el.closest('.gn-header') && lastMenu.el.closest('.gn-header') ? lastMenu.box : null;
+        lastMenu = null;
+        const start = prev ? { ...between(box, prev), transformOrigin: 'center' }
+          : { scale: '.88', translate: `${(x - cx) * .06}px ${(y - cy) * .06}px` };
+        play(el, [
+          { ...start, opacity: prev ? .48 : 0, filter: 'blur(3px)', boxShadow: '0 2px 6px #0001' },
+          { scale: '1', translate: '0px', opacity: 1, filter: 'blur(0px)', transformOrigin: prev ? 'center' : el.style.transformOrigin }
+        ]);
+        const body = el.querySelector('#gnPenMainView') || el;
+        const rows = [...body.children].filter(c => !c.matches('.hidden,[class*="caret"]')).slice(0, 5);
+        rows.forEach((row, i) => play(row, [{ opacity: 0, translate: '0 4px' }, { opacity: 1, translate: '0px' }], 120, (prev ? 50 : 0) + i * 20));
+      }
+    }
+
+    function glide(from, to) {
+      if (!from?.width || !to?.width || from.left === to.left && from.top === to.top) return;
+      const lens = document.createElement('div');
+      lens.className = 'ink-motion-lens';
+      const [x, y] = center(from), [u, v] = center(to);
+      overlay(lens, to, [
+        { ...between(to, from), opacity: .8 },
+        { translate: `${(x-u)*.45}px ${(y-v)*.45}px`, scale: '1.45 .9', opacity: 1, offset: .48 },
+        { translate: '0px', scale: '1', opacity: 0 }
+      ], 150);
+    }
+
+    // Les onglets et la bibliothèque sont reconstruits lors du tri et des recherches.
+    function layout(container, tabs = false) {
+      if (!canPlay() || !container.getClientRects().length ||
+          (container === dom.notebookList && dom.leftSidebar.classList.contains('collapsed'))) return () => {};
+      const read = () => {
+        const map = new Map();
+        for (const el of container.children) {
+          const key = tabs ? el.dataset.notebookId : el.dataset.motionKey;
+          if (!key) continue;
+          const rect = el.getBoundingClientRect();
+          if (rect.top > innerHeight) break;
+          if (rect.width && rect.bottom > 0) map.set(key, { el, rect });
+        }
+        return map;
+      };
+      const before = read();
+      return () => {
+        if (!before.size || !canPlay()) return;
+        const after = read();
+        for (const [key, { el, rect }] of after) {
+          const old = before.get(key);
+          if (!old) {
+            play(el, [{ opacity: 0, scale: tabs ? '.5 1' : '.95' }, { opacity: 1, scale: '1' }]);
+          } else if (old.rect.left !== rect.left || old.rect.top !== rect.top || old.rect.width !== rect.width) {
+            play(el, [between(rect, old.rect), { translate: '0px', scale: '1' }]);
+          }
+        }
+        if (!tabs) return;
+        const active = map => [...map.values()].find(item => item.el.classList.contains('active'))?.rect;
+        glide(active(before), active(after));
+        for (const [id, { el, rect }] of before) {
+          if (!after.has(id)) overlay(el.cloneNode(true), rect, [{ opacity: 1 }, { opacity: 0, scale: '.35 1' }], 150);
+        }
+      };
+    }
+
+    function cover(reverse = false, source = null) {
+      if (!canPlay()) return;
+      const card = source || [...document.querySelectorAll('.gn-file-notebook')].find(el => el.dataset.motionKey === 'nb:' + state.activeNotebookId);
+      const visual = card?.querySelector('.gn-nb-visual,.notebook-cover-thumb') || card;
+      const rect = visual?.getBoundingClientRect();
+      if (!rect?.width || rect.bottom < 0 || rect.top > innerHeight) return;
+      const sheet = document.createElement('div');
+      sheet.className = 'ink-motion-sheet';
+      sheet.style.backgroundColor = visual.style.backgroundColor || getActiveNotebook()?.coverColor || '#fff';
+      const img = visual.querySelector('img');
+      if (img) {
+        const thumb = img.cloneNode();
+        thumb.loading = 'eager';
+        thumb.className = '';
+        sheet.append(thumb);
+      }
+      const canvas = dom.canvasViewport.getBoundingClientRect();
+      if (!canvas.width) return;
+      const frames = [
+        { ...between(canvas, rect), opacity: 1 },
+        { opacity: .94, offset: reverse ? .38 : .62 },
+        { scale: '1', translate: '0px', opacity: 0 }
+      ];
+      overlay(sheet, canvas, reverse ? frames.reverse() : frames, 350);
+    }
+
+    function page(kind, direction = 1) {
+      if (!canPlay() || state.isDrawing || !dom.canvasViewport) return;
+      stopPaper();
+      const start = kind === 'paper' ? { clipPath: 'circle(0% at center)' }
+        : kind === 'next' ? { translate: `${direction * 38}px 0`, opacity: .38 }
+        : { translate: '0 -22px', scale: '.97', opacity: .2 };
+      const end = kind === 'paper' ? { clipPath: 'circle(75% at center)' }
+        : { translate: '0px', scale: '1', opacity: 1 };
+      for (const layer of dom.canvasViewport.querySelectorAll(':scope > canvas, :scope > .world-objects-layer, :scope > .world-links-layer')) {
+        if (kind === 'paper' && layer.id !== 'pdfBgCanvas') continue;
+        play(layer, [start, end], 250, 0, paper);
+      }
+      if (kind === 'next') {
+        const edge = document.createElement('div');
+        edge.className = 'ink-motion-edge';
+        const r = dom.canvasViewport.getBoundingClientRect();
+        overlay(edge, { top: r.top, left: direction > 0 ? r.left : r.right - 1, width: 1, height: r.height },
+          [{ translate: start.translate, opacity: 1 }, { translate: '0px', opacity: 0 }], 250);
+      }
+    }
+
+    function discard(id) {
+      if (!canPlay()) return;
+      const img = [...document.querySelectorAll('[data-thumb-page-id]')].find(el => el.dataset.thumbPageId === id);
+      const r = img?.getBoundingClientRect();
+      if (!r?.width || r.right <= 0) return;
+      const bin = img.closest('.page-thumb-card').querySelector('[data-page-action="del"]');
+      const target = bin?.getBoundingClientRect();
+      if (target?.width) overlay(img.cloneNode(), r, [{ opacity: 1 }, { ...between(r, target), rotate: '10deg', opacity: 0 }], 250);
+    }
+
+    function created(nb) {
+      if (!canPlay()) return;
+      const card = document.createElement('div');
+      card.className = 'ink-motion-cover';
+      card.style.backgroundColor = nb.coverColor || '#245ead';
+      const title = document.createElement('span');
+      title.textContent = nb.title;
+      card.append(title);
+      overlay(card, { left: innerWidth / 2 - 75, top: innerHeight / 2 - 98, width: 150, height: 196 },
+        [{ opacity: 0, scale: '.8', rotate: '-6deg' }, { opacity: 1, scale: '1', offset: .28 },
+          { opacity: 1, offset: .8 }, { opacity: 0, scale: '1.12' }], 750);
+      play(title, [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0)' }], 350, 100);
+    }
+
+    function imported(count) {
+      if (!canPlay()) return;
+      for (let i = 0; i < Math.min(3, count); i++) {
+        const sheet = document.createElement('div');
+        sheet.className = 'ink-motion-sheet';
+        sheet.textContent = 'PDF · ' + (Math.min(3, count) - i);
+        overlay(sheet, { top: innerHeight / 2 - 68, left: innerWidth / 2 - 50, width: 100, height: 136 },
+          [{ opacity: 0, translate: '0 -45px', rotate: '-12deg' }, { opacity: 1, rotate: (i-2)*5 + 'deg', translate: '0px', offset: .45 },
+            { opacity: 1, offset: .8 }, { opacity: 0 }], 500, i * 60);
+      }
+    }
+
+    function theme(button, mode) {
+      if (!canPlay() || !document.startViewTransition) return setAppThemeMode(mode);
+      const [x, y] = center(button.getBoundingClientRect());
+      const radius = Math.hypot(Math.max(x, innerWidth-x), Math.max(y, innerHeight-y));
+      const transition = document.startViewTransition(() => { setAppThemeMode(mode); });
+      themeTransition = transition;
+      transition.finished.then(() => {
+        if (themeTransition === transition) themeTransition = null;
+      });
+      transition.ready.then(() => {
+        if (!canPlay()) return transition.skipTransition();
+        document.documentElement.animate({
+          clipPath: [0, radius].map(r => `circle(${r}px at ${x}px ${y}px)`)
+        }, { duration: 450, easing: smooth, pseudoElement: '::view-transition-new(root)' });
+      }, () => {});
+    }
+
+    function split(open) {
+      if (!canPlay() || !dom.canvasViewport) return;
+      stopPaper();
+      const pane = document.getElementById('splitSecondaryPane');
+      const divider = document.getElementById('splitResizer');
+      const ratio = dom.canvasViewport.clientWidth / innerWidth;
+      const scale = open ? 1 / Math.max(.25, ratio) : ratio;
+      for (const canvas of dom.canvasViewport.querySelectorAll(':scope > canvas')) {
+        play(canvas, [{ scale: scale + ' 1', transformOrigin: 'left' }, { scale: '1', transformOrigin: 'left' }], 250, 0, paper);
+      }
+      if (open) {
+        play(pane, [{ translate: '100% 0' }, { translate: '0px' }], 250, 0, paper);
+        play(divider, [{ opacity: 0, scale: '1 .6' }, { opacity: 1, scale: '1' }], 200, 50, paper);
+      }
+    }
+
+    function focus(enter) {
+      if (!canPlay()) return;
+      const bottom = document.documentElement.classList.contains('toolbar-pos-bottom');
+      // En plein écran la barre d'écriture doit rester accessible.
+      for (const el of document.querySelectorAll('.unified-top-bar,.toolbar-glass-layer,.tool-options-panel:not(.hidden),.sidebar:not(.collapsed),.split-floating-zoom-bar,.doc-tabs-bar')) {
+        const shift = el.matches('.sidebar') ? '-24px 0' : bottom ? '0 20px' : '0 -20px';
+        const away = { opacity: 0, translate: shift };
+        const here = { opacity: 1, translate: '0px' };
+        play(el, enter ? [here, { ...away, offset: .35 }, here] : [away, here], enter ? 350 : 200);
+      }
+    }
+
+    function check(id) {
+      if (!canPlay()) return;
+      const dot = document.getElementById(id);
+      if (!dot || dot.closest('.collapsed,.hidden') || !dot.getClientRects().length) return;
+      const mark = document.createElement('span');
+      mark.className = 'ink-motion-check';
+      dot.append(mark);
+      const a = play(mark, [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0)', offset: .35 },
+        { opacity: 1, offset: .85 }, { opacity: 0 }], 900);
+      a.finished.then(() => mark.remove(), () => mark.remove());
+    }
+
+    function stackToasts(el) {
+      if (!canPlay() || !el.previousElementSibling) return;
+      const shift = el.offsetHeight + 6;
+      for (let older = el.previousElementSibling; older; older = older.previousElementSibling) {
+        play(older, [{ translate: '0 ' + shift + 'px' }, { translate: '0px' }]);
+      }
+    }
+
+    function drawer() {
+      const side = dom.leftSidebar;
+      const handle = side.querySelector('.sidebar-header');
+      let drag;
+      handle.addEventListener('pointerdown', e => {
+        if (e.pointerType !== 'touch' || e.target.closest('button,input') || !e.isPrimary) return;
+        drag = { x: e.clientX, id: e.pointerId };
+        handle.setPointerCapture(e.pointerId);
+      });
+      handle.addEventListener('pointermove', e => {
+        if (drag?.id !== e.pointerId) return;
+        side.style.transition = 'none';
+        side.style.transform = `translateX(${Math.min(0, e.clientX - drag.x)}px)`;
+      });
+      function end(e) {
+        if (drag?.id !== e.pointerId) return;
+        if (e.type === 'pointerup' && drag.x - e.clientX > side.clientWidth * .28) side.classList.add('collapsed');
+        side.style.transition = side.style.transform = '';
+        drag = null;
+      }
+      for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) handle.addEventListener(event, end);
+    }
+
+    function init() {
+      if (!enabled) return;
+      enabled.addEventListener('change', () => {
+        if (!enabled.matches) {
+          stopPaper();
+          for (const a of running) a.cancel();
+        }
+      });
+      drawer();
+      document.addEventListener('pointerdown', e => {
+        stopPaper();
+        if (!canPlay() || e.target.closest('#canvasViewport,#splitViewport')) {
+          anchor = null;
+          return;
+        }
+        const btn = e.target.closest('button,[role="button"]');
+        anchor = { time: performance.now(), point: btn ? center(btn.getBoundingClientRect()) : [e.clientX, e.clientY] };
+      }, { capture: true, passive: true });
+      document.addEventListener('wheel', stopPaper, { capture: true, passive: true });
+      const watcher = new MutationObserver(menus);
+      document.querySelectorAll('.toolbar-panel:not(.tool-options-panel),.gn-files-popover,.gn-color-slot-menu').forEach(el => {
+        el.classList.add('ink-motion-menu');
+        watcher.observe(el, { attributeFilter: ['class'], attributeOldValue: true });
+      });
+      let selected = document.querySelector('.gn-toolbar [data-tool].active');
+      const toolWatcher = new MutationObserver(() => {
+        const next = document.querySelector('.gn-toolbar [data-tool].active');
+        if (next === selected) return;
+        if (canPlay() && !state.isDrawing && anchor && performance.now() - anchor.time < 450) {
+          glide(selected?.getBoundingClientRect(), next?.getBoundingClientRect());
+        }
+        selected = next;
+      });
+      document.querySelectorAll('.gn-toolbar [data-tool]').forEach(el => toolWatcher.observe(el, { attributeFilter: ['class'] }));
+      const stack = () => {
+        if (!canPlay() || dom.leftSidebar.classList.contains('collapsed') || dom.sectionPages.classList.contains('hidden')) return;
+        [...dom.sectionPages.querySelectorAll('.page-thumb-card')].slice(0, 7).forEach((el, i) => {
+          play(el, [{ opacity: 0, translate: '0 -16px', rotate: '-3deg' }, { opacity: 1, translate: '0px', rotate: '0deg' }], 200, i * 20);
+        });
+      };
+      const sideWatcher = new MutationObserver(stack);
+      for (const el of [dom.leftSidebar, dom.sectionPages]) sideWatcher.observe(el, { attributeFilter: ['class'] });
+      // Infobulles de la barre uniquement, sans masquer les libellés accessibles.
+      const bar = document.querySelector('.gn-toolbar');
+      for (const btn of bar.querySelectorAll('button[title]')) {
+        btn.addEventListener('pointerenter', e => {
+          if (!canPlay() || e.pointerType !== 'mouse' || !btn.title) return;
+          const label = btn.title;
+          btn.removeAttribute('title');
+          const temporaryLabel = !btn.hasAttribute('aria-label');
+          if (temporaryLabel) btn.setAttribute('aria-label', label);
+          const tip = document.createElement('div');
+          tip.className = 'ink-motion-tip';
+          tip.textContent = label;
+          tip.setAttribute('aria-hidden', 'true');
+          document.body.append(tip);
+          const r = btn.getBoundingClientRect();
+          tip.style.left = Math.max(6, Math.min(innerWidth-tip.offsetWidth-6, r.left + (r.width-tip.offsetWidth)/2)) + 'px';
+          tip.style.top = (r.bottom < innerHeight / 2 ? r.bottom + 8 : r.top - tip.offsetHeight - 8) + 'px';
+          play(tip, [{ opacity: 0, translate: '0 -4px' }, { opacity: 1, translate: '0px' }], 140, 450);
+          const remove = () => {
+            tip.remove();
+            if (!btn.title) btn.title = label;
+            if (temporaryLabel && btn.getAttribute('aria-label') === label) btn.removeAttribute('aria-label');
+            btn.removeEventListener('pointerleave', remove);
+            btn.removeEventListener('pointerdown', remove);
+          };
+          btn.addEventListener('pointerleave', remove);
+          btn.addEventListener('pointerdown', remove);
+        });
+      }
+    }
+
+    // L'aperçu à 64 points est éphémère. Le modèle garde la géométrie exacte
+    // et peut être validé dès le lever du stylet, même pendant le mouvement.
+    const snaps = new WeakMap();
+    function snap(points, shape) {
+      if (!canPlay()) return;
+      const { x1, y1, x2, y2, type, angle } = shape;
+      const polygon = getClosedShapePolygonVertices(shape);
+      const closed = polygon || type === 'ellipse';
+      const source = resamplePolyline(points, 64);
+      const outline = type === 'ellipse' ? sampleEllipseUniform((x1+x2)/2, (y1+y2)/2, Math.abs(x2-x1)/2, Math.abs(y2-y1)/2, angle, 96)
+        : polygon || getShapeVertices(shape) || [{ x: x1, y: y1 }, { x: x2, y: y2 }];
+      let target = samplePolylineUniform(outline, !!closed, 64);
+      if (source.length !== 64 || target.length !== 64) return;
+      if (closed) {
+        // Choisir le point de départ et le sens qui déplacent le moins le trait.
+        let best = Infinity, start = 0, step = 1;
+        for (const dir of [-1, 1]) for (let k = 0; k < 63; k++) {
+          let cost = 0;
+          for (let i = 0; i < 63; i += 3) {
+            const p = target[(k + dir*i + 63) % 63];
+            cost += (source[i].x-p.x)**2 + (source[i].y-p.y)**2;
+          }
+          if (cost < best) { best = cost; start = k; step = dir; }
+        }
+        target = source.map((_, i) => target[(start + step*i + 63) % 63]);
+      }
+      snaps.set(shape, { source, target, time: performance.now() });
+    }
+
+    function preview(shape) {
+      const morph = snaps.get(shape);
+      if (!morph) return shape;
+      const t = (performance.now() - morph.time) / 120;
+      if (t >= 1 || !canPlay()) { snaps.delete(shape); return shape; }
+      requestActiveRender();
+      const vertices = morph.target.map((p, i) => ({
+        x: p.x + (morph.source[i].x - p.x) * (1-t)**3,
+        y: p.y + (morph.source[i].y - p.y) * (1-t)**3
+      }));
+      return { ...shape, type: 'polyline', vertices, filled: false };
+    }
+    return { init, layout, cover, page, created, imported, discard, theme, split, focus, check, stackToasts, snap, preview };
+  })();
+
   // >>> MODULE: src/09-sidebar-ui-popovers.js
   // ============================================================================
   // 15. BARRE LATÉRALE, MINIATURES & SAUVEGARDE INDEXEDDB
@@ -17664,6 +18087,7 @@
         try { if (typeof notePageSavedForHistory === 'function') notePageSavedForHistory(targetPage); } catch (_) {}
         if (pageSaveTimers.size === 0 && inFlightPageSaves.size <= 1) {
           if (dom.dbStatusDot) dom.dbStatusDot.classList.remove('saving');
+          inkMotion.check('dbStatusDot');
           if (dom.dbStatusText) dom.dbStatusText.textContent = 'IndexedDB synchronisé';
         }
         if (!useAsyncThumb && targetPage.notebookId === state.activeNotebookId) {
@@ -18102,6 +18526,7 @@
   }
 
   function renderNotebooksSidebar() {
+    const animateLibrary = inkMotion.layout(dom.notebookList);
     dom.notebookList.innerHTML = '';
     dom.notebookList.classList.toggle('gn-library-grid', state.libraryViewMode === 'grid');
     syncSortControlsUi();
@@ -18213,6 +18638,7 @@
       const fCard = document.createElement('div');
       fCard.className = 'gn-folder-card';
       fCard.dataset.folderId = folder.id;
+      fCard.dataset.motionKey = 'fld:' + folder.id;
       fCard.innerHTML = `
         <div class="gn-folder-icon" style="background:${normalizeHexColor(folder.color) || '#0072ce'};color:#ffffff;">${renderFolderIcon(folder.icon)}</div>
         <div class="notebook-info">
@@ -18290,6 +18716,7 @@
       const card = document.createElement('div');
       card.className = `notebook-card${isActive ? ' active' : ''}`;
       card.dataset.notebookId = nb.id;
+      card.dataset.motionKey = 'nb:' + nb.id;
 
       if (trashOnly) {
         card.innerHTML = `
@@ -18382,10 +18809,12 @@
           restoreNotebookFromTrash(nb.id);
           return;
         }
+        inkMotion.cover(false, card);
         selectNotebook(nb.id);
       });
       dom.notebookList.appendChild(card);
     });
+    animateLibrary();
     if (state.filesPageOpen && typeof renderGnFilesPage === 'function') {
       renderGnFilesPage();
     }
@@ -18745,6 +19174,7 @@
   }
 
   function selectPage(pageId) {
+    const previousId = state.activePageId;
     const changed = state.activePageId !== pageId;
     if (changed) {
       cancelAutoAdvanceTimer(true);
@@ -18774,6 +19204,10 @@
     renderWorldTextCards();
     updatePdfLinkBackPillUi();
     requestRender();
+    if (changed) {
+      const pages = getActiveNotebookPages();
+      inkMotion.page('next', pages.indexOf(targetPage) < pages.findIndex(p => p.id === previousId) ? -1 : 1);
+    }
   }
 
   function extractInheritedPageSettings(sourcePage, fallbackNotebook = null, overrides = {}) {
@@ -18890,6 +19324,7 @@
     await db.savePage(p1);
     selectNotebook(nbId);
     if (isBoundedPage(p1)) fitPageToViewport(false);
+    inkMotion.created(newNb);
     return { notebook: newNb, firstPage: p1 };
   }
 
@@ -18962,6 +19397,7 @@
     } else {
       requestRender();
     }
+    if (state.activePageId === np.id && !opts.fromPullToAdd) inkMotion.page('add');
     const format = inherited.viewMode === 'infinite'
       ? 'Infinie' : GN_PAGE_SIZE_PRESETS.find((preset) => preset.id === inherited.pageSize)?.label;
     showToast(`Page ${num}${format ? ` (${format})` : ''} créée`);
@@ -19013,6 +19449,8 @@
     try { if (typeof discardPageHistoryRuntime === 'function') discardPageHistoryRuntime(pageId); } catch (_) {}
 
     const deletedPage = pages.find((p) => p.id === pageId);
+    inkMotion.discard(pageId);
+    invalidateStaticInkCache();
     pages = pages.filter((p) => p.id !== pageId);
     state.pagesByNotebook.set(state.activeNotebookId, pages);
     if (state.activePageId === pageId) state.activePageId = pages[0].id;
@@ -19447,6 +19885,7 @@
     el.className = `toast-msg${type === 'error' ? ' error' : ''}`;
     el.textContent = msg;
     dom.toastContainer.appendChild(el);
+    inkMotion.stackToasts(el);
     const timer = setTimeout(() => {
       el.remove();
       if (dedupeKey) activeToastByKey.delete(dedupeKey);
@@ -19677,8 +20116,8 @@
     const barR = parentSubBar && typeof parentSubBar.getBoundingClientRect === 'function'
       ? parentSubBar.getBoundingClientRect()
       : null;
-    const popW = pR.width > 0 ? pR.width : 284;
-    const popH = pR.height > 0 ? pR.height : 290;
+    const popW = pop.offsetWidth || pR.width || 284;
+    const popH = pop.offsetHeight || pR.height || 290;
     const vw = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1200;
     const vh = (typeof window !== 'undefined' && window.innerHeight) ? window.innerHeight : 800;
 
@@ -19726,8 +20165,9 @@
         ? parentSubBar.getBoundingClientRect()
         : null;
 
-      const popW = pR.width > 0 ? pR.width : (pop.offsetWidth || 316);
-      const popH = pR.height > 0 ? pR.height : (pop.offsetHeight || 240);
+      // Les dimensions de mise en page restent stables pendant le morphing.
+      const popW = pop.offsetWidth || pR.width || 316;
+      const popH = pop.offsetHeight || pR.height || 240;
       const vw = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1200;
       const vh = (typeof window !== 'undefined' && window.innerHeight) ? window.innerHeight : 800;
 
@@ -20870,6 +21310,9 @@
     subBar.querySelectorAll('.gn-subtool-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const st = btn.dataset.subtool;
+        // Changer de réglages en un geste si un panneau d'écriture est déjà ouvert.
+        const keepSettings = Boolean(state.gnPenPopoverOpen || state.gnPencilPopoverOpen ||
+          state.gnHighlighterPopoverOpen || state.gnTapePopoverOpen);
         state.gnStrokePopoverOpen = false;
         if (st === 'pen') {
           state.gnPencilPopoverOpen = false;
@@ -20885,7 +21328,7 @@
             state.tool = 'pen';
             applyToolMemoryToCanonical('pen');
             state.toolOptionsOpen = true;
-            state.gnPenPopoverOpen = false;
+            state.gnPenPopoverOpen = keepSettings;
             if (mainView) mainView.classList.remove('hidden');
             if (gesturesView) gesturesView.classList.add('hidden');
             updateToolbarActiveState();
@@ -20902,7 +21345,7 @@
             state.tool = 'pencil';
             applyToolMemoryToCanonical('pencil');
             state.toolOptionsOpen = true;
-            state.gnPencilPopoverOpen = false;
+            state.gnPencilPopoverOpen = keepSettings;
             updateToolbarActiveState();
           }
         } else if (st === 'highlighter') {
@@ -20917,7 +21360,7 @@
             state.tool = 'highlighter';
             applyToolMemoryToCanonical('highlighter');
             state.toolOptionsOpen = true;
-            state.gnHighlighterPopoverOpen = false;
+            state.gnHighlighterPopoverOpen = keepSettings;
             updateToolbarActiveState();
           }
         } else if (st === 'instant-shape') {
@@ -20952,7 +21395,7 @@
             state.tool = 'tape';
             applyToolMemoryToCanonical('tape');
             state.toolOptionsOpen = true;
-            state.gnTapePopoverOpen = false;
+            state.gnTapePopoverOpen = keepSettings;
             updateToolbarActiveState();
           }
         }
@@ -22861,7 +23304,7 @@
     dom.btnClosePaperPopover.addEventListener('click', () => dom.paperPopover.classList.add('hidden'));
     dom.paperOptionBtns.forEach((b) => b.addEventListener('click', () => {
       const p = getActivePage(); if (!p) return;
-      p.paperType = b.dataset.paper; updateBreadcrumbs(); requestRender(); scheduleSaveActivePage();
+      p.paperType = b.dataset.paper; inkMotion.page('paper'); updateBreadcrumbs(); requestRender(); scheduleSaveActivePage();
     }));
     dom.toneBtns.forEach((b) => b.addEventListener('click', () => {
       const p = getActivePage(); if (!p) return;
@@ -23196,7 +23639,7 @@
       const h = document.documentElement;
       const nextTheme = h.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
       if (typeof setAppThemeMode === 'function') {
-        setAppThemeMode(nextTheme);
+        inkMotion.theme(dom.btnThemeToggle, nextTheme);
         return;
       }
       h.setAttribute('data-theme', nextTheme);
@@ -23724,6 +24167,7 @@
   let isWindowFullscreen = false;
 
   function updateFullscreenUi(isFs) {
+    if (isWindowFullscreen !== Boolean(isFs)) inkMotion.focus(Boolean(isFs));
     isWindowFullscreen = Boolean(isFs);
     invalidateViewportRectCache();
     if (typeof document !== 'undefined') {
@@ -26429,6 +26873,7 @@
     }
 
     // 5. Render Grid or List content
+    const animateFiles = inkMotion.layout(contentEl);
     contentEl.className = `gn-files-content ${isGrid ? 'mode-grid' : 'mode-list'}`;
     contentEl.innerHTML = '';
 
@@ -26467,6 +26912,7 @@
       const color = folder.color || '#0072ce';
       const iconMarkup = renderFolderIcon(folder.icon);
       const el = document.createElement('div');
+      el.dataset.motionKey = key;
       el.className = `${isGrid ? 'gn-file-card' : 'gn-file-row'} gn-file-folder${isSelected ? ' selected' : ''}`;
       el.draggable = !isTrash && !state.filesPageSelectMode;
 
@@ -26585,6 +27031,7 @@
       const pagesLabel = `${pages.length} page${pages.length > 1 ? 's' : ''}`;
 
       const el = document.createElement('div');
+      el.dataset.motionKey = key;
       el.className = `${isGrid ? 'gn-file-card' : 'gn-file-row'} gn-file-notebook${isSelected ? ' selected' : ''}`;
       el.draggable = !isTrash && !state.filesPageSelectMode;
 
@@ -26690,6 +27137,7 @@
       empty.innerHTML = `<div class="gn-files-empty-title">${escapeHtml(emptyTitle)}</div><div>${escapeHtml(emptySub)}</div>`;
       contentEl.appendChild(empty);
     }
+    animateFiles();
   }
 
   // >>> MODULE: src/10b-gdrive-incremental-sync.js
@@ -27475,6 +27923,7 @@
 
     loadGdriveSyncMeta();
     gdriveSyncState.inFlight = true;
+    document.getElementById('gdriveStatusDot')?.classList.add('ink-syncing');
     const fetchOpts = { quiet: auto };
     const report = {
       at: Date.now(),
@@ -27768,6 +28217,7 @@
       }
       renderGdriveAccountUi();
       renderGdriveIncrementalSyncSummary(report);
+      inkMotion.check('gdriveStatusDot');
 
       if (!auto) {
         const msg = report.conflicts.length > 0
@@ -27790,6 +28240,7 @@
       return null;
     } finally {
       gdriveSyncState.inFlight = false;
+      document.getElementById('gdriveStatusDot')?.classList.remove('ink-syncing');
     }
   }
 
@@ -30948,11 +31399,13 @@
     const triggerBtn = document.getElementById('btnOpenFilesView');
     if (triggerBtn) triggerBtn.classList.add('active');
     renderGnFilesPage();
+    inkMotion.cover(true);
     return true;
   }
 
   function closeFilesPage() {
     const pageEl = document.getElementById('gnFilesPage');
+    if (state.filesPageOpen) inkMotion.cover();
     state.filesPageOpen = false;
     state.filesPageSelectMode = false;
     state.filesPageSelectedIds.clear();
@@ -34518,6 +34971,7 @@
       db.savePage(pg);
     });
 
+    inkMotion.page('paper');
     nb.defaultPaperType = st.selectedPaperId;
     nb.updatedAt = Date.now();
     db.saveNotebook(nb);
@@ -34817,6 +35271,7 @@
     if (ids.length === 0 && state.activeNotebookId && nbMap.has(state.activeNotebookId)) {
       ids.push(state.activeNotebookId);
     }
+    const animateTabs = inkMotion.layout(listEl, true);
     listEl.innerHTML = '';
     const canClose = ids.length > 1;
     ids.forEach((id) => {
@@ -34861,6 +35316,7 @@
       });
       listEl.appendChild(tabBtn);
     });
+    animateTabs();
     if (typeof syncSplitViewUi === 'function') syncSplitViewUi();
   }
 
@@ -35523,12 +35979,14 @@
     invalidateStaticInkCache();
     requestRender();
     scheduleSplitPaneRender();
+    inkMotion.split(true);
     return true;
   }
 
   function closeSplitView() {
     stopSplitBounce();
     if (!state.splitView || !state.splitView.open) return false;
+    inkMotion.split(false);
     closeSplitReadOnlyPopover();
     const prevScope = state.splitView.readOnlyScope || 'none';
     state.splitView.open = false;
@@ -39270,7 +39728,7 @@
 
     // Liaisons d'événements Carte 1 (Thème & Accentuation)
     container.querySelectorAll('[data-perso-theme]').forEach((btn) => {
-      btn.addEventListener('click', () => setAppThemeMode(btn.dataset.persoTheme));
+      btn.addEventListener('click', () => inkMotion.theme(btn, btn.dataset.persoTheme));
     });
     container.querySelectorAll('[data-perso-accent]').forEach((btn) => {
       btn.addEventListener('click', () => setAppAccentColor(btn.dataset.persoAccent));
@@ -39739,6 +40197,7 @@
   } else if (dom.canvasViewport && dom.canvasViewport.classList) {
     dom.canvasViewport.classList.add('app-booting');
   }
+  inkMotion.init();
   bindEvents();
   initGoodnotesExtensions();
   initGnTemplateLibraryModal();

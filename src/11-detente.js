@@ -3100,11 +3100,13 @@
     const triggerBtn = document.getElementById('btnOpenFilesView');
     if (triggerBtn) triggerBtn.classList.add('active');
     renderGnFilesPage();
+    inkMotion.cover(true);
     return true;
   }
 
   function closeFilesPage() {
     const pageEl = document.getElementById('gnFilesPage');
+    if (state.filesPageOpen) inkMotion.cover();
     state.filesPageOpen = false;
     state.filesPageSelectMode = false;
     state.filesPageSelectedIds.clear();

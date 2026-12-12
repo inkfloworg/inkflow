@@ -2255,6 +2255,7 @@
     }
 
     // 5. Render Grid or List content
+    const animateFiles = inkMotion.layout(contentEl);
     contentEl.className = `gn-files-content ${isGrid ? 'mode-grid' : 'mode-list'}`;
     contentEl.innerHTML = '';
 
@@ -2293,6 +2294,7 @@
       const color = folder.color || '#0072ce';
       const iconMarkup = renderFolderIcon(folder.icon);
       const el = document.createElement('div');
+      el.dataset.motionKey = key;
       el.className = `${isGrid ? 'gn-file-card' : 'gn-file-row'} gn-file-folder${isSelected ? ' selected' : ''}`;
       el.draggable = !isTrash && !state.filesPageSelectMode;
 
@@ -2411,6 +2413,7 @@
       const pagesLabel = `${pages.length} page${pages.length > 1 ? 's' : ''}`;
 
       const el = document.createElement('div');
+      el.dataset.motionKey = key;
       el.className = `${isGrid ? 'gn-file-card' : 'gn-file-row'} gn-file-notebook${isSelected ? ' selected' : ''}`;
       el.draggable = !isTrash && !state.filesPageSelectMode;
 
@@ -2516,4 +2519,5 @@
       empty.innerHTML = `<div class="gn-files-empty-title">${escapeHtml(emptyTitle)}</div><div>${escapeHtml(emptySub)}</div>`;
       contentEl.appendChild(empty);
     }
+    animateFiles();
   }

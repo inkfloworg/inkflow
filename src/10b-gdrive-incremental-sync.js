@@ -780,6 +780,7 @@
 
     loadGdriveSyncMeta();
     gdriveSyncState.inFlight = true;
+    document.getElementById('gdriveStatusDot')?.classList.add('ink-syncing');
     const fetchOpts = { quiet: auto };
     const report = {
       at: Date.now(),
@@ -1073,6 +1074,7 @@
       }
       renderGdriveAccountUi();
       renderGdriveIncrementalSyncSummary(report);
+      inkMotion.check('gdriveStatusDot');
 
       if (!auto) {
         const msg = report.conflicts.length > 0
@@ -1095,6 +1097,7 @@
       return null;
     } finally {
       gdriveSyncState.inFlight = false;
+      document.getElementById('gdriveStatusDot')?.classList.remove('ink-syncing');
     }
   }
 

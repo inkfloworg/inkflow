@@ -888,6 +888,7 @@
     if (!detected) return;
     if (isAutoShapeTool) applyActiveShapeStrokeStyle(detected);
 
+    inkMotion.snap(pts, detected);
     state.currentShape = detected;
     state.currentStrokeSnappedFromAutoShape = true;
     if (dom.pointerTypeBadge) dom.pointerTypeBadge.textContent = `✨ Forme parfaite : ${detected.detectedName}`;
@@ -4478,6 +4479,7 @@
     await db.saveWorkspaceState(getWorkspaceSnapshotForSave());
     requestRender();
     closeImportPdfModal();
+    inkMotion.imported(numPages);
     showToast(`PDF importé (${numPages} page${numPages > 1 ? 's' : ''}) — Calque de fond verrouillé !`);
 
     return { notebook: targetNb, pages: createdPages, pdfId };

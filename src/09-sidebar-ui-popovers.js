@@ -119,6 +119,7 @@
         try { if (typeof notePageSavedForHistory === 'function') notePageSavedForHistory(targetPage); } catch (_) {}
         if (pageSaveTimers.size === 0 && inFlightPageSaves.size <= 1) {
           if (dom.dbStatusDot) dom.dbStatusDot.classList.remove('saving');
+          inkMotion.check('dbStatusDot');
           if (dom.dbStatusText) dom.dbStatusText.textContent = 'IndexedDB synchronisé';
         }
         if (!useAsyncThumb && targetPage.notebookId === state.activeNotebookId) {
@@ -557,6 +558,7 @@
   }
 
   function renderNotebooksSidebar() {
+    const animateLibrary = inkMotion.layout(dom.notebookList);
     dom.notebookList.innerHTML = '';
     dom.notebookList.classList.toggle('gn-library-grid', state.libraryViewMode === 'grid');
     syncSortControlsUi();
@@ -668,6 +670,7 @@
       const fCard = document.createElement('div');
       fCard.className = 'gn-folder-card';
       fCard.dataset.folderId = folder.id;
+      fCard.dataset.motionKey = 'fld:' + folder.id;
       fCard.innerHTML = `
         <div class="gn-folder-icon" style="background:${normalizeHexColor(folder.color) || '#0072ce'};color:#ffffff;">${renderFolderIcon(folder.icon)}</div>
         <div class="notebook-info">
@@ -745,6 +748,7 @@
       const card = document.createElement('div');
       card.className = `notebook-card${isActive ? ' active' : ''}`;
       card.dataset.notebookId = nb.id;
+      card.dataset.motionKey = 'nb:' + nb.id;
 
       if (trashOnly) {
         card.innerHTML = `
@@ -837,10 +841,12 @@
           restoreNotebookFromTrash(nb.id);
           return;
         }
+        inkMotion.cover(false, card);
         selectNotebook(nb.id);
       });
       dom.notebookList.appendChild(card);
     });
+    animateLibrary();
     if (state.filesPageOpen && typeof renderGnFilesPage === 'function') {
       renderGnFilesPage();
     }
@@ -1200,6 +1206,7 @@
   }
 
   function selectPage(pageId) {
+    const previousId = state.activePageId;
     const changed = state.activePageId !== pageId;
     if (changed) {
       cancelAutoAdvanceTimer(true);
@@ -1229,6 +1236,10 @@
     renderWorldTextCards();
     updatePdfLinkBackPillUi();
     requestRender();
+    if (changed) {
+      const pages = getActiveNotebookPages();
+      inkMotion.page('next', pages.indexOf(targetPage) < pages.findIndex(p => p.id === previousId) ? -1 : 1);
+    }
   }
 
   function extractInheritedPageSettings(sourcePage, fallbackNotebook = null, overrides = {}) {
@@ -1345,6 +1356,7 @@
     await db.savePage(p1);
     selectNotebook(nbId);
     if (isBoundedPage(p1)) fitPageToViewport(false);
+    inkMotion.created(newNb);
     return { notebook: newNb, firstPage: p1 };
   }
 
@@ -1417,6 +1429,7 @@
     } else {
       requestRender();
     }
+    if (state.activePageId === np.id && !opts.fromPullToAdd) inkMotion.page('add');
     const format = inherited.viewMode === 'infinite'
       ? 'Infinie' : GN_PAGE_SIZE_PRESETS.find((preset) => preset.id === inherited.pageSize)?.label;
     showToast(`Page ${num}${format ? ` (${format})` : ''} créée`);
@@ -1468,6 +1481,8 @@
     try { if (typeof discardPageHistoryRuntime === 'function') discardPageHistoryRuntime(pageId); } catch (_) {}
 
     const deletedPage = pages.find((p) => p.id === pageId);
+    inkMotion.discard(pageId);
+    invalidateStaticInkCache();
     pages = pages.filter((p) => p.id !== pageId);
     state.pagesByNotebook.set(state.activeNotebookId, pages);
     if (state.activePageId === pageId) state.activePageId = pages[0].id;
@@ -1902,6 +1917,7 @@
     el.className = `toast-msg${type === 'error' ? ' error' : ''}`;
     el.textContent = msg;
     dom.toastContainer.appendChild(el);
+    inkMotion.stackToasts(el);
     const timer = setTimeout(() => {
       el.remove();
       if (dedupeKey) activeToastByKey.delete(dedupeKey);
@@ -2132,8 +2148,8 @@
     const barR = parentSubBar && typeof parentSubBar.getBoundingClientRect === 'function'
       ? parentSubBar.getBoundingClientRect()
       : null;
-    const popW = pR.width > 0 ? pR.width : 284;
-    const popH = pR.height > 0 ? pR.height : 290;
+    const popW = pop.offsetWidth || pR.width || 284;
+    const popH = pop.offsetHeight || pR.height || 290;
     const vw = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1200;
     const vh = (typeof window !== 'undefined' && window.innerHeight) ? window.innerHeight : 800;
 
@@ -2181,8 +2197,9 @@
         ? parentSubBar.getBoundingClientRect()
         : null;
 
-      const popW = pR.width > 0 ? pR.width : (pop.offsetWidth || 316);
-      const popH = pR.height > 0 ? pR.height : (pop.offsetHeight || 240);
+      // Les dimensions de mise en page restent stables pendant le morphing.
+      const popW = pop.offsetWidth || pR.width || 316;
+      const popH = pop.offsetHeight || pR.height || 240;
       const vw = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1200;
       const vh = (typeof window !== 'undefined' && window.innerHeight) ? window.innerHeight : 800;
 
@@ -3325,6 +3342,9 @@
     subBar.querySelectorAll('.gn-subtool-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const st = btn.dataset.subtool;
+        // Changer de réglages en un geste si un panneau d'écriture est déjà ouvert.
+        const keepSettings = Boolean(state.gnPenPopoverOpen || state.gnPencilPopoverOpen ||
+          state.gnHighlighterPopoverOpen || state.gnTapePopoverOpen);
         state.gnStrokePopoverOpen = false;
         if (st === 'pen') {
           state.gnPencilPopoverOpen = false;
@@ -3340,7 +3360,7 @@
             state.tool = 'pen';
             applyToolMemoryToCanonical('pen');
             state.toolOptionsOpen = true;
-            state.gnPenPopoverOpen = false;
+            state.gnPenPopoverOpen = keepSettings;
             if (mainView) mainView.classList.remove('hidden');
             if (gesturesView) gesturesView.classList.add('hidden');
             updateToolbarActiveState();
@@ -3357,7 +3377,7 @@
             state.tool = 'pencil';
             applyToolMemoryToCanonical('pencil');
             state.toolOptionsOpen = true;
-            state.gnPencilPopoverOpen = false;
+            state.gnPencilPopoverOpen = keepSettings;
             updateToolbarActiveState();
           }
         } else if (st === 'highlighter') {
@@ -3372,7 +3392,7 @@
             state.tool = 'highlighter';
             applyToolMemoryToCanonical('highlighter');
             state.toolOptionsOpen = true;
-            state.gnHighlighterPopoverOpen = false;
+            state.gnHighlighterPopoverOpen = keepSettings;
             updateToolbarActiveState();
           }
         } else if (st === 'instant-shape') {
@@ -3407,7 +3427,7 @@
             state.tool = 'tape';
             applyToolMemoryToCanonical('tape');
             state.toolOptionsOpen = true;
-            state.gnTapePopoverOpen = false;
+            state.gnTapePopoverOpen = keepSettings;
             updateToolbarActiveState();
           }
         }
@@ -5316,7 +5336,7 @@
     dom.btnClosePaperPopover.addEventListener('click', () => dom.paperPopover.classList.add('hidden'));
     dom.paperOptionBtns.forEach((b) => b.addEventListener('click', () => {
       const p = getActivePage(); if (!p) return;
-      p.paperType = b.dataset.paper; updateBreadcrumbs(); requestRender(); scheduleSaveActivePage();
+      p.paperType = b.dataset.paper; inkMotion.page('paper'); updateBreadcrumbs(); requestRender(); scheduleSaveActivePage();
     }));
     dom.toneBtns.forEach((b) => b.addEventListener('click', () => {
       const p = getActivePage(); if (!p) return;
@@ -5651,7 +5671,7 @@
       const h = document.documentElement;
       const nextTheme = h.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
       if (typeof setAppThemeMode === 'function') {
-        setAppThemeMode(nextTheme);
+        inkMotion.theme(dom.btnThemeToggle, nextTheme);
         return;
       }
       h.setAttribute('data-theme', nextTheme);
@@ -6179,6 +6199,7 @@
   let isWindowFullscreen = false;
 
   function updateFullscreenUi(isFs) {
+    if (isWindowFullscreen !== Boolean(isFs)) inkMotion.focus(Boolean(isFs));
     isWindowFullscreen = Boolean(isFs);
     invalidateViewportRectCache();
     if (typeof document !== 'undefined') {

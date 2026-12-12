@@ -2485,7 +2485,7 @@
       drawSingleStroke(activeCtx, state.currentStroke, effectiveDark, false);
     }
     if (state.currentShape) {
-      drawGeometricShape(activeCtx, state.currentShape, false, effectiveDark);
+      drawGeometricShape(activeCtx, inkMotion.preview(state.currentShape), false, effectiveDark);
     }
     if (state.currentTape) {
       drawTapeItem(activeCtx, state.currentTape, true);
