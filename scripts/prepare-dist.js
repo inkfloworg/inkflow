@@ -22,6 +22,11 @@ if (fs.existsSync(buildAppScript) && fs.existsSync(path.join(rootDir, 'src', 'mo
   const { buildAppBundle } = require('./build-app.js');
   buildAppBundle({ silent: false });
 }
+const buildStylesScript = path.join(__dirname, 'build-styles.js');
+if (fs.existsSync(buildStylesScript) && fs.existsSync(path.join(rootDir, 'src', 'styles', 'manifest.json'))) {
+  const { buildStylesBundle } = require('./build-styles.js');
+  buildStylesBundle({ silent: false });
+}
 
 fs.rmSync(distDir, { recursive: true, force: true });
 fs.mkdirSync(vendorDest, { recursive: true });

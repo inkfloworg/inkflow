@@ -1,0 +1,14 @@
+{
+  "description": "Architecture CSS modulaire InkFlow (assemblée vers styles.css par scripts/build-styles.js)",
+  "files": [
+    "01-base-sidebar.css",
+    "02-workspace-canvas.css",
+    "03-popovers-lasso-pdf.css",
+    "04-library-tools.css",
+    "05-extensions-split.css",
+    "06-readonly-settings.css",
+    "07-detente-shop.css",
+    "08-revision-links.css",
+    "09-enhancements.css"
+  ]
+}

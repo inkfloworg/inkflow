@@ -3983,6 +3983,24 @@
     return Boolean(result && (result.copied || result.downloaded));
   }
 
+  async function downloadLassoSelectionAsPng() {
+    if (!getActivePage() || !state.selectionBounds || !hasAnyLassoSelection()) {
+      showToast('Sélectionnez d\'abord une zone au Lasso');
+      return false;
+    }
+    const rendered = renderLassoSelectionToCanvas({ transparent: true });
+    if (!rendered) return false;
+    try {
+      const blob = await new Promise((resolve) => rendered.canvas.toBlob(resolve, 'image/png'));
+      if (!blob) return false;
+      downloadBlob(blob, 'selection-inkflow-transparent.png');
+      showToast('Sélection exportée en PNG transparent');
+      return true;
+    } finally {
+      releaseCanvasMemory(rendered.canvas);
+    }
+  }
+
   // ============================================================================
   // 14. MODALES LATEX & RECONNAISSANCE MANUSCRITE (TEXTE + ÉQUATIONS)
   // ============================================================================

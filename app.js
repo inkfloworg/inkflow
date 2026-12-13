@@ -16554,6 +16554,24 @@
     return Boolean(result && (result.copied || result.downloaded));
   }
 
+  async function downloadLassoSelectionAsPng() {
+    if (!getActivePage() || !state.selectionBounds || !hasAnyLassoSelection()) {
+      showToast('Sélectionnez d\'abord une zone au Lasso');
+      return false;
+    }
+    const rendered = renderLassoSelectionToCanvas({ transparent: true });
+    if (!rendered) return false;
+    try {
+      const blob = await new Promise((resolve) => rendered.canvas.toBlob(resolve, 'image/png'));
+      if (!blob) return false;
+      downloadBlob(blob, 'selection-inkflow-transparent.png');
+      showToast('Sélection exportée en PNG transparent');
+      return true;
+    } finally {
+      releaseCanvasMemory(rendered.canvas);
+    }
+  }
+
   // ============================================================================
   // 14. MODALES LATEX & RECONNAISSANCE MANUSCRITE (TEXTE + ÉQUATIONS)
   // ============================================================================
@@ -18994,7 +19012,12 @@
     const allPages = getActiveNotebookPages();
     const subTab = state.pagesSubTab || 'pages';
     const filterBookmarks = subTab === 'bookmarks' || state.pagesFilterBookmarks;
-    const pages = filterBookmarks ? allPages.filter((p) => p.bookmarked) : allPages;
+    let pages = filterBookmarks ? allPages.filter((p) => p.bookmarked) : allPages;
+    if (typeof renderPagesTagFilterBar === 'function') renderPagesTagFilterBar(allPages);
+    const activeTagFilter = state.pagesFilterTag || '';
+    if (activeTagFilter) {
+      pages = pages.filter((p) => Array.isArray(p.tags) && p.tags.includes(activeTagFilter));
+    }
     dom.sidebarPageCount.textContent = String(allPages.length);
 
     const outlineWrap = document.getElementById('outlineSectionWrap');
@@ -19002,6 +19025,8 @@
       const showOutline = subTab === 'outline';
       outlineWrap.classList.toggle('hidden', !showOutline);
       dom.pagesGrid.classList.toggle('hidden', showOutline);
+      const tagBar = document.getElementById('pagesTagFilterBar');
+      if (tagBar && showOutline) tagBar.classList.add('hidden');
       if (showOutline) {
         renderOutlineSidebar();
         updateBreadcrumbs();
@@ -19028,13 +19053,20 @@
       card.dataset.pageIndex = String(realIdx);
       const pdfBadge = p.pdfId ? `<span class="pdf-badge-tag">PDF p.${p.pdfPageNumber || realIdx + 1}</span>` : '';
       const rotBadge = p.rotation ? `<span class="pdf-badge-tag">${p.rotation}°</span>` : '';
+      const audioCount = Array.isArray(p.audioNotes) ? p.audioNotes.length : 0;
+      const audioBadge = audioCount > 0 ? `<span class="page-audio-badge" title="${audioCount} mémo(s) vocal(aux)">🎙 ${audioCount}</span>` : '';
       const bookmarkRibbon = p.bookmarked ? '<span class="gn-bookmark-ribbon" aria-hidden="true"></span>' : '';
+      const pageTags = Array.isArray(p.tags) && p.tags.length > 0
+        ? `<div class="page-thumb-tags">${p.tags.slice(0, 4).map((t) => `<span class="page-tag-pill">#${escapeHtml(t)}</span>`).join('')}</div>`
+        : '';
       card.innerHTML = `
         <div class="page-thumb-preview">${bookmarkRibbon}<img data-thumb-page-id="${p.id}" loading="lazy" src="${p.thumbnail}" alt="Page ${realIdx + 1}" /></div>
+        ${pageTags}
         <div class="page-thumb-footer">
-          <span class="page-thumb-number">${realIdx + 1}. ${escapeHtml(p.title.replace(/^\d+\.\s*/, ''))}${pdfBadge}${rotBadge}</span>
+          <span class="page-thumb-number">${realIdx + 1}. ${escapeHtml(p.title.replace(/^\d+\.\s*/, ''))}${pdfBadge}${rotBadge}${audioBadge}</span>
           <div class="page-thumb-actions">
             <button class="icon-btn-tiny${p.bookmarked ? ' starred' : ''}" data-page-action="bookmark" title="Signet">${p.bookmarked ? '🔖' : '☆'}</button>
+            <button class="icon-btn-tiny${Array.isArray(p.tags) && p.tags.length ? ' has-tags' : ''}" data-page-action="tag" title="Étiquettes de la page">#</button>
             <button class="icon-btn-tiny" data-page-action="rotate" title="Pivoter de 90°">↻</button>
             <button class="icon-btn-tiny" data-page-action="history" title="Historique de la page" aria-label="Historique de la page"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg></button>
             <button class="icon-btn-tiny" data-page-action="rename" title="Renommer">✎</button>
@@ -19080,6 +19112,8 @@
             p.bookmarked = !p.bookmarked;
             renderPagesSidebar();
             scheduleSaveActivePage(p);
+          } else if (ab.dataset.pageAction === 'tag') {
+            if (typeof openPageTagsModal === 'function') openPageTagsModal(p.id);
           } else if (ab.dataset.pageAction === 'rotate') {
             rotatePageById(p.id, 90);
           } else if (ab.dataset.pageAction === 'rename') {
@@ -19103,6 +19137,7 @@
       dom.pagesGrid.appendChild(card);
     });
     updateBreadcrumbs();
+    if (typeof syncPdfReadingFilterToViewports === 'function') syncPdfReadingFilterToViewports();
   }
 
   function updateBreadcrumbs() {
@@ -22729,6 +22764,8 @@
     if (btnCopyImage) btnCopyImage.addEventListener('click', (e) => { e.stopPropagation(); copyLassoSelectionAsImage(); });
     const btnQuickCopyImage = document.getElementById('btnQuickCopyImageLasso');
     if (btnQuickCopyImage) btnQuickCopyImage.addEventListener('click', (e) => { e.stopPropagation(); copyLassoSelectionAsImage(); });
+    const btnQuickDownloadPng = document.getElementById('btnQuickDownloadPngLasso');
+    if (btnQuickDownloadPng) btnQuickDownloadPng.addEventListener('click', (e) => { e.stopPropagation(); downloadLassoSelectionAsPng(); });
 
     const btnLink = document.getElementById('btnGnLassoLink');
     if (btnLink) btnLink.addEventListener('click', (e) => { e.stopPropagation(); openPageLinkPicker('btnGnLassoLink'); });
@@ -23359,9 +23396,8 @@
     const btnDlApp = document.getElementById('btnDownloadStandaloneApp');
     if (btnDlApp) btnDlApp.addEventListener('click', launchOrDownloadStandalone);
 
-    dom.btnExportSvg.addEventListener('click', () => {
-      dom.exportPopover.classList.add('hidden');
-      const p = getActivePage(); if (!p) return;
+    function exportPageToSvgString(p) {
+      if (!p) return '';
       const pal = getPaperPalette(p.paperTone);
       const svgB = getPageBounds(p);
       let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgB.width} ${svgB.height}" width="${svgB.width}" height="${svgB.height}"><rect width="100%" height="100%" fill="${pal.bg}"/>`;
@@ -23419,7 +23455,29 @@
         const svgPath = getCachedStrokeSvgPath(s);
         if (svgPath) svg += `<path d="${svgPath}" fill="${s.color}" fill-opacity="${s.tool === 'highlighter' ? 0.35 : 1}"/>`;
       });
+      const textCards = Array.isArray(p.textObjects) ? p.textObjects : (Array.isArray(p.texts) ? p.texts : []);
+      textCards.forEach((t) => {
+        const rawText = String(t.text || t.latex || t.content || '').trim();
+        if (!rawText) return;
+        const tx = Number(t.x) || 0;
+        const ty = (Number(t.y) || 0) + (Number(t.fontSize) || 18);
+        const fs = Number(t.fontSize) || 18;
+        const col = t.color || '#1e293b';
+        const lines = rawText.split(/\r?\n/);
+        svg += `<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" fill="${escapeHtml(col)}" font-size="${fs}" font-family="system-ui, -apple-system, sans-serif">`;
+        lines.forEach((ln, idx) => {
+          svg += `<tspan x="${tx.toFixed(1)}" dy="${idx === 0 ? 0 : Math.round(fs * 1.35)}">${escapeHtml(ln)}</tspan>`;
+        });
+        svg += `</text>`;
+      });
       svg += `</svg>`;
+      return svg;
+    }
+
+    dom.btnExportSvg.addEventListener('click', () => {
+      dom.exportPopover.classList.add('hidden');
+      const p = getActivePage(); if (!p) return;
+      const svg = exportPageToSvgString(p);
       downloadBlob(new Blob([svg], { type: 'image/svg+xml' }), 'note.svg');
       showToast('Exporté en SVG');
     });
@@ -32561,6 +32619,31 @@
 
   // >>> MODULE: src/11b-detente-jeux.js
   // ==================== DÉTENTE : NOUVEAUX JEUX (JETONS FICTIFS UNIQUEMENT) ====================
+  // Chargement paresseux : aucune constante ni fermeture des jeux n'est allouée au démarrage
+  // tant que l'utilisateur n'ouvre pas Détente (ou qu'un test ne demande getDetenteGamesRtp).
+  let _detenteGamesModule = null;
+  function _ensureDetenteGamesModule() {
+    if (_detenteGamesModule) return _detenteGamesModule;
+    _detenteGamesModule = _createDetenteGamesModule();
+    return _detenteGamesModule;
+  }
+  function renderDetenteGamesHud() {
+    if (_detenteGamesModule) _detenteGamesModule.renderDetenteGamesHud();
+  }
+  function renderDetenteGamesPanel(tab) {
+    return _ensureDetenteGamesModule().renderDetenteGamesPanel(tab);
+  }
+  function handleDetenteGamesKeydown(e, tag) {
+    if (_detenteGamesModule) _detenteGamesModule.handleDetenteGamesKeydown(e, tag);
+  }
+  function getDetenteGamesRtp() {
+    return _ensureDetenteGamesModule().getDetenteGamesRtp();
+  }
+  function initDetenteGames() {
+    return _ensureDetenteGamesModule().initDetenteGames();
+  }
+
+  function _createDetenteGamesModule() {
   // Roue de la fortune, Plinko, ticket à gratter, dés (Sic Bo simplifié).
   // Tout passe par le portefeuille de 11-detente.js (detenteAddBalance, detenteLog, saveDetenteState).
   // Gains exprimés en multiplicateur de RETOUR (la mise est comprise) : gain net = mise × (multiplicateur − 1).
@@ -33714,6 +33797,15 @@
     window.addEventListener('resize', () => {
       if (state.detentePageOpen && detenteState.tab === 'scratch' && dj.sub === 'scratch') scLayoutCanvas();
     });
+  }
+
+  return {
+    renderDetenteGamesHud,
+    renderDetenteGamesPanel,
+    handleDetenteGamesKeydown,
+    getDetenteGamesRtp,
+    initDetenteGames
+  };
   }
 
   // >>> MODULE: src/11c-toolbar-glass.js
@@ -36996,6 +37088,15 @@
         }
         if (state.splitView.pickerOpen) positionSplitNotebookPopover();
       };
+      let dragRafId = 0;
+      let pendingDragRatio = null;
+      const flushDragResize = () => {
+        dragRafId = 0;
+        if (pendingDragRatio === null) return;
+        const r = pendingDragRatio;
+        pendingDragRatio = null;
+        resize(r);
+      };
       resizer.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         if (drag || !state.splitView.open) return;
@@ -37009,13 +37110,34 @@
         if (rect.width <= 0) return;
         const gripWidth = resizer.offsetWidth || 8;
         const available = rect.width - gripWidth;
-        if (available > 0) resize((e.clientX - rect.left - gripWidth / 2) / available);
+        if (available > 0) {
+          pendingDragRatio = (e.clientX - rect.left - gripWidth / 2) / available;
+          if (!dragRafId) {
+            if (typeof requestAnimationFrame === 'function') {
+              dragRafId = requestAnimationFrame(flushDragResize);
+            } else {
+              flushDragResize();
+            }
+          }
+        }
       });
       const stopDrag = (e) => {
         if (!drag || e.pointerId !== drag.pointerId) return;
+        if (dragRafId && typeof cancelAnimationFrame === 'function') {
+          cancelAnimationFrame(dragRafId);
+          dragRafId = 0;
+        }
+        if (pendingDragRatio !== null) {
+          const r = pendingDragRatio;
+          pendingDragRatio = null;
+          resize(r);
+        }
         drag = null;
         resizer.classList.remove('dragging');
         try { if (typeof e.pointerId === 'number') resizer.releasePointerCapture(e.pointerId); } catch (_) {}
+        invalidateStaticInkCache();
+        requestRender();
+        scheduleSplitPaneRender();
         scheduleSaveWorkspaceViewport();
         scheduleHiDpiPdfCheck();
       };
@@ -40065,7 +40187,23 @@
       duplicateLassoSelection,
       copyLassoSelection,
       copyLassoSelectionAsImage,
+      downloadLassoSelectionAsPng,
       renderLassoSelectionToCanvas,
+      getPdfReadingFilter,
+      setPdfReadingFilter,
+      cyclePdfReadingFilter,
+      setPageTags,
+      normalizePageTagsList,
+      runGlobalSearch,
+      openGlobalSearchModal,
+      closeGlobalSearchModal,
+      openShortcutsHelpModal,
+      closeShortcutsHelpModal,
+      addAudioNoteClip,
+      getAudioNoteClip,
+      deleteAudioNoteClip,
+      formatAudioDuration,
+      isDetenteGamesLoaded: () => Boolean(_detenteGamesModule),
       openPageLinkPicker,
       commitPageLinkFromPicker,
       createPageLinkOnPage,
@@ -43880,6 +44018,1135 @@
       applyRemoteNotebookPayloadLocally,
       PAINT_FILL_RASTER_MAX_SIDE
     });
+  }
+
+  // >>> MODULE: src/16-pdf-reading-tags.js
+  // ============================================================================
+  // 16. MODE SOMBRE INTELLIGENT PDF & ÉTIQUETTES (TAGS) DE PAGES
+  // ============================================================================
+
+  const PDF_READING_FILTER_STORAGE_KEY = 'inkflow_pdf_reading_filter';
+  const PDF_READING_FILTERS = ['none', 'dark', 'sepia'];
+  const PDF_READING_FILTER_LABELS = {
+    none: 'Normal',
+    dark: 'Nuit (inversé)',
+    sepia: 'Sépia chaud'
+  };
+
+  function getPdfReadingFilter() {
+    if (state.pdfReadingFilter && PDF_READING_FILTERS.includes(state.pdfReadingFilter)) {
+      return state.pdfReadingFilter;
+    }
+    try {
+      const saved = localStorage.getItem(PDF_READING_FILTER_STORAGE_KEY);
+      if (saved && PDF_READING_FILTERS.includes(saved)) {
+        state.pdfReadingFilter = saved;
+        return saved;
+      }
+    } catch (_) {}
+    state.pdfReadingFilter = 'none';
+    return 'none';
+  }
+
+  function syncPdfReadingFilterToViewports() {
+    const mode = getPdfReadingFilter();
+    const activePage = typeof getActivePage === 'function' ? getActivePage() : null;
+    const isPdf = Boolean(activePage && activePage.pdfId);
+    const vp = dom.canvasViewport || document.getElementById('canvasViewport');
+    if (vp) {
+      vp.classList.toggle('pdf-filter-dark', isPdf && mode === 'dark');
+      vp.classList.toggle('pdf-filter-sepia', isPdf && mode === 'sepia');
+    }
+    const splitVp = document.getElementById('splitCanvasViewport');
+    if (splitVp && state.splitView && state.splitView.open) {
+      const splitPages = typeof getSplitNotebookPages === 'function' ? getSplitNotebookPages() : [];
+      const splitHasPdf = splitPages.some((p) => p && p.pdfId);
+      splitVp.classList.toggle('pdf-filter-dark', splitHasPdf && mode === 'dark');
+      splitVp.classList.toggle('pdf-filter-sepia', splitHasPdf && mode === 'sepia');
+    }
+    const pills = document.querySelectorAll('#pdfReadingFilterPills [data-pdf-filter]');
+    pills.forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.pdfFilter === mode);
+    });
+  }
+
+  function setPdfReadingFilter(mode, { silent = false } = {}) {
+    const next = PDF_READING_FILTERS.includes(mode) ? mode : 'none';
+    state.pdfReadingFilter = next;
+    try { localStorage.setItem(PDF_READING_FILTER_STORAGE_KEY, next); } catch (_) {}
+    syncPdfReadingFilterToViewports();
+    if (!silent && typeof showToast === 'function') {
+      showToast(`Lecture PDF : ${PDF_READING_FILTER_LABELS[next]}`);
+    }
+    return next;
+  }
+
+  function cyclePdfReadingFilter() {
+    const cur = getPdfReadingFilter();
+    const idx = PDF_READING_FILTERS.indexOf(cur);
+    const next = PDF_READING_FILTERS[(idx + 1) % PDF_READING_FILTERS.length];
+    return setPdfReadingFilter(next);
+  }
+
+  // ---- Étiquettes (tags) de pages ----
+  const MAX_PAGE_TAGS = 8;
+
+  function normalizePageTag(raw) {
+    return String(raw || '')
+      .trim()
+      .replace(/^#+/, '')
+      .replace(/\s+/g, '-')
+      .slice(0, 28)
+      .toLowerCase();
+  }
+
+  function normalizePageTagsList(tags) {
+    if (!Array.isArray(tags)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const raw of tags) {
+      const t = normalizePageTag(raw);
+      if (t && !seen.has(t)) {
+        seen.add(t);
+        out.push(t);
+        if (out.length >= MAX_PAGE_TAGS) break;
+      }
+    }
+    return out;
+  }
+
+  function getAllWorkspacePages() {
+    const out = [];
+    if (state.pagesByNotebook && typeof state.pagesByNotebook.values === 'function') {
+      for (const list of state.pagesByNotebook.values()) {
+        if (Array.isArray(list)) {
+          for (const p of list) {
+            if (p) out.push(p);
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  function findWorkspacePageById(pageId) {
+    if (!pageId) return null;
+    if (state.pagesByNotebook && typeof state.pagesByNotebook.values === 'function') {
+      for (const list of state.pagesByNotebook.values()) {
+        if (!Array.isArray(list)) continue;
+        const found = list.find((pg) => pg && pg.id === pageId);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+
+  function setPageTags(pageId, tags) {
+    const p = findWorkspacePageById(pageId);
+    if (!p) return [];
+    p.tags = normalizePageTagsList(tags);
+    if (state.pagesFilterTag && !getActiveNotebookPages().some((pg) => Array.isArray(pg.tags) && pg.tags.includes(state.pagesFilterTag))) {
+      state.pagesFilterTag = '';
+    }
+    if (typeof renderPagesSidebar === 'function') renderPagesSidebar();
+    if (typeof scheduleSaveActivePage === 'function') scheduleSaveActivePage(p);
+    return p.tags;
+  }
+
+  function renderPagesTagFilterBar(allPages) {
+    const bar = document.getElementById('pagesTagFilterBar');
+    if (!bar) return;
+    const tagCounts = new Map();
+    for (const p of (allPages || [])) {
+      if (!Array.isArray(p.tags)) continue;
+      for (const t of p.tags) {
+        tagCounts.set(t, (tagCounts.get(t) || 0) + 1);
+      }
+    }
+    if (tagCounts.size === 0) {
+      bar.classList.add('hidden');
+      bar.innerHTML = '';
+      if (state.pagesFilterTag) state.pagesFilterTag = '';
+      return;
+    }
+    bar.classList.remove('hidden');
+    const active = state.pagesFilterTag || '';
+    const sorted = Array.from(tagCounts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    bar.innerHTML = `<button type="button" class="pages-tag-chip${active === '' ? ' active' : ''}" data-tag-filter="">Tous</button>` +
+      sorted.map(([tag, count]) =>
+        `<button type="button" class="pages-tag-chip${active === tag ? ' active' : ''}" data-tag-filter="${escapeHtml(tag)}">#${escapeHtml(tag)} <span>${count}</span></button>`
+      ).join('');
+  }
+
+  let _editingTagPageId = null;
+
+  function ensurePageTagsModal() {
+    let modal = document.getElementById('pageTagsModal');
+    if (modal) return modal;
+    modal = document.createElement('div');
+    modal.id = 'pageTagsModal';
+    modal.className = 'modal-backdrop hidden';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-labelledby', 'pageTagsModalTitle');
+    modal.innerHTML = `
+      <div class="modal-card page-tags-modal-card">
+        <div class="modal-header">
+          <h3 id="pageTagsModalTitle">Étiquettes de la page</h3>
+          <button type="button" class="icon-btn-tiny" id="btnClosePageTagsModal" aria-label="Fermer">✕</button>
+        </div>
+        <div class="page-tags-modal-body">
+          <div class="page-tags-current-list" id="pageTagsCurrentList"></div>
+          <div class="page-tags-input-row">
+            <input type="text" id="pageTagsInput" class="text-input" placeholder="Ex : cours, exam, formules..." maxlength="28" autocomplete="off" />
+            <button type="button" class="primary-btn" id="btnAddPageTag">Ajouter</button>
+          </div>
+          <div class="page-tags-suggestions" id="pageTagsSuggestions"></div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+    const closeModal = () => {
+      modal.classList.add('hidden');
+      _editingTagPageId = null;
+    };
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeModal();
+    });
+    modal.querySelector('#btnClosePageTagsModal').addEventListener('click', closeModal);
+
+    const addFromInput = () => {
+      if (!_editingTagPageId) return;
+      const input = modal.querySelector('#pageTagsInput');
+      const p = findWorkspacePageById(_editingTagPageId);
+      if (!p || !input) return;
+      const rawParts = String(input.value || '').split(/[,;]+/).map(normalizePageTag).filter(Boolean);
+      if (rawParts.length === 0) return;
+      const next = normalizePageTagsList([...(p.tags || []), ...rawParts]);
+      setPageTags(p.id, next);
+      input.value = '';
+      renderPageTagsModalContent(p);
+      input.focus();
+    };
+
+    modal.querySelector('#btnAddPageTag').addEventListener('click', addFromInput);
+    modal.querySelector('#pageTagsInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        addFromInput();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        closeModal();
+      }
+    });
+    return modal;
+  }
+
+  function renderPageTagsModalContent(page) {
+    const modal = ensurePageTagsModal();
+    const listEl = modal.querySelector('#pageTagsCurrentList');
+    const suggEl = modal.querySelector('#pageTagsSuggestions');
+    const tags = normalizePageTagsList(page.tags || []);
+    if (tags.length === 0) {
+      listEl.innerHTML = '<span class="page-tags-empty">Aucune étiquette sur cette page.</span>';
+    } else {
+      listEl.innerHTML = tags.map((t) =>
+        `<span class="page-tag-editable">#${escapeHtml(t)} <button type="button" data-remove-tag="${escapeHtml(t)}" aria-label="Retirer ${escapeHtml(t)}">✕</button></span>`
+      ).join('');
+      listEl.querySelectorAll('[data-remove-tag]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const next = (page.tags || []).filter((t) => t !== btn.dataset.removeTag);
+          setPageTags(page.id, next);
+          renderPageTagsModalContent(page);
+        });
+      });
+    }
+    const existingAll = new Set();
+    for (const pg of getAllWorkspacePages()) {
+      if (Array.isArray(pg.tags)) pg.tags.forEach((t) => existingAll.add(t));
+    }
+    ['cours', 'exam', 'exercices', 'formules', 'important'].forEach((t) => existingAll.add(t));
+    const suggestions = Array.from(existingAll).filter((t) => !tags.includes(t)).slice(0, 8);
+    suggEl.innerHTML = suggestions.length
+      ? `<span class="page-tags-sugg-label">Suggestions :</span> ` + suggestions.map((t) =>
+          `<button type="button" class="page-tag-sugg-btn" data-add-tag="${escapeHtml(t)}">+ #${escapeHtml(t)}</button>`
+        ).join('')
+      : '';
+    suggEl.querySelectorAll('[data-add-tag]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        setPageTags(page.id, [...(page.tags || []), btn.dataset.addTag]);
+        renderPageTagsModalContent(page);
+      });
+    });
+  }
+
+  function openPageTagsModal(pageId) {
+    const page = findWorkspacePageById(pageId) || getActivePage();
+    if (!page) return;
+    _editingTagPageId = page.id;
+    const modal = ensurePageTagsModal();
+    const titleEl = modal.querySelector('#pageTagsModalTitle');
+    if (titleEl) titleEl.textContent = `Étiquettes — ${page.title || 'Page'}`;
+    renderPageTagsModalContent(page);
+    modal.classList.remove('hidden');
+    const input = modal.querySelector('#pageTagsInput');
+    if (input) setTimeout(() => { try { input.focus(); } catch (_) {} }, 20);
+  }
+
+  function initPdfReadingAndTags() {
+    const pillsWrap = document.getElementById('pdfReadingFilterPills');
+    if (pillsWrap && !pillsWrap._inkflowBound) {
+      pillsWrap._inkflowBound = true;
+      pillsWrap.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-pdf-filter]');
+        if (!btn) return;
+        setPdfReadingFilter(btn.dataset.pdfFilter);
+      });
+    }
+    const tagBar = document.getElementById('pagesTagFilterBar');
+    if (tagBar && !tagBar._inkflowBound) {
+      tagBar._inkflowBound = true;
+      tagBar.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-tag-filter]');
+        if (!btn) return;
+        state.pagesFilterTag = btn.dataset.tagFilter || '';
+        if (typeof renderPagesSidebar === 'function') renderPagesSidebar();
+      });
+    }
+    document.addEventListener('keydown', (e) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'n' || e.key === 'N')) {
+        const active = document.activeElement;
+        if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)) return;
+        const page = typeof getActivePage === 'function' ? getActivePage() : null;
+        if (page && page.pdfId) {
+          e.preventDefault();
+          cyclePdfReadingFilter();
+        }
+      }
+    });
+    syncPdfReadingFilterToViewports();
+  }
+
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initPdfReadingAndTags, { once: true });
+    } else {
+      initPdfReadingAndTags();
+    }
+  }
+
+  // >>> MODULE: src/17-search-shortcuts.js
+  // ============================================================================
+  // 17. RECHERCHE GLOBALE (Ctrl+K) & AIDE-MÉMOIRE RACCOURCIS (? / Ctrl+/)
+  // ============================================================================
+
+  const _pdfSearchTextCache = new Map();
+  let _globalSearchResults = [];
+  let _globalSearchSelectedIdx = 0;
+
+  function normalizeSearchText(str) {
+    return String(str || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+  }
+
+  function buildSearchSnippet(text, queryNorm, maxLen = 78) {
+    const clean = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!clean) return '';
+    const norm = normalizeSearchText(clean);
+    const idx = norm.indexOf(queryNorm);
+    if (idx < 0) return clean.slice(0, maxLen) + (clean.length > maxLen ? '…' : '');
+    const start = Math.max(0, idx - 24);
+    const end = Math.min(clean.length, idx + queryNorm.length + 42);
+    return (start > 0 ? '…' : '') + clean.slice(start, end) + (end < clean.length ? '…' : '');
+  }
+
+  function runGlobalSearch(rawQuery) {
+    const query = String(rawQuery || '').trim();
+    const qNorm = normalizeSearchText(query);
+    const tagOnly = qNorm.startsWith('#') ? qNorm.slice(1) : '';
+    const results = [];
+    const nbById = new Map();
+    for (const nb of (state.notebooks || [])) {
+      if (nb && !nb.trashedAt) nbById.set(nb.id, nb);
+    }
+
+    const allPages = getAllWorkspacePages();
+    if (!qNorm) {
+      // Sans requête : afficher les cahiers récents et pages avec signets
+      for (const p of allPages) {
+        if (!p.bookmarked) continue;
+        const nb = nbById.get(p.notebookId);
+        if (!nb) continue;
+        results.push({
+          type: 'bookmark',
+          badge: '🔖 Signet',
+          title: p.title || 'Page',
+          subtitle: nb.title || 'Cahier',
+          notebookId: nb.id,
+          pageId: p.id,
+          score: 50
+        });
+      }
+      for (const nb of nbById.values()) {
+        const nbPages = (state.pagesByNotebook && state.pagesByNotebook.get(nb.id)) || [];
+        results.push({
+          type: 'notebook',
+          badge: '📓 Cahier',
+          title: nb.title || 'Sans titre',
+          subtitle: `${nbPages.length} page(s)`,
+          notebookId: nb.id,
+          pageId: null,
+          score: 40
+        });
+      }
+      return results.slice(0, 24);
+    }
+
+    // 1. Cahiers
+    if (!tagOnly) {
+      for (const nb of nbById.values()) {
+        const titleNorm = normalizeSearchText(nb.title);
+        if (titleNorm.includes(qNorm)) {
+          const nbPages = (state.pagesByNotebook && state.pagesByNotebook.get(nb.id)) || [];
+          results.push({
+            type: 'notebook',
+            badge: '📓 Cahier',
+            title: nb.title || 'Sans titre',
+            subtitle: `${nbPages.length} page(s)`,
+            notebookId: nb.id,
+            pageId: null,
+            score: titleNorm.startsWith(qNorm) ? 100 : 85
+          });
+        }
+      }
+    }
+
+    // 2. Pages (titres, étiquettes, cartes texte / LaTeX, mémos vocaux, texte PDF en cache)
+    for (const p of allPages) {
+      const nb = nbById.get(p.notebookId);
+      if (!nb) continue;
+      const nbLabel = nb.title || 'Cahier';
+
+      // Tags
+      if (Array.isArray(p.tags) && p.tags.length > 0) {
+        const needle = tagOnly || qNorm;
+        const matchedTag = p.tags.find((t) => normalizeSearchText(t).includes(needle));
+        if (matchedTag) {
+          results.push({
+            type: 'tag',
+            badge: `#${matchedTag}`,
+            title: p.title || 'Page',
+            subtitle: nbLabel,
+            notebookId: nb.id,
+            pageId: p.id,
+            score: matchedTag === needle ? 98 : 88
+          });
+          if (tagOnly) continue;
+        }
+      }
+      if (tagOnly) continue;
+
+      // Titre de page
+      const pTitleNorm = normalizeSearchText(p.title);
+      if (pTitleNorm.includes(qNorm)) {
+        results.push({
+          type: 'page',
+          badge: '📄 Page',
+          title: p.title || 'Page',
+          subtitle: nbLabel,
+          notebookId: nb.id,
+          pageId: p.id,
+          score: pTitleNorm.startsWith(qNorm) ? 92 : 78
+        });
+      }
+
+      // Cartes texte & LaTeX
+      const texts = Array.isArray(p.textObjects) ? p.textObjects : (Array.isArray(p.texts) ? p.texts : []);
+      for (const t of texts) {
+        const body = t.text || t.latex || t.content || '';
+        if (!body) continue;
+        if (normalizeSearchText(body).includes(qNorm)) {
+          results.push({
+            type: t.isLatex ? 'latex' : 'text',
+            badge: t.isLatex ? '∑ LaTeX' : 'T Texte',
+            title: buildSearchSnippet(body, qNorm),
+            subtitle: `${nbLabel} › ${p.title || 'Page'}`,
+            notebookId: nb.id,
+            pageId: p.id,
+            score: 82
+          });
+          break;
+        }
+      }
+
+      // Mémos vocaux
+      if (Array.isArray(p.audioNotes)) {
+        for (const note of p.audioNotes) {
+          if (normalizeSearchText(note.title).includes(qNorm)) {
+            results.push({
+              type: 'audio',
+              badge: '🎙 Audio',
+              title: note.title || 'Mémo vocal',
+              subtitle: `${nbLabel} › ${p.title || 'Page'}`,
+              notebookId: nb.id,
+              pageId: p.id,
+              score: 76
+            });
+            break;
+          }
+        }
+      }
+
+      // Texte PDF déjà extrait en cache
+      if (p.pdfId) {
+        const cacheKey = `${p.pdfId}:${p.pdfPageNumber || 1}`;
+        const cachedText = _pdfSearchTextCache.get(cacheKey);
+        if (cachedText && normalizeSearchText(cachedText).includes(qNorm)) {
+          results.push({
+            type: 'pdf',
+            badge: `PDF p.${p.pdfPageNumber || 1}`,
+            title: buildSearchSnippet(cachedText, qNorm),
+            subtitle: `${nbLabel} › ${p.title || 'Page'}`,
+            notebookId: nb.id,
+            pageId: p.id,
+            score: 74
+          });
+        }
+      }
+    }
+
+    results.sort((a, b) => b.score - a.score);
+    return results.slice(0, 30);
+  }
+
+  async function warmActivePdfTextCacheForSearch(onUpdate) {
+    const activePages = typeof getActiveNotebookPages === 'function' ? getActiveNotebookPages() : [];
+    const pdfPages = activePages.filter((p) => p && p.pdfId).slice(0, 25);
+    if (pdfPages.length === 0 || typeof getOrLoadPdfDocument !== 'function') return;
+    let updated = false;
+    for (const p of pdfPages) {
+      const pageNum = p.pdfPageNumber || 1;
+      const cacheKey = `${p.pdfId}:${pageNum}`;
+      if (_pdfSearchTextCache.has(cacheKey)) continue;
+      try {
+        const pdfDoc = await getOrLoadPdfDocument(p.pdfId);
+        if (!pdfDoc || typeof pdfDoc.getPage !== 'function') continue;
+        const pdfPage = await pdfDoc.getPage(pageNum);
+        const tc = await pdfPage.getTextContent();
+        const text = (tc && Array.isArray(tc.items)) ? tc.items.map((it) => it.str || '').join(' ') : '';
+        _pdfSearchTextCache.set(cacheKey, text);
+        updated = true;
+      } catch (_) {}
+    }
+    if (updated && typeof onUpdate === 'function') onUpdate();
+  }
+
+  function navigateToSearchResult(item) {
+    if (!item) return;
+    closeGlobalSearchModal();
+    if (state.detentePageOpen && typeof closeDetentePage === 'function') closeDetentePage();
+    if (item.notebookId && item.notebookId !== state.activeNotebookId && typeof selectNotebook === 'function') {
+      selectNotebook(item.notebookId);
+    }
+    if (item.pageId && typeof selectPage === 'function') {
+      selectPage(item.pageId);
+    }
+  }
+
+  function ensureGlobalSearchModal() {
+    let modal = document.getElementById('globalSearchModal');
+    if (modal) return modal;
+    modal = document.createElement('div');
+    modal.id = 'globalSearchModal';
+    modal.className = 'modal-backdrop hidden';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-label', 'Recherche globale');
+    modal.innerHTML = `
+      <div class="modal-card global-search-card">
+        <div class="global-search-input-wrap">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+          <input type="text" id="globalSearchInput" placeholder="Rechercher un cahier, une page, #étiquette, texte, LaTeX ou PDF…" autocomplete="off" />
+          <kbd class="kbd-chip">Échap</kbd>
+        </div>
+        <div class="global-search-results" id="globalSearchResults" role="listbox"></div>
+        <div class="global-search-footer">
+          <span>↑↓ Naviguer · ↵ Ouvrir · Préfixe <code>#</code> pour les étiquettes</span>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeGlobalSearchModal();
+    });
+
+    const input = modal.querySelector('#globalSearchInput');
+    const render = () => {
+      _globalSearchResults = runGlobalSearch(input.value);
+      _globalSearchSelectedIdx = 0;
+      renderGlobalSearchResultsList();
+    };
+    input.addEventListener('input', render);
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeGlobalSearchModal();
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (_globalSearchResults.length > 0) {
+          _globalSearchSelectedIdx = (_globalSearchSelectedIdx + 1) % _globalSearchResults.length;
+          renderGlobalSearchResultsList();
+        }
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (_globalSearchResults.length > 0) {
+          _globalSearchSelectedIdx = (_globalSearchSelectedIdx - 1 + _globalSearchResults.length) % _globalSearchResults.length;
+          renderGlobalSearchResultsList();
+        }
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (_globalSearchResults[_globalSearchSelectedIdx]) {
+          navigateToSearchResult(_globalSearchResults[_globalSearchSelectedIdx]);
+        }
+      }
+    });
+    return modal;
+  }
+
+  function renderGlobalSearchResultsList() {
+    const list = document.getElementById('globalSearchResults');
+    if (!list) return;
+    if (_globalSearchResults.length === 0) {
+      list.innerHTML = '<div class="global-search-empty">Aucun résultat trouvé.</div>';
+      return;
+    }
+    list.innerHTML = _globalSearchResults.map((item, idx) => `
+      <button type="button" class="global-search-item${idx === _globalSearchSelectedIdx ? ' active' : ''}" data-search-idx="${idx}" role="option" aria-selected="${idx === _globalSearchSelectedIdx ? 'true' : 'false'}">
+        <span class="global-search-badge">${escapeHtml(item.badge)}</span>
+        <span class="global-search-texts">
+          <span class="global-search-title">${escapeHtml(item.title)}</span>
+          <span class="global-search-sub">${escapeHtml(item.subtitle)}</span>
+        </span>
+      </button>
+    `).join('');
+    list.querySelectorAll('[data-search-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.searchIdx);
+        navigateToSearchResult(_globalSearchResults[idx]);
+      });
+    });
+  }
+
+  function openGlobalSearchModal() {
+    const modal = ensureGlobalSearchModal();
+    modal.classList.remove('hidden');
+    const input = modal.querySelector('#globalSearchInput');
+    if (input) {
+      input.value = '';
+      _globalSearchResults = runGlobalSearch('');
+      _globalSearchSelectedIdx = 0;
+      renderGlobalSearchResultsList();
+      setTimeout(() => { try { input.focus(); } catch (_) {} }, 20);
+      warmActivePdfTextCacheForSearch(() => {
+        if (!modal.classList.contains('hidden') && input.value.trim()) {
+          _globalSearchResults = runGlobalSearch(input.value);
+          renderGlobalSearchResultsList();
+        }
+      });
+    }
+  }
+
+  function closeGlobalSearchModal() {
+    const modal = document.getElementById('globalSearchModal');
+    if (modal) modal.classList.add('hidden');
+  }
+
+  // ---- Aide-mémoire des raccourcis clavier & gestes stylet ----
+  function ensureShortcutsHelpModal() {
+    let modal = document.getElementById('shortcutsHelpModal');
+    if (modal) return modal;
+    modal = document.createElement('div');
+    modal.id = 'shortcutsHelpModal';
+    modal.className = 'modal-backdrop hidden';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-labelledby', 'shortcutsHelpTitle');
+    modal.innerHTML = `
+      <div class="modal-card shortcuts-help-card">
+        <div class="modal-header">
+          <h3 id="shortcutsHelpTitle">Raccourcis clavier &amp; gestes stylet</h3>
+          <button type="button" class="icon-btn-tiny" id="btnCloseShortcutsHelp" aria-label="Fermer">✕</button>
+        </div>
+        <div class="shortcuts-help-grid">
+          <section class="shortcuts-group">
+            <h4>Navigation &amp; Affichage</h4>
+            <div class="shortcut-row"><span>Recherche globale</span><kbd>Ctrl+K</kbd></div>
+            <div class="shortcut-row"><span>Vue divisée (2 cahiers)</span><kbd>Ctrl+\\</kbd></div>
+            <div class="shortcut-row"><span>Filtre lecture PDF (Normal / Nuit / Sépia)</span><kbd>Alt+N</kbd></div>
+            <div class="shortcut-row"><span>Zoom avant / arrière</span><kbd>Ctrl+Molette</kbd></div>
+            <div class="shortcut-row"><span>Afficher / masquer la règle</span><kbd>R</kbd></div>
+            <div class="shortcut-row"><span>Ouvrir Détente</span><kbd>Maj+J</kbd></div>
+            <div class="shortcut-row"><span>Cet aide-mémoire</span><kbd>?</kbd> / <kbd>Ctrl+/</kbd></div>
+          </section>
+          <section class="shortcuts-group">
+            <h4>Édition &amp; Lasso</h4>
+            <div class="shortcut-row"><span>Annuler / Rétablir</span><kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd></div>
+            <div class="shortcut-row"><span>Copier / Coller la sélection</span><kbd>Ctrl+C</kbd> / <kbd>Ctrl+V</kbd></div>
+            <div class="shortcut-row"><span>Copier la sélection en image PNG</span><kbd>Ctrl+Maj+C</kbd></div>
+            <div class="shortcut-row"><span>Supprimer la sélection</span><kbd>Suppr</kbd></div>
+          </section>
+          <section class="shortcuts-group shortcuts-group-wide">
+            <h4>Stylet Windows Ink</h4>
+            <div class="shortcut-row"><span>Bouton gomme du stylet</span><span>Gomme temporaire au maintien (ou appui simple selon réglage)</span></div>
+            <div class="shortcut-row"><span>2ᵉ bouton du stylet</span><span>Lasso temporaire au maintien</span></div>
+            <div class="shortcut-row"><span>Maintien immobile (~340 ms) avec bouton lasso</span><span>Roue de couleurs radiale</span></div>
+            <div class="shortcut-row"><span>Maintien immobile (~460 ms) en fin de tracé</span><span>Forme géométrique auto (Hold-to-Shape)</span></div>
+          </section>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeShortcutsHelpModal();
+    });
+    modal.querySelector('#btnCloseShortcutsHelp').addEventListener('click', closeShortcutsHelpModal);
+    return modal;
+  }
+
+  function openShortcutsHelpModal() {
+    const modal = ensureShortcutsHelpModal();
+    modal.classList.remove('hidden');
+  }
+
+  function closeShortcutsHelpModal() {
+    const modal = document.getElementById('shortcutsHelpModal');
+    if (modal) modal.classList.add('hidden');
+  }
+
+  function initGlobalSearchAndShortcuts() {
+    const btnSearch = document.getElementById('btnOpenGlobalSearch');
+    if (btnSearch && !btnSearch._inkflowBound) {
+      btnSearch._inkflowBound = true;
+      btnSearch.addEventListener('click', openGlobalSearchModal);
+    }
+    const btnHelp = document.getElementById('btnOpenShortcutsHelp');
+    if (btnHelp && !btnHelp._inkflowBound) {
+      btnHelp._inkflowBound = true;
+      btnHelp.addEventListener('click', openShortcutsHelpModal);
+    }
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
+        e.preventDefault();
+        const modal = document.getElementById('globalSearchModal');
+        if (modal && !modal.classList.contains('hidden')) closeGlobalSearchModal();
+        else openGlobalSearchModal();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === '/') {
+        e.preventDefault();
+        const modal = document.getElementById('shortcutsHelpModal');
+        if (modal && !modal.classList.contains('hidden')) closeShortcutsHelpModal();
+        else openShortcutsHelpModal();
+        return;
+      }
+      if (e.key === 'Escape') {
+        const helpModal = document.getElementById('shortcutsHelpModal');
+        if (helpModal && !helpModal.classList.contains('hidden')) {
+          e.preventDefault();
+          closeShortcutsHelpModal();
+          return;
+        }
+      }
+      if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const active = document.activeElement;
+        if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)) return;
+        e.preventDefault();
+        openShortcutsHelpModal();
+      }
+    });
+  }
+
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initGlobalSearchAndShortcuts, { once: true });
+    } else {
+      initGlobalSearchAndShortcuts();
+    }
+  }
+
+  // >>> MODULE: src/18-audio-notes.js
+  // ============================================================================
+  // 18. NOTES AUDIO LOCALES SYNCHRONISÉES PAR PAGE (MediaRecorder + IndexedDB)
+  // ============================================================================
+
+  const AUDIO_DB_NAME = 'PlumeStudioAudioDB';
+  const AUDIO_DB_VERSION = 1;
+
+  class AudioNoteStore {
+    constructor() {
+      this.db = null;
+      this.fallback = false;
+      this.mem = new Map();
+      this._openPromise = null;
+    }
+    async open() {
+      if (this.fallback) return null;
+      if (this.db) return this.db;
+      if (this._openPromise) return this._openPromise;
+      if (typeof indexedDB === 'undefined') {
+        this.fallback = true;
+        return null;
+      }
+      this._openPromise = new Promise((resolve) => {
+        try {
+          const req = indexedDB.open(AUDIO_DB_NAME, AUDIO_DB_VERSION);
+          req.onupgradeneeded = (e) => {
+            const db = e.target.result;
+            if (!db.objectStoreNames.contains('clips')) {
+              const store = db.createObjectStore('clips', { keyPath: 'id' });
+              store.createIndex('pageId', 'pageId', { unique: false });
+            }
+          };
+          req.onsuccess = (e) => {
+            this.db = e.target.result;
+            resolve(this.db);
+          };
+          req.onerror = () => {
+            this.fallback = true;
+            resolve(null);
+          };
+        } catch (_) {
+          this.fallback = true;
+          resolve(null);
+        }
+      }).finally(() => { this._openPromise = null; });
+      return this._openPromise;
+    }
+    async put(record) {
+      if (!record || !record.id) return;
+      this.mem.set(record.id, record);
+      const db = await this.open();
+      if (!db) return;
+      await new Promise((resolve) => {
+        try {
+          const tx = db.transaction('clips', 'readwrite');
+          tx.objectStore('clips').put(record);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        } catch (_) {
+          resolve();
+        }
+      });
+    }
+    async get(id) {
+      if (!id) return null;
+      if (this.mem.has(id)) return this.mem.get(id);
+      const db = await this.open();
+      if (!db) return null;
+      return new Promise((resolve) => {
+        try {
+          const req = db.transaction('clips', 'readonly').objectStore('clips').get(id);
+          req.onsuccess = () => {
+            if (req.result) this.mem.set(id, req.result);
+            resolve(req.result || null);
+          };
+          req.onerror = () => resolve(null);
+        } catch (_) {
+          resolve(null);
+        }
+      });
+    }
+    async delete(id) {
+      if (!id) return;
+      this.mem.delete(id);
+      const db = await this.open();
+      if (!db) return;
+      await new Promise((resolve) => {
+        try {
+          const tx = db.transaction('clips', 'readwrite');
+          tx.objectStore('clips').delete(id);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        } catch (_) {
+          resolve();
+        }
+      });
+    }
+  }
+
+  const audioNoteStore = new AudioNoteStore();
+  let _audioRecorder = null;
+  let _audioStream = null;
+  let _audioChunks = [];
+  let _audioRecStartTs = 0;
+  let _audioRecTimerId = 0;
+  const _audioObjectUrls = new Map();
+
+  function formatAudioDuration(ms) {
+    const totalSec = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+
+  function revokeAllAudioObjectUrls() {
+    for (const url of _audioObjectUrls.values()) {
+      try { if (typeof URL !== 'undefined' && URL.revokeObjectURL) URL.revokeObjectURL(url); } catch (_) {}
+    }
+    _audioObjectUrls.clear();
+  }
+
+  async function addAudioNoteClip(pageId, data, meta = {}) {
+    const page = findWorkspacePageById(pageId) || getActivePage();
+    if (!page) return null;
+    if (!Array.isArray(page.audioNotes)) page.audioNotes = [];
+    const id = meta.id || `audio_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const mimeType = meta.mimeType || (data && data.type) || 'audio/webm';
+    const title = String(meta.title || `Mémo ${page.audioNotes.length + 1}`).trim() || 'Mémo vocal';
+    const durationMs = Math.max(0, Number(meta.durationMs) || 0);
+    const createdAt = Number(meta.createdAt) || Date.now();
+
+    let payload = data;
+    if (typeof Blob !== 'undefined' && data instanceof Blob) {
+      payload = new Uint8Array(await data.arrayBuffer());
+    } else if (data instanceof ArrayBuffer) {
+      payload = new Uint8Array(data);
+    } else if (!(data instanceof Uint8Array)) {
+      payload = new Uint8Array(0);
+    }
+
+    await audioNoteStore.put({ id, pageId: page.id, mimeType, data: payload, createdAt });
+    const entry = { id, title, durationMs, mimeType, createdAt };
+    page.audioNotes.push(entry);
+    if (typeof scheduleSaveActivePage === 'function') scheduleSaveActivePage(page);
+    if (typeof renderPagesSidebar === 'function') renderPagesSidebar();
+    return entry;
+  }
+
+  async function getAudioNoteClip(clipId) {
+    return audioNoteStore.get(clipId);
+  }
+
+  async function deleteAudioNoteClip(pageId, clipId) {
+    const page = findWorkspacePageById(pageId) || getActivePage();
+    if (page && Array.isArray(page.audioNotes)) {
+      page.audioNotes = page.audioNotes.filter((n) => n.id !== clipId);
+      if (typeof scheduleSaveActivePage === 'function') scheduleSaveActivePage(page);
+      if (typeof renderPagesSidebar === 'function') renderPagesSidebar();
+    }
+    if (_audioObjectUrls.has(clipId)) {
+      try { URL.revokeObjectURL(_audioObjectUrls.get(clipId)); } catch (_) {}
+      _audioObjectUrls.delete(clipId);
+    }
+    await audioNoteStore.delete(clipId);
+  }
+
+  function stopAudioRecordingCleanup() {
+    if (_audioRecTimerId) {
+      clearInterval(_audioRecTimerId);
+      _audioRecTimerId = 0;
+    }
+    if (_audioStream) {
+      try { _audioStream.getTracks().forEach((t) => t.stop()); } catch (_) {}
+      _audioStream = null;
+    }
+    _audioRecorder = null;
+    _audioChunks = [];
+  }
+
+  async function toggleAudioRecording() {
+    const btn = document.getElementById('btnAudioRecordToggle');
+    const timerEl = document.getElementById('audioRecordTimer');
+    if (_audioRecorder && _audioRecorder.state === 'recording') {
+      try { _audioRecorder.stop(); } catch (_) { stopAudioRecordingCleanup(); }
+      return;
+    }
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+      if (typeof showToast === 'function') showToast('Enregistrement audio indisponible sur cet appareil.', 'error');
+      return;
+    }
+    const page = getActivePage();
+    if (!page) return;
+    try {
+      _audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const preferredTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'];
+      const mimeType = preferredTypes.find((t) => typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(t)) || '';
+      _audioChunks = [];
+      _audioRecorder = mimeType ? new MediaRecorder(_audioStream, { mimeType }) : new MediaRecorder(_audioStream);
+      _audioRecStartTs = Date.now();
+      const targetPageId = page.id;
+
+      _audioRecorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) _audioChunks.push(ev.data);
+      };
+      _audioRecorder.onstop = async () => {
+        const durationMs = Date.now() - _audioRecStartTs;
+        const type = (_audioRecorder && _audioRecorder.mimeType) || mimeType || 'audio/webm';
+        const blob = new Blob(_audioChunks, { type });
+        stopAudioRecordingCleanup();
+        if (btn) {
+          btn.classList.remove('recording');
+          btn.textContent = '● Enregistrer un mémo';
+        }
+        if (timerEl) timerEl.textContent = '00:00';
+        if (blob.size > 0) {
+          await addAudioNoteClip(targetPageId, blob, { durationMs, mimeType: type });
+          if (typeof showToast === 'function') showToast('Mémo vocal enregistré');
+          renderAudioNotesList();
+        }
+      };
+
+      _audioRecorder.start();
+      if (btn) {
+        btn.classList.add('recording');
+        btn.textContent = '■ Arrêter';
+      }
+      if (timerEl) timerEl.textContent = '00:00';
+      _audioRecTimerId = setInterval(() => {
+        if (timerEl) timerEl.textContent = formatAudioDuration(Date.now() - _audioRecStartTs);
+      }, 250);
+    } catch (_) {
+      stopAudioRecordingCleanup();
+      if (typeof showToast === 'function') showToast('Accès au microphone refusé ou indisponible.', 'error');
+    }
+  }
+
+  function ensureAudioNotesModal() {
+    let modal = document.getElementById('audioNotesModal');
+    if (modal) return modal;
+    modal = document.createElement('div');
+    modal.id = 'audioNotesModal';
+    modal.className = 'modal-backdrop hidden';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-labelledby', 'audioNotesModalTitle');
+    modal.innerHTML = `
+      <div class="modal-card audio-notes-card">
+        <div class="modal-header">
+          <h3 id="audioNotesModalTitle">Mémos vocaux de la page</h3>
+          <button type="button" class="icon-btn-tiny" id="btnCloseAudioNotesModal" aria-label="Fermer">✕</button>
+        </div>
+        <div class="audio-recorder-bar">
+          <button type="button" class="primary-btn audio-rec-btn" id="btnAudioRecordToggle">● Enregistrer un mémo</button>
+          <span class="audio-rec-timer" id="audioRecordTimer">00:00</span>
+        </div>
+        <div class="audio-notes-list" id="audioNotesList"></div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+    const closeModal = () => {
+      if (_audioRecorder && _audioRecorder.state === 'recording') {
+        try { _audioRecorder.stop(); } catch (_) { stopAudioRecordingCleanup(); }
+      }
+      revokeAllAudioObjectUrls();
+      modal.classList.add('hidden');
+    };
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeModal();
+    });
+    modal.querySelector('#btnCloseAudioNotesModal').addEventListener('click', closeModal);
+    modal.querySelector('#btnAudioRecordToggle').addEventListener('click', toggleAudioRecording);
+    return modal;
+  }
+
+  async function renderAudioNotesList() {
+    const listEl = document.getElementById('audioNotesList');
+    if (!listEl) return;
+    const page = getActivePage();
+    const notes = (page && Array.isArray(page.audioNotes)) ? page.audioNotes : [];
+    if (notes.length === 0) {
+      listEl.innerHTML = '<div class="audio-notes-empty">Aucun mémo vocal sur cette page.</div>';
+      return;
+    }
+    listEl.innerHTML = notes.map((n) => `
+      <div class="audio-note-row" data-audio-id="${escapeHtml(n.id)}">
+        <div class="audio-note-head">
+          <span class="audio-note-title">${escapeHtml(n.title || 'Mémo vocal')}</span>
+          <span class="audio-note-meta">${formatAudioDuration(n.durationMs)}</span>
+          <div class="audio-note-actions">
+            <button type="button" class="icon-btn-tiny" data-audio-act="play" title="Charger et écouter">▶</button>
+            <button type="button" class="icon-btn-tiny" data-audio-act="rename" title="Renommer">✎</button>
+            <button type="button" class="icon-btn-tiny" data-audio-act="download" title="Télécharger">⬇</button>
+            <button type="button" class="icon-btn-tiny danger" data-audio-act="delete" title="Supprimer">✕</button>
+          </div>
+        </div>
+        <div class="audio-note-player-slot"></div>
+      </div>
+    `).join('');
+
+    listEl.querySelectorAll('.audio-note-row').forEach((row) => {
+      const clipId = row.dataset.audioId;
+      const note = notes.find((n) => n.id === clipId);
+      if (!note) return;
+      row.addEventListener('click', async (ev) => {
+        const actBtn = ev.target.closest('[data-audio-act]');
+        if (!actBtn) return;
+        const act = actBtn.dataset.audioAct;
+        if (act === 'play') {
+          const slot = row.querySelector('.audio-note-player-slot');
+          if (!slot) return;
+          const rec = await getAudioNoteClip(clipId);
+          if (!rec || !rec.data) {
+            if (typeof showToast === 'function') showToast('Fichier audio introuvable en local.', 'error');
+            return;
+          }
+          let url = _audioObjectUrls.get(clipId);
+          if (!url) {
+            const blob = new Blob([rec.data], { type: rec.mimeType || 'audio/webm' });
+            url = URL.createObjectURL(blob);
+            _audioObjectUrls.set(clipId, url);
+          }
+          slot.innerHTML = `<audio controls autoplay src="${url}" style="width:100%;height:32px;margin-top:6px;"></audio>`;
+        } else if (act === 'rename') {
+          if (typeof openRenameModal === 'function') {
+            openRenameModal('Renommer le mémo vocal', note.title, (val) => {
+              note.title = val;
+              if (typeof scheduleSaveActivePage === 'function') scheduleSaveActivePage(page);
+              renderAudioNotesList();
+            });
+          }
+        } else if (act === 'download') {
+          const rec = await getAudioNoteClip(clipId);
+          if (rec && rec.data && typeof downloadBlob === 'function') {
+            const ext = (rec.mimeType || '').includes('ogg') ? 'ogg' : 'webm';
+            downloadBlob(new Blob([rec.data], { type: rec.mimeType || 'audio/webm' }), `${(note.title || 'memo').replace(/[^\w\-]+/g, '_')}.${ext}`);
+          }
+        } else if (act === 'delete') {
+          await deleteAudioNoteClip(page.id, clipId);
+          renderAudioNotesList();
+        }
+      });
+    });
+  }
+
+  function openAudioNotesModal() {
+    const modal = ensureAudioNotesModal();
+    const page = getActivePage();
+    const titleEl = modal.querySelector('#audioNotesModalTitle');
+    if (titleEl && page) titleEl.textContent = `Mémos vocaux — ${page.title || 'Page'}`;
+    modal.classList.remove('hidden');
+    renderAudioNotesList();
+  }
+
+  function initAudioNotes() {
+    const btn = document.getElementById('btnOpenAudioNotes');
+    if (btn && !btn._inkflowBound) {
+      btn._inkflowBound = true;
+      btn.addEventListener('click', openAudioNotesModal);
+    }
+  }
+
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initAudioNotes, { once: true });
+    } else {
+      initAudioNotes();
+    }
   }
 
 })();

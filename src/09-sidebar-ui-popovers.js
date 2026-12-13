@@ -1026,7 +1026,12 @@
     const allPages = getActiveNotebookPages();
     const subTab = state.pagesSubTab || 'pages';
     const filterBookmarks = subTab === 'bookmarks' || state.pagesFilterBookmarks;
-    const pages = filterBookmarks ? allPages.filter((p) => p.bookmarked) : allPages;
+    let pages = filterBookmarks ? allPages.filter((p) => p.bookmarked) : allPages;
+    if (typeof renderPagesTagFilterBar === 'function') renderPagesTagFilterBar(allPages);
+    const activeTagFilter = state.pagesFilterTag || '';
+    if (activeTagFilter) {
+      pages = pages.filter((p) => Array.isArray(p.tags) && p.tags.includes(activeTagFilter));
+    }
     dom.sidebarPageCount.textContent = String(allPages.length);
 
     const outlineWrap = document.getElementById('outlineSectionWrap');
@@ -1034,6 +1039,8 @@
       const showOutline = subTab === 'outline';
       outlineWrap.classList.toggle('hidden', !showOutline);
       dom.pagesGrid.classList.toggle('hidden', showOutline);
+      const tagBar = document.getElementById('pagesTagFilterBar');
+      if (tagBar && showOutline) tagBar.classList.add('hidden');
       if (showOutline) {
         renderOutlineSidebar();
         updateBreadcrumbs();
@@ -1060,13 +1067,20 @@
       card.dataset.pageIndex = String(realIdx);
       const pdfBadge = p.pdfId ? `<span class="pdf-badge-tag">PDF p.${p.pdfPageNumber || realIdx + 1}</span>` : '';
       const rotBadge = p.rotation ? `<span class="pdf-badge-tag">${p.rotation}°</span>` : '';
+      const audioCount = Array.isArray(p.audioNotes) ? p.audioNotes.length : 0;
+      const audioBadge = audioCount > 0 ? `<span class="page-audio-badge" title="${audioCount} mémo(s) vocal(aux)">🎙 ${audioCount}</span>` : '';
       const bookmarkRibbon = p.bookmarked ? '<span class="gn-bookmark-ribbon" aria-hidden="true"></span>' : '';
+      const pageTags = Array.isArray(p.tags) && p.tags.length > 0
+        ? `<div class="page-thumb-tags">${p.tags.slice(0, 4).map((t) => `<span class="page-tag-pill">#${escapeHtml(t)}</span>`).join('')}</div>`
+        : '';
       card.innerHTML = `
         <div class="page-thumb-preview">${bookmarkRibbon}<img data-thumb-page-id="${p.id}" loading="lazy" src="${p.thumbnail}" alt="Page ${realIdx + 1}" /></div>
+        ${pageTags}
         <div class="page-thumb-footer">
-          <span class="page-thumb-number">${realIdx + 1}. ${escapeHtml(p.title.replace(/^\d+\.\s*/, ''))}${pdfBadge}${rotBadge}</span>
+          <span class="page-thumb-number">${realIdx + 1}. ${escapeHtml(p.title.replace(/^\d+\.\s*/, ''))}${pdfBadge}${rotBadge}${audioBadge}</span>
           <div class="page-thumb-actions">
             <button class="icon-btn-tiny${p.bookmarked ? ' starred' : ''}" data-page-action="bookmark" title="Signet">${p.bookmarked ? '🔖' : '☆'}</button>
+            <button class="icon-btn-tiny${Array.isArray(p.tags) && p.tags.length ? ' has-tags' : ''}" data-page-action="tag" title="Étiquettes de la page">#</button>
             <button class="icon-btn-tiny" data-page-action="rotate" title="Pivoter de 90°">↻</button>
             <button class="icon-btn-tiny" data-page-action="history" title="Historique de la page" aria-label="Historique de la page"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg></button>
             <button class="icon-btn-tiny" data-page-action="rename" title="Renommer">✎</button>
@@ -1112,6 +1126,8 @@
             p.bookmarked = !p.bookmarked;
             renderPagesSidebar();
             scheduleSaveActivePage(p);
+          } else if (ab.dataset.pageAction === 'tag') {
+            if (typeof openPageTagsModal === 'function') openPageTagsModal(p.id);
           } else if (ab.dataset.pageAction === 'rotate') {
             rotatePageById(p.id, 90);
           } else if (ab.dataset.pageAction === 'rename') {
@@ -1135,6 +1151,7 @@
       dom.pagesGrid.appendChild(card);
     });
     updateBreadcrumbs();
+    if (typeof syncPdfReadingFilterToViewports === 'function') syncPdfReadingFilterToViewports();
   }
 
   function updateBreadcrumbs() {
@@ -4761,6 +4778,8 @@
     if (btnCopyImage) btnCopyImage.addEventListener('click', (e) => { e.stopPropagation(); copyLassoSelectionAsImage(); });
     const btnQuickCopyImage = document.getElementById('btnQuickCopyImageLasso');
     if (btnQuickCopyImage) btnQuickCopyImage.addEventListener('click', (e) => { e.stopPropagation(); copyLassoSelectionAsImage(); });
+    const btnQuickDownloadPng = document.getElementById('btnQuickDownloadPngLasso');
+    if (btnQuickDownloadPng) btnQuickDownloadPng.addEventListener('click', (e) => { e.stopPropagation(); downloadLassoSelectionAsPng(); });
 
     const btnLink = document.getElementById('btnGnLassoLink');
     if (btnLink) btnLink.addEventListener('click', (e) => { e.stopPropagation(); openPageLinkPicker('btnGnLassoLink'); });
@@ -5391,9 +5410,8 @@
     const btnDlApp = document.getElementById('btnDownloadStandaloneApp');
     if (btnDlApp) btnDlApp.addEventListener('click', launchOrDownloadStandalone);
 
-    dom.btnExportSvg.addEventListener('click', () => {
-      dom.exportPopover.classList.add('hidden');
-      const p = getActivePage(); if (!p) return;
+    function exportPageToSvgString(p) {
+      if (!p) return '';
       const pal = getPaperPalette(p.paperTone);
       const svgB = getPageBounds(p);
       let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgB.width} ${svgB.height}" width="${svgB.width}" height="${svgB.height}"><rect width="100%" height="100%" fill="${pal.bg}"/>`;
@@ -5451,7 +5469,29 @@
         const svgPath = getCachedStrokeSvgPath(s);
         if (svgPath) svg += `<path d="${svgPath}" fill="${s.color}" fill-opacity="${s.tool === 'highlighter' ? 0.35 : 1}"/>`;
       });
+      const textCards = Array.isArray(p.textObjects) ? p.textObjects : (Array.isArray(p.texts) ? p.texts : []);
+      textCards.forEach((t) => {
+        const rawText = String(t.text || t.latex || t.content || '').trim();
+        if (!rawText) return;
+        const tx = Number(t.x) || 0;
+        const ty = (Number(t.y) || 0) + (Number(t.fontSize) || 18);
+        const fs = Number(t.fontSize) || 18;
+        const col = t.color || '#1e293b';
+        const lines = rawText.split(/\r?\n/);
+        svg += `<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" fill="${escapeHtml(col)}" font-size="${fs}" font-family="system-ui, -apple-system, sans-serif">`;
+        lines.forEach((ln, idx) => {
+          svg += `<tspan x="${tx.toFixed(1)}" dy="${idx === 0 ? 0 : Math.round(fs * 1.35)}">${escapeHtml(ln)}</tspan>`;
+        });
+        svg += `</text>`;
+      });
       svg += `</svg>`;
+      return svg;
+    }
+
+    dom.btnExportSvg.addEventListener('click', () => {
+      dom.exportPopover.classList.add('hidden');
+      const p = getActivePage(); if (!p) return;
+      const svg = exportPageToSvgString(p);
       downloadBlob(new Blob([svg], { type: 'image/svg+xml' }), 'note.svg');
       showToast('Exporté en SVG');
     });

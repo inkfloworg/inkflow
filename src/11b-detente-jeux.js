@@ -1,4 +1,29 @@
   // ==================== DÉTENTE : NOUVEAUX JEUX (JETONS FICTIFS UNIQUEMENT) ====================
+  // Chargement paresseux : aucune constante ni fermeture des jeux n'est allouée au démarrage
+  // tant que l'utilisateur n'ouvre pas Détente (ou qu'un test ne demande getDetenteGamesRtp).
+  let _detenteGamesModule = null;
+  function _ensureDetenteGamesModule() {
+    if (_detenteGamesModule) return _detenteGamesModule;
+    _detenteGamesModule = _createDetenteGamesModule();
+    return _detenteGamesModule;
+  }
+  function renderDetenteGamesHud() {
+    if (_detenteGamesModule) _detenteGamesModule.renderDetenteGamesHud();
+  }
+  function renderDetenteGamesPanel(tab) {
+    return _ensureDetenteGamesModule().renderDetenteGamesPanel(tab);
+  }
+  function handleDetenteGamesKeydown(e, tag) {
+    if (_detenteGamesModule) _detenteGamesModule.handleDetenteGamesKeydown(e, tag);
+  }
+  function getDetenteGamesRtp() {
+    return _ensureDetenteGamesModule().getDetenteGamesRtp();
+  }
+  function initDetenteGames() {
+    return _ensureDetenteGamesModule().initDetenteGames();
+  }
+
+  function _createDetenteGamesModule() {
   // Roue de la fortune, Plinko, ticket à gratter, dés (Sic Bo simplifié).
   // Tout passe par le portefeuille de 11-detente.js (detenteAddBalance, detenteLog, saveDetenteState).
   // Gains exprimés en multiplicateur de RETOUR (la mise est comprise) : gain net = mise × (multiplicateur − 1).
@@ -1152,4 +1177,13 @@
     window.addEventListener('resize', () => {
       if (state.detentePageOpen && detenteState.tab === 'scratch' && dj.sub === 'scratch') scLayoutCanvas();
     });
+  }
+
+  return {
+    renderDetenteGamesHud,
+    renderDetenteGamesPanel,
+    handleDetenteGamesKeydown,
+    getDetenteGamesRtp,
+    initDetenteGames
+  };
   }
