@@ -5871,6 +5871,77 @@ async function runTests() {
     }
   });
 
+  await runStep('Test feat/ameliorations-globales : mode sombre PDF, étiquettes de pages, recherche globale, mémos vocaux, raccourcis et jeux Détente paresseux', async () => {
+    const nbRes = await api.createNotebookProgrammatically('Physique Quantique', 'grid', '#0072ce');
+    const nb = nbRes.notebook;
+    const pg = nbRes.firstPage;
+    const st = api.getState();
+    try {
+      // 1. Mode sombre intelligent PDF (uniquement actif sur les pages PDF)
+      const vp = sandbox.document.getElementById('canvasViewport');
+      api.setPdfReadingFilter('dark', { silent: true });
+      assert.equal(api.getPdfReadingFilter(), 'dark');
+      assert.equal(vp.classList.contains('pdf-filter-dark'), false, 'Pas de filtre PDF sur une feuille normale');
+      pg.pdfId = 'pdf_test_night';
+      api.setPdfReadingFilter('dark', { silent: true });
+      assert.equal(vp.classList.contains('pdf-filter-dark'), true, 'Filtre Nuit activé sur une page PDF');
+      assert.equal(api.cyclePdfReadingFilter(), 'sepia', 'Cycle dark -> sepia');
+      assert.equal(vp.classList.contains('pdf-filter-sepia'), true, 'Filtre Sépia activé');
+      assert.equal(api.cyclePdfReadingFilter(), 'none', 'Cycle sepia -> none');
+      assert.equal(vp.classList.contains('pdf-filter-dark'), false);
+      assert.equal(vp.classList.contains('pdf-filter-sepia'), false);
+      pg.pdfId = null;
+
+      // 2. Étiquettes (tags) de pages
+      const normTags = api.normalizePageTagsList([' #Exam ', 'Cours 1', 'exam', '']);
+      assert.equal(JSON.stringify(normTags), JSON.stringify(['exam', 'cours-1']));
+      const savedTags = api.setPageTags(pg.id, ['#Exam', 'Formules']);
+      assert.equal(JSON.stringify(savedTags), JSON.stringify(['exam', 'formules']));
+
+      // 3. Notes audio locales (ajout, lecture binaire, suppression)
+      assert.equal(api.formatAudioDuration(125000), '02:05');
+      const clipBytes = new Uint8Array([1, 2, 3, 4, 5]);
+      const audioEntry = await api.addAudioNoteClip(pg.id, clipBytes, { title: 'Cours Schrodinger', durationMs: 42000, mimeType: 'audio/webm' });
+      assert.ok(audioEntry && audioEntry.id);
+      assert.equal(pg.audioNotes.length, 1);
+      const storedClip = await api.getAudioNoteClip(audioEntry.id);
+      assert.ok(storedClip && storedClip.data && storedClip.data.length === 5);
+
+      // 4. Recherche globale (cahiers, #tags, texte/LaTeX, audio)
+      pg.textObjects = [{ id: 'txt_q1', text: 'Equation de Dirac', isLatex: false, x: 50, y: 60 }];
+      const resNb = api.runGlobalSearch('quantique');
+      assert.ok(resNb.some((r) => r.type === 'notebook' && r.notebookId === nb.id), 'Cahier trouvé par recherche globale');
+      const resTag = api.runGlobalSearch('#exam');
+      assert.ok(resTag.some((r) => r.type === 'tag' && r.pageId === pg.id), 'Page trouvée par #étiquette');
+      const resTxt = api.runGlobalSearch('dirac');
+      assert.ok(resTxt.some((r) => r.type === 'text' && r.pageId === pg.id), 'Carte texte trouvée');
+      const resAudio = api.runGlobalSearch('schrodinger');
+      assert.ok(resAudio.some((r) => r.type === 'audio' && r.pageId === pg.id), 'Mémo vocal trouvé');
+
+      // Nettoyage audio
+      await api.deleteAudioNoteClip(pg.id, audioEntry.id);
+      assert.equal(pg.audioNotes.length, 0);
+      assert.equal(await api.getAudioNoteClip(audioEntry.id), null);
+
+      // 5. Modales recherche & raccourcis
+      api.openGlobalSearchModal();
+      assert.equal(sandbox.document.getElementById('globalSearchModal').classList.contains('hidden'), false);
+      api.closeGlobalSearchModal();
+      assert.equal(sandbox.document.getElementById('globalSearchModal').classList.contains('hidden'), true);
+
+      api.openShortcutsHelpModal();
+      assert.equal(sandbox.document.getElementById('shortcutsHelpModal').classList.contains('hidden'), false);
+      api.closeShortcutsHelpModal();
+      assert.equal(sandbox.document.getElementById('shortcutsHelpModal').classList.contains('hidden'), true);
+
+      return 'Mode sombre/sépia PDF, étiquettes de pages, recherche globale (cahier/#tag/texte/audio), mémos vocaux locaux et aide raccourcis vérifiés.';
+    } finally {
+      api.setPdfReadingFilter('none', { silent: true });
+      st.pagesFilterTag = '';
+      await api.deleteNotebookById(nb.id);
+    }
+  });
+
   console.log('======================================================================');
   console.log(`🎉 TOUS LES TESTS UNITAIRES SONT PASSÉS AVEC SUCCÈS (${results.length}/${results.length})`);
   console.log('======================================================================');

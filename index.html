@@ -114,6 +114,7 @@
           <button class="gn-subtab-btn" id="btnPagesSubTabOutline" data-pages-subtab="outline">Plan</button>
           <button class="gn-subtab-btn" id="btnPagesSubTabBookmarks" data-pages-subtab="bookmarks">Signets</button>
         </div>
+        <div class="pages-tag-filter-bar hidden" id="pagesTagFilterBar" role="region" aria-label="Filtrer par étiquette"></div>
         <div class="gn-outline-wrap hidden" id="outlineSectionWrap">
           <button class="sb-pill-btn" id="btnAddOutlineEntry" style="width:100%;justify-content:center;">+ Ajouter la page au sommaire</button>
           <div class="gn-outline-list" id="outlineList"></div>
@@ -151,6 +152,27 @@
               <line x1="6" y1="2" x2="6" y2="4"></line>
               <line x1="10" y1="2" x2="10" y2="4"></line>
               <line x1="14" y1="2" x2="14" y2="4"></line>
+            </svg>
+          </button>
+          <button class="sb-footer-btn" id="btnOpenGlobalSearch" type="button" title="Recherche globale (Ctrl+K)" aria-label="Recherche globale">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+          </button>
+          <button class="sb-footer-btn" id="btnOpenAudioNotes" type="button" title="Mémos vocaux de la page" aria-label="Mémos vocaux de la page">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+              <line x1="12" y1="19" x2="12" y2="23"></line>
+              <line x1="8" y1="23" x2="16" y2="23"></line>
+            </svg>
+          </button>
+          <button class="sb-footer-btn" id="btnOpenShortcutsHelp" type="button" title="Raccourcis clavier &amp; gestes stylet (?)" aria-label="Aide-mémoire des raccourcis">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"></circle>
+              <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+              <line x1="12" y1="17" x2="12.01" y2="17"></line>
             </svg>
           </button>
           <button class="sb-footer-btn" id="btnImportJson" type="button" title="Importer une sauvegarde (.json)">
@@ -1864,6 +1886,15 @@
             <button class="seg-pill" data-viewmode="page" id="viewModePage">Page A4 fixe</button>
           </div>
         </div>
+
+        <div class="form-field" id="pdfReadingFilterField">
+          <label>Filtre de lecture PDF <span class="shortcut-hint-inline">Alt+N</span></label>
+          <div class="segmented-pills" id="pdfReadingFilterPills" style="display:grid;grid-template-columns:1fr 1fr 1fr;">
+            <button class="seg-pill active" type="button" data-pdf-filter="none" id="pdfFilterNone">Normal</button>
+            <button class="seg-pill" type="button" data-pdf-filter="dark" id="pdfFilterDark">🌙 Nuit</button>
+            <button class="seg-pill" type="button" data-pdf-filter="sepia" id="pdfFilterSepia">📜 Sépia</button>
+          </div>
+        </div>
       </div>
 
       <!-- POPOVER : EXPORTATION -->
@@ -1923,6 +1954,9 @@
           </button>
           <button class="lasso-fab-btn" id="btnQuickCopyImageLasso" type="button" title="Copier en image (Ctrl+Maj+C)" aria-label="Copier en image">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
+          </button>
+          <button class="lasso-fab-btn" id="btnQuickDownloadPngLasso" type="button" title="Exporter la sélection en PNG transparent" aria-label="Exporter la sélection en PNG transparent">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
           </button>
           <button class="lasso-fab-btn" id="btnQuickLinkLasso" type="button" title="Lier à une page ou un cahier" aria-label="Lier à une page ou un cahier">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>

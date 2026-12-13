@@ -2904,6 +2904,15 @@
         }
         if (state.splitView.pickerOpen) positionSplitNotebookPopover();
       };
+      let dragRafId = 0;
+      let pendingDragRatio = null;
+      const flushDragResize = () => {
+        dragRafId = 0;
+        if (pendingDragRatio === null) return;
+        const r = pendingDragRatio;
+        pendingDragRatio = null;
+        resize(r);
+      };
       resizer.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         if (drag || !state.splitView.open) return;
@@ -2917,13 +2926,34 @@
         if (rect.width <= 0) return;
         const gripWidth = resizer.offsetWidth || 8;
         const available = rect.width - gripWidth;
-        if (available > 0) resize((e.clientX - rect.left - gripWidth / 2) / available);
+        if (available > 0) {
+          pendingDragRatio = (e.clientX - rect.left - gripWidth / 2) / available;
+          if (!dragRafId) {
+            if (typeof requestAnimationFrame === 'function') {
+              dragRafId = requestAnimationFrame(flushDragResize);
+            } else {
+              flushDragResize();
+            }
+          }
+        }
       });
       const stopDrag = (e) => {
         if (!drag || e.pointerId !== drag.pointerId) return;
+        if (dragRafId && typeof cancelAnimationFrame === 'function') {
+          cancelAnimationFrame(dragRafId);
+          dragRafId = 0;
+        }
+        if (pendingDragRatio !== null) {
+          const r = pendingDragRatio;
+          pendingDragRatio = null;
+          resize(r);
+        }
         drag = null;
         resizer.classList.remove('dragging');
         try { if (typeof e.pointerId === 'number') resizer.releasePointerCapture(e.pointerId); } catch (_) {}
+        invalidateStaticInkCache();
+        requestRender();
+        scheduleSplitPaneRender();
         scheduleSaveWorkspaceViewport();
         scheduleHiDpiPdfCheck();
       };
@@ -5973,7 +6003,23 @@
       duplicateLassoSelection,
       copyLassoSelection,
       copyLassoSelectionAsImage,
+      downloadLassoSelectionAsPng,
       renderLassoSelectionToCanvas,
+      getPdfReadingFilter,
+      setPdfReadingFilter,
+      cyclePdfReadingFilter,
+      setPageTags,
+      normalizePageTagsList,
+      runGlobalSearch,
+      openGlobalSearchModal,
+      closeGlobalSearchModal,
+      openShortcutsHelpModal,
+      closeShortcutsHelpModal,
+      addAudioNoteClip,
+      getAudioNoteClip,
+      deleteAudioNoteClip,
+      formatAudioDuration,
+      isDetenteGamesLoaded: () => Boolean(_detenteGamesModule),
       openPageLinkPicker,
       commitPageLinkFromPicker,
       createPageLinkOnPage,
