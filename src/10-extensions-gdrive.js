@@ -12,25 +12,61 @@
     state.movingItems = items;
     state.movingNotebookId = items.length === 1 && items[0].type === 'nb' ? items[0].id : null;
     const movingFolderIds = new Set(items.filter((x) => x.type === 'fld').map((x) => x.id));
-    select.innerHTML = `<option value="">📁 Documents (Racine)</option>`;
-    (state.folders || []).filter((f) => !f.trashedAt).forEach((f) => {
-      for (const fid of movingFolderIds) {
-        if (isFolderDescendant(f.id, fid)) return;
+    const path = document.getElementById('moveFolderPath');
+    const list = document.getElementById('moveFolderList');
+    const confirm = document.getElementById('btnConfirmMoveNotebookModal');
+    const folders = (state.folders || []).filter(f => !f.trashedAt);
+    const sources = items.map(item => item.type === 'fld'
+      ? folders.find(f => f.id === item.id)?.parentId
+      : state.notebooks.find(nb => nb.id === item.id)?.folderId);
+    document.getElementById('moveFolderTitle').textContent = items.length > 1
+      ? `Déplacer ${items.length} éléments`
+      : movingFolderIds.size ? 'Déplacer le dossier' : 'Déplacer le cahier';
+
+    function browse(id) {
+      select.value = id || '';
+      confirm.disabled = sources.every(source => (source || '') === select.value);
+      path.innerHTML = '';
+      list.innerHTML = '';
+      const chain = [{ id: '', name: 'Documents' }, ...getFolderPath(id)];
+      for (const folder of chain) {
+        const crumb = document.createElement('button');
+        crumb.type = 'button';
+        crumb.textContent = folder.name;
+        if (folder.id === select.value) crumb.setAttribute('aria-current', 'location');
+        crumb.addEventListener('click', () => browse(folder.id));
+        path.appendChild(crumb);
       }
-      const pathLabel = getFolderPath(f.id).map((x) => x.name).join(' › ');
-      const opt = document.createElement('option');
-      opt.value = f.id;
-      opt.textContent = `📁 ${pathLabel}`;
-      if (items.length === 1 && items[0].type === 'nb') {
-        const nb = state.notebooks.find((n) => n.id === items[0].id);
-        if (nb && (nb.folderId || '') === f.id) opt.selected = true;
-      } else if (items.length === 1 && items[0].type === 'fld') {
-        const fld = (state.folders || []).find((x) => x.id === items[0].id);
-        if (fld && (fld.parentId || '') === f.id) opt.selected = true;
+      const children = folders.filter(f => (f.parentId || '') === select.value && !movingFolderIds.has(f.id))
+        .sort((a, b) => a.name.localeCompare(b.name, 'fr', { numeric: true, sensitivity: 'base' }));
+      for (const folder of children) {
+        const row = document.createElement('button');
+        row.type = 'button';
+        const icon = document.createElement('span');
+        icon.className = 'move-folder-icon';
+        icon.style.color = normalizeHexColor(folder.color) || '#3979cf';
+        icon.innerHTML = FOLDER_ICON_SVGS.folder;
+        const name = document.createElement('span');
+        name.textContent = folder.name;
+        const arrow = document.createElement('span');
+        arrow.setAttribute('aria-hidden', 'true');
+        arrow.textContent = '›';
+        row.appendChild(icon);
+        row.appendChild(name);
+        row.appendChild(arrow);
+        row.addEventListener('click', () => browse(folder.id));
+        list.appendChild(row);
       }
-      select.appendChild(opt);
-    });
+      if (!children.length) {
+        const empty = document.createElement('p');
+        empty.textContent = 'Aucun sous-dossier';
+        list.appendChild(empty);
+      }
+      list.scrollTop = 0;
+      path.scrollLeft = path.scrollWidth;
+    }
     modal.classList.remove('hidden');
+    browse('');
   }
 
   function insertImageToActivePage(dataUrl, naturalW = 320, naturalH = 220) {
@@ -1606,10 +1642,10 @@
       if (drivePicker.mode === 'target-folder') {
         if (fnWrap) fnWrap.classList.add('hidden');
         if (fmtWrap) fmtWrap.classList.add('hidden');
-        if (label) label.textContent = `Dossier ciblé : ${folderPath}`;
+        if (label) label.textContent = `Cahiers et sous-dossiers → ${folderPath}`;
         if (btn) {
           btn.disabled = false;
-          btn.textContent = 'Choisir ce dossier';
+          btn.textContent = 'Synchroniser ici';
         }
       } else if (sel.length > 0) {
         if (fnWrap) fnWrap.classList.add('hidden');
@@ -1930,7 +1966,7 @@
         entries.push({ act: 'purge', label: 'Supprimer définitivement', danger: true });
       } else {
         entries.push({ act: 'open', label: 'Ouvrir le dossier' });
-        entries.push({ act: 'drive-folder', label: 'Dossier Google Drive par défaut…' });
+        entries.push({ act: 'drive-folder', label: 'Synchroniser avec Google Drive…' });
         entries.push({ act: 'customize', label: 'Couleur & symbole...' });
         entries.push({ act: 'rename', label: 'Renommer' });
         entries.push({ act: 'star', label: item.starred ? 'Retirer des favoris' : 'Ajouter aux favoris' });

@@ -4394,6 +4394,7 @@
         defaultPaperType: 'blank',
         pdfId,
         isPdfNotebook: true,
+        folderId: state.currentFolderId || null,
         createdAt: Date.now(),
         updatedAt: Date.now()
       };
@@ -4485,6 +4486,7 @@
     // Charge et rend uniquement la page affichée (p.1) et la page suivante (p.2) en mémoire
     await ensureActiveAndAdjacentPdfPagesLoaded(createdPages[0]);
     await db.savePage(createdPages[0]);
+    if (getDriveFolderBinding(targetNb.folderId)) notifyLocalNotebookMutatedForDriveSync(targetNb.id);
 
     updatePdfImportProgressUI(true, 'Import terminé !', 100);
     clearLassoSelection();

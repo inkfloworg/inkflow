@@ -3822,6 +3822,7 @@
       });
       if (foldersDirty) db.saveFolders(state.folders);
       if (movedCount > 0) {
+        queueMovedItemsForDrive(items);
         if (state.filesPageSelectMode) {
           state.filesPageSelectMode = false;
           state.filesPageSelectedIds.clear();
@@ -4109,6 +4110,7 @@
 
     onNetworkChange((available) => {
       if (!available) return;
+      if (gdriveSyncState.dirtyNotebookIds.size && !state.gdriveAutoBackup) scheduleDeferredDirtyDriveSync();
       if (gdrivePendingAutoBackup && state.gdriveAutoBackup && isGdriveLinked()) {
         if (typeof syncNotebooksIncrementalWithGoogleDrive === 'function') {
           syncNotebooksIncrementalWithGoogleDrive({ auto: true });

@@ -323,6 +323,7 @@
       return false;
     }
     fld.parentId = nextParent;
+    queueMovedItemsForDrive([{ type: 'fld', id: fld.id }]);
     fld.updatedAt = Date.now();
     db.saveFolders(state.folders);
     renderNotebooksSidebar();
@@ -388,6 +389,7 @@
     const now = Date.now();
     const copyNb = {
       ...srcNb,
+      driveTarget: undefined,
       id: createUid('nb'),
       title: `${srcNb.title} (copie)`,
       trashedAt: null,
@@ -429,6 +431,7 @@
     state.notebooks.push(copyNb);
     state.pagesByNotebook.set(copyNb.id, copiedPages);
     await db.saveNotebook(copyNb);
+    if (getDriveFolderBinding(copyNb.folderId)) notifyLocalNotebookMutatedForDriveSync(copyNb.id);
     for (const p of copiedPages) {
       await db.savePage(p);
     }
@@ -526,6 +529,7 @@
     const nextFolderId = targetFolderId || null;
     if ((nb.folderId || null) === nextFolderId) return false;
     nb.folderId = nextFolderId;
+    queueMovedItemsForDrive([{ type: 'nb', id: nb.id }]);
     nb.updatedAt = Date.now();
     db.saveNotebook(nb);
     renderNotebooksSidebar();
@@ -1371,6 +1375,7 @@
     state.pagesByNotebook.set(nbId, [p1]);
     await db.saveNotebook(newNb);
     await db.savePage(p1);
+    if (getDriveFolderBinding(newNb.folderId)) notifyLocalNotebookMutatedForDriveSync(nbId);
     selectNotebook(nbId);
     if (isBoundedPage(p1)) fitPageToViewport(false);
     inkMotion.created(newNb);
@@ -5927,7 +5932,7 @@
       closeNb();
       const created = await paidCreateNotebook(title, paperType, state.newNotebookCover, templateOptions, newNotebookFolderId);
       if (created && created.notebook) {
-        if (chosenDriveTarget && chosenDriveTarget.folderId && created.notebook.folderId) {
+        if (chosenDriveTarget && chosenDriveTarget.folderId && created.notebook.folderId && !getDriveFolderBinding(created.notebook.folderId)) {
           const parentFld = (state.folders || []).find((f) => f.id === created.notebook.folderId);
           if (parentFld && !parentFld.driveDefaultFolder) {
             parentFld.driveDefaultFolder = {

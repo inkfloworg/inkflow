@@ -2802,6 +2802,23 @@ async function runTests() {
       const inherited = api.resolveEffectiveDriveTargetForNotebook(nb3);
       assert.ok(inherited && inherited.folderId === 'drv_fld_maths', 'Un cahier créé dans ce dossier hérite du dossier Drive configuré');
       assert.equal(inherited.fileName, 'TD Probabilités.inkflow.json');
+      const nested = { id: 'sub_math', name: 'TD', parentId: mathFolder.id };
+      st.folders.push(nested);
+      try {
+        nb3.folderId = nested.id;
+        nb3.title = nb2.title;
+        nb2.driveTarget.fileName = 'Analyse Complexe.inkflow.json';
+        await api.setFolderDefaultDriveTarget(mathFolder.id, { folderId: 'drv_new', folderPath: 'Mon Drive / Semestre' });
+        const copied = Array.from(driveFiles.values()).filter(f => f.parents.includes('drv_new'));
+        assert.equal(copied.length, 3, 'Tous les cahiers existants, y compris les sous-dossiers');
+        assert.equal(new Set(copied.map(f => f.body.notebook.id)).size, 3, 'Aucun homonyme écrasé');
+        assert.equal(nb3.driveTarget.folderId, 'drv_new');
+        assert.equal(new Set(copied.map(f => f.name)).size, 2);
+        await api.syncSingleNotebookWithGoogleDrive(nb3.id, { auto: true });
+        assert.equal(stats.posts, 4, 'La nouvelle liaison est réutilisée sans doublon');
+      } finally {
+        st.folders = st.folders.filter(f => f !== nested);
+      }
     } finally {
       st.currentFolderId = savedCurrentFolderId;
       st.folders = st.folders.filter((f) => f.id !== mathFolder.id);

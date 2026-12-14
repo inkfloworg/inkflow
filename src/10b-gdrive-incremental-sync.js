@@ -70,6 +70,7 @@
     notebooks: {}, // { [nbId]: { driveFileId, lastSyncedHash, lastSyncedAt, remoteModifiedTime } }
     inFlight: false,
     dirtyNotebookIds: new Set(),
+    pendingFolderIds: new Set(),
     debounceTimer: null,
     lastReport: null
   };
@@ -102,6 +103,7 @@
     gdriveSyncState.folderId = null;
     gdriveSyncState.notebooks = {};
     gdriveSyncState.dirtyNotebookIds.clear();
+    gdriveSyncState.pendingFolderIds.clear();
     gdriveSyncState.lastReport = null;
     if (gdriveSyncState.debounceTimer) {
       clearTimeout(gdriveSyncState.debounceTimer);
@@ -127,10 +129,34 @@
     return { mode, fileId, fileName, folderId, folderPath, format };
   }
 
+  function getDriveFolderBinding(folderId) {
+    const path = getFolderPath(folderId);
+    if (!path.length || path.some(f => f.trashedAt)) return null;
+    // Une destination choisie pour un seul cahier ne lie pas toute l’arborescence.
+    return path.reduce((chosen, f) => {
+      if (!f.driveDefaultFolder?.syncContents) return chosen;
+      return !chosen || f.driveDefaultFolder.boundAt >= chosen.driveDefaultFolder.boundAt ? f : chosen;
+    }, null);
+  }
+
   function resolveEffectiveDriveTargetForNotebook(nb) {
     if (!nb) return null;
+    const binding = getDriveFolderBinding(nb.folderId);
+    const target = binding?.driveDefaultFolder;
+    if (!target && nb.driveTarget?.folderSync) return null;
+    if (target && nb.driveTarget?.chosenAt > target.boundAt) return normalizeNotebookDriveTarget(nb.driveTarget, nb.title);
+    if (target && nb.driveTarget?.folderId !== target.folderId) {
+      const format = nb.driveTarget?.format || target.format || (nb.isPdfNotebook ? 'pdf' : getGdriveDefaultSaveFormat());
+      return {
+        mode: 'folder', fileId: null, folderId: target.folderId, folderPath: target.folderPath,
+        fileName: sanitizeDriveNotebookFilename(nb.driveTarget?.fileName || '', nb.title, format),
+        format, inheritedFromFolder: true
+      };
+    }
     if (nb.driveTarget && typeof nb.driveTarget === 'object') {
-      return normalizeNotebookDriveTarget(nb.driveTarget, nb.title);
+      const normalized = normalizeNotebookDriveTarget(nb.driveTarget, nb.title);
+      if (normalized && binding) normalized.inheritedFromFolder = true;
+      return normalized;
     }
     if (nb.folderId) {
       const parentFolder = (state.folders || []).find((f) => f.id === nb.folderId && !f.trashedAt);
@@ -170,6 +196,7 @@
     if (!nb) return null;
     loadGdriveSyncMeta();
     const normalized = normalizeNotebookDriveTarget(target, nb.title);
+    if (normalized) normalized.chosenAt = Date.now();
     nb.driveTarget = normalized;
     nb.updatedAt = Date.now();
     // Réinitialise l'état de synchro de ce cahier pour forcer l'écriture vers la nouvelle cible Drive
@@ -196,15 +223,46 @@
     return normalized;
   }
 
+  function queueMovedItemsForDrive(items) {
+    const ids = new Set(items.filter(item => item.type === 'nb').map(item => item.id));
+    const roots = items.filter(item => item.type === 'fld').map(item => item.id);
+    for (const nb of state.notebooks) {
+      if (nb.trashedAt) continue;
+      if (!ids.has(nb.id) && !roots.some(id => isFolderDescendant(nb.folderId, id))) continue;
+      const binding = getDriveFolderBinding(nb.folderId);
+      if (!binding && nb.driveTarget?.folderSync) {
+        delete nb.driveTarget;
+        db.saveNotebook(nb);
+      } else if (binding) {
+        notifyLocalNotebookMutatedForDriveSync(nb.id);
+      }
+    }
+  }
+
   async function setFolderDefaultDriveTarget(folderId, folderTarget) {
     const fld = (state.folders || []).find((f) => f.id === folderId);
     if (!fld) return null;
     fld.driveDefaultFolder = (folderTarget && folderTarget.folderId)
-      ? { folderId: folderTarget.folderId, folderPath: folderTarget.folderPath || 'Mon Drive' }
+      ? { folderId: folderTarget.folderId, folderPath: folderTarget.folderPath || 'Mon Drive', syncContents: true, boundAt: Date.now() }
       : null;
     fld.updatedAt = Date.now();
     await db.saveFolders(state.folders);
     if (typeof renderNotebooksSidebar === 'function') renderNotebooksSidebar();
+    if (fld.driveDefaultFolder) {
+      const ids = state.notebooks.filter(nb => !nb.trashedAt && getDriveFolderBinding(nb.folderId) === fld).map(nb => nb.id);
+      if (ids.length) {
+        await flushPendingPageSaves();
+        ids.forEach(id => gdriveSyncState.dirtyNotebookIds.add(id));
+        if (gdriveSyncState.inFlight) {
+          gdriveSyncState.pendingFolderIds.add(fld.id);
+          showToast('Le dossier sera synchronisé après le transfert en cours.');
+        } else {
+          await syncNotebooksIncrementalWithGoogleDrive({ onlyNotebookIds: new Set(ids) });
+        }
+      } else {
+        showToast('Les futurs cahiers de ce dossier seront synchronisés avec Google Drive.');
+      }
+    }
     return fld.driveDefaultFolder;
   }
 
@@ -233,22 +291,21 @@
     const cur = folder.driveDefaultFolder || null;
     openDriveTargetPicker({
       folderOnly: true,
-      pickerTitle: `Dossier Google Drive par défaut — « ${folder.name} »`,
+      pickerTitle: `Synchroniser le dossier et ses sous-dossiers — « ${folder.name} »`,
       initialFolderId: cur ? cur.folderId : null,
       initialFolderPath: cur ? cur.folderPath : '',
       onSelect: async (picked) => {
         if (!picked) return;
         await setFolderDefaultDriveTarget(folder.id, picked);
-        showToast(`Les nouveaux cahiers de « ${folder.name} » cibleront « ${picked.folderPath} ».`);
       }
     });
   }
 
   // interface de sélection dans la modale « Nouveau Cahier »
   function prepareNewNotebookDriveTargetUi() {
-    const activeFolder = state.currentFolderId
+    const activeFolder = getDriveFolderBinding(state.currentFolderId) || (state.currentFolderId
       ? (state.folders || []).find((f) => f.id === state.currentFolderId && !f.trashedAt)
-      : null;
+      : null);
     if (activeFolder && activeFolder.driveDefaultFolder && activeFolder.driveDefaultFolder.folderId) {
       state.newNotebookDriveTarget = {
         mode: 'folder',
@@ -547,7 +604,8 @@
           fetchOpts
         );
         const fileMeta = await res.json();
-        if (fileMeta && fileMeta.id && !fileMeta.trashed) {
+        const owner = fileMeta?.appProperties?.inkflowNbId;
+        if (fileMeta && fileMeta.id && !fileMeta.trashed && (!effTarget.inheritedFromFolder || !owner || owner === String(nb.id))) {
           return {
             remote: fileMeta,
             parentFolderId,
@@ -574,7 +632,10 @@
       fetchOpts
     );
     const listData = await listRes.json();
-    const existing = (listData && Array.isArray(listData.files) && listData.files.length > 0) ? listData.files[0] : null;
+    const matches = listData?.files || [];
+    const existing = effTarget.inheritedFromFolder
+      ? matches.find(file => file.appProperties?.inkflowNbId === String(nb.id)) || null
+      : matches[0] || null;
     return {
       remote: existing,
       parentFolderId,
@@ -740,6 +801,8 @@
 
   async function persistResolvedDriveFileIdOnNotebook(nb, effTarget, driveFileId, driveFileName) {
     if (!nb || !effTarget || !driveFileId) return;
+    const currentTarget = resolveEffectiveDriveTargetForNotebook(nb);
+    if (!currentTarget || currentTarget.folderId !== effTarget.folderId) return;
     const nextFormat = effTarget.format === 'pdf' || /\.pdf$/i.test(String(driveFileName || effTarget.fileName || '')) ? 'pdf' : 'json';
     const nextTarget = {
       mode: effTarget.mode || 'file',
@@ -747,12 +810,15 @@
       fileName: driveFileName || effTarget.fileName,
       folderId: effTarget.folderId || 'root',
       folderPath: effTarget.folderPath || 'Mon Drive',
-      format: nextFormat
+      format: nextFormat,
+      chosenAt: nb.driveTarget?.chosenAt || 0,
+      folderSync: Boolean(effTarget.inheritedFromFolder && getDriveFolderBinding(nb.folderId))
     };
     if (
       !nb.driveTarget ||
       nb.driveTarget.fileId !== nextTarget.fileId ||
       nb.driveTarget.fileName !== nextTarget.fileName ||
+      Boolean(nb.driveTarget.folderSync) !== nextTarget.folderSync ||
       nb.driveTarget.format !== nextTarget.format
     ) {
       nb.driveTarget = nextTarget;
@@ -764,6 +830,7 @@
     const auto = Boolean(options.auto);
     const strategy = options.strategy || 'keep-both'; // 'keep-both' | 'local-wins' | 'remote-wins'
     const onlyNotebookId = options.onlyNotebookId || null;
+    const onlyNotebookIds = options.onlyNotebookIds;
     const onlyDirty = Boolean(options.onlyDirty);
     const actionLabel = 'Synchronisation Google Drive';
 
@@ -795,13 +862,15 @@
       updateGdriveStatusUi('Synchronisation incrémentale Google Drive…', true);
       let defaultFolderId = null;
       const allLocalNotebooks = (state.notebooks || []).filter((n) => !n.trashedAt);
-      const localNotebooks = onlyNotebookId
-        ? allLocalNotebooks.filter((n) => n.id === onlyNotebookId)
-        : (onlyDirty && gdriveSyncState.dirtyNotebookIds.size > 0
-          ? allLocalNotebooks.filter((n) => gdriveSyncState.dirtyNotebookIds.has(n.id))
-          : allLocalNotebooks);
+      const localNotebooks = allLocalNotebooks.filter(nb => {
+        if (onlyNotebookIds) return onlyNotebookIds.has(nb.id);
+        if (onlyNotebookId) return nb.id === onlyNotebookId;
+        if (!onlyDirty) return true;
+        return gdriveSyncState.dirtyNotebookIds.has(nb.id) &&
+          (state.gdriveAutoBackup || (nb.driveTarget && !nb.driveTarget.folderSync) || getDriveFolderBinding(nb.folderId));
+      });
 
-      const needsDefaultFolder = (!onlyNotebookId && !onlyDirty) || localNotebooks.some((nb) => !resolveEffectiveDriveTargetForNotebook(nb));
+      const needsDefaultFolder = (!onlyNotebookIds && !onlyNotebookId && !onlyDirty) || localNotebooks.some((nb) => !resolveEffectiveDriveTargetForNotebook(nb));
       const remoteJsonByNbId = new Map();
       const remotePdfByNbId = new Map();
       const globalDefaultFormat = options.format
@@ -1033,7 +1102,7 @@
       }
 
       // 2. Télécharge les cahiers .json présents uniquement dans InkFlow/ sur Drive (hors synchro unitaire/incrémentale locale et hors fichiers PDF)
-      if (!onlyNotebookId && !onlyDirty && !deferredForDrawing) {
+      if (!onlyNotebookIds && !onlyNotebookId && !onlyDirty && !deferredForDrawing) {
         for (const [remoteNbId, rf] of remoteJsonByNbId.entries()) {
           if (localById.has(remoteNbId)) continue;
           const remotePayload = await downloadNotebookFromDrive(rf.id, actionLabel, fetchOpts);
@@ -1053,9 +1122,9 @@
         }
       }
 
-      if (onlyNotebookId) gdriveSyncState.dirtyNotebookIds.delete(onlyNotebookId);
-      else if (!deferredForDrawing) gdriveSyncState.dirtyNotebookIds.clear();
-      else {
+      if (!deferredForDrawing) {
+        for (const nb of localNotebooks) gdriveSyncState.dirtyNotebookIds.delete(nb.id);
+      } else {
         for (const id of report.uploaded) gdriveSyncState.dirtyNotebookIds.delete(id);
         for (const id of report.skipped) gdriveSyncState.dirtyNotebookIds.delete(id);
         scheduleDeferredDirtyDriveSync(GDRIVE_SYNC_IDLE_QUIET_MS);
@@ -1098,6 +1167,15 @@
     } finally {
       gdriveSyncState.inFlight = false;
       document.getElementById('gdriveStatusDot')?.classList.remove('ink-syncing');
+      if (gdriveSyncState.pendingFolderIds.size) {
+        const ids = state.notebooks.filter(nb => !nb.trashedAt &&
+          gdriveSyncState.pendingFolderIds.has(getDriveFolderBinding(nb.folderId)?.id)).map(nb => nb.id);
+        gdriveSyncState.pendingFolderIds.clear();
+        if (ids.length) {
+          ids.forEach(id => gdriveSyncState.dirtyNotebookIds.add(id));
+          syncNotebooksIncrementalWithGoogleDrive({ onlyNotebookIds: new Set(ids) });
+        }
+      }
     }
   }
 
@@ -1135,6 +1213,7 @@
     gdriveSyncState.debounceTimer = setTimeout(() => {
       gdriveSyncState.debounceTimer = null;
       if (!isGdriveLinked() || !isNetworkAvailable() || gdriveSyncState.dirtyNotebookIds.size === 0) return;
+      if (gdriveSyncState.inFlight) return scheduleDeferredDirtyDriveSync();
       // N'interrompt jamais une session d'écriture : attend 6 s de vrai repos du stylet avant de lancer la synchro auto
       if (isUserRecentlyInteractingForSync()) {
         scheduleDeferredDirtyDriveSync(GDRIVE_SYNC_IDLE_QUIET_MS);
@@ -1148,7 +1227,7 @@
     if (!notebookId) return;
     gdriveSyncState.dirtyNotebookIds.add(notebookId);
     const nb = (state.notebooks || []).find((n) => n.id === notebookId);
-    const hasExplicitTarget = Boolean(nb && nb.driveTarget);
+    const hasExplicitTarget = Boolean(nb && ((nb.driveTarget && !nb.driveTarget.folderSync) || getDriveFolderBinding(nb.folderId)));
     if ((!state.gdriveAutoBackup && !hasExplicitTarget) || !isGdriveLinked() || !isNetworkAvailable()) return;
     scheduleDeferredDirtyDriveSync(GDRIVE_SYNC_DEBOUNCE_MS);
   }

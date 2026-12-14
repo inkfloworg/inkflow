@@ -3009,18 +3009,17 @@ npm run build:linux  # Exporter en .AppImage / .deb</pre>
 
   <!-- MODAL : DÉPLACER UN CAHIER DANS UN DOSSIER (GOODNOTES) -->
   <div class="modal-backdrop hidden" id="modalMoveNotebook">
-    <div class="modal-card" style="max-width:380px;">
+    <div class="modal-card move-folder-card">
       <div class="modal-header">
-        <h3>📁 Déplacer le cahier</h3>
-        <button class="icon-btn-tiny" id="btnCloseMoveNotebookModal">✕</button>
+        <h3 id="moveFolderTitle">Déplacer</h3>
+        <button class="icon-btn-tiny" id="btnCloseMoveNotebookModal" aria-label="Fermer">✕</button>
       </div>
-      <div class="form-field">
-        <label for="selectTargetFolder">Dossier de destination</label>
-        <select id="selectTargetFolder" class="form-input"></select>
-      </div>
+      <input type="hidden" id="selectTargetFolder">
+      <nav id="moveFolderPath" aria-label="Dossier de destination"></nav>
+      <div id="moveFolderList" aria-label="Sous-dossiers"></div>
       <div class="modal-actions">
         <button class="btn-secondary" id="btnCancelMoveNotebookModal">Annuler</button>
-        <button class="btn-primary" id="btnConfirmMoveNotebookModal">Déplacer</button>
+        <button class="btn-primary" id="btnConfirmMoveNotebookModal">Déplacer ici</button>
       </div>
     </div>
   </div>
