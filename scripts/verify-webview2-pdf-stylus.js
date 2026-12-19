@@ -450,6 +450,30 @@ async function runVerification() {
     if (state.isDrawing || state.tool !== previousTool || state.queuedPenButton) {
       throw new Error(`Le relevé doit restaurer ${previousTool} après ${tool}`);
     }
+    if (liftsWithButtonHeld) api.handlePointerUpOrCancel({ ...lift, type: 'pointerup', button, buttons: 0 });
+  }
+  // Le pilote peut séparer le pointeur gomme du pointeur de la pointe.
+  const rubber = { pointerId: 15, pointerType: 'pen', clientX: 450, clientY: 430, pressure: 0, button: 5 };
+  const nib = { ...rubber, pointerId: 16, button: 0, buttons: 1, pressure: 0.4 };
+  state.tool = 'highlighter';
+  api.handlePointerDown({ ...rubber, type: 'pointerdown', buttons: 32 });
+  api.handlePointerUpOrCancel({ ...rubber, type: 'pointerup', buttons: 0 });
+  elementsById.get('inkCanvas').dispatchEvent({ ...rubber, type: 'pointerleave', buttons: 0 });
+  api.handlePointerDown({ ...nib, type: 'pointerdown' });
+  if (!state.eraserGestureActive || state.tool !== 'eraser') {
+    throw new Error("L'appui gomme doit survivre au changement de pointeur entre survol et contact");
+  }
+  api.handlePointerMove({ ...nib, type: 'pointermove', button: -1, clientX: 460 });
+  api.handlePointerUpOrCancel({ ...nib, type: 'pointerup', buttons: 0, pressure: 0 });
+  if (state.tool !== 'highlighter' || state.eraserGestureActive || state.queuedPenButton) {
+    throw new Error("La gomme doit servir pour un seul geste puis rendre la main au surligneur");
+  }
+  api.handlePointerMove({ ...rubber, type: 'pointermove', buttons: 32 });
+  api.handlePointerMove({ ...rubber, type: 'pointermove', button: -1, buttons: 32, pressure: 0.01 });
+  if (!state.eraserGestureActive) throw new Error("Un nouvel appui gomme rapide avec contact léger doit être reconnu");
+  api.handlePointerUpOrCancel({ ...rubber, type: 'pointerup', buttons: 0 });
+  if (state.tool !== 'highlighter' || state.waitBarrelReleaseBeforeHoverTrigger) {
+    throw new Error("Le relâchement du bouton 5 ne doit pas bloquer l'appui suivant");
   }
   state.penButtonMode = 'hold';
   state.tool = 'pen';

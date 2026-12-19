@@ -4854,7 +4854,10 @@
     dom.inkCanvas.addEventListener('pointerup', handlePointerUpOrCancel);
     dom.inkCanvas.addEventListener('pointercancel', handlePointerUpOrCancel);
     dom.inkCanvas.addEventListener('pointerleave', (e) => {
-      if (state.queuedPenButton?.pointerId === e.pointerId) state.queuedPenButton = null;
+      const queued = state.queuedPenButton;
+      if (queued?.pointerId === e.pointerId && !(queued.tool === 'eraser' && queued.released)) {
+        state.queuedPenButton = null;
+      }
       if (state.penButtonMode === 'tap') releaseStaleTemporaryPenTool(e, true);
       dom.eraserCursor.style.display = 'none';
       if (dom.colorDotCursor) dom.colorDotCursor.style.display = 'none';

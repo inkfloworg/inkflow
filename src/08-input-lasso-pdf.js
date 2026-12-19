@@ -18,6 +18,13 @@
     return (e.buttons & 1) !== 0 || e.pressure > 0.005;
   }
 
+  function getQueuedPenButton(pointerId) {
+    const queued = state.queuedPenButton;
+    // Après le clic, Windows Ink peut attribuer un autre identifiant à la pointe.
+    if (queued?.tool === 'eraser' && queued.released) return queued;
+    return queued?.pointerId === pointerId ? queued : null;
+  }
+
   const RADIAL_WHEEL_DEFAULT_COLORS = [
     { hex: '#1e293b', label: 'Noir' },
     { hex: '#1d4ed8', label: 'Bleu' },
@@ -1058,10 +1065,10 @@
 
     const tapButtonMode = isPen && state.penButtonMode === 'tap';
     const tipInContact = tapButtonMode && isPenTipInContact(e);
-    const queuedButton = tapButtonMode && state.queuedPenButton?.pointerId === e.pointerId
-      ? state.queuedPenButton : null;
+    const queuedButton = tapButtonMode ? getQueuedPenButton(e.pointerId) : null;
     const pressedButton = isPenEraserButton(e) ? 'eraser' : isPenLassoButton(e) ? 'lasso' : null;
-    if (tapButtonMode && !pressedButton) state.waitBarrelReleaseBeforeHoverTrigger = false;
+    // Un vrai pointerdown ouvre une nouvelle séquence, même sans survol intermédiaire.
+    if (tapButtonMode && (!pressedButton || e.type === 'pointerdown')) state.waitBarrelReleaseBeforeHoverTrigger = false;
     const freshButton = tapButtonMode && state.waitBarrelReleaseBeforeHoverTrigger ? null : pressedButton;
     const buttonTool = freshButton || (tipInContact && queuedButton?.tool);
     if (!(tapButtonMode && buttonTool)) beginPageLinkTap(e);
@@ -1499,8 +1506,7 @@
 
   function handlePointerMove(e) {
     const tapButtonMode = e.pointerType === 'pen' && state.penButtonMode === 'tap';
-    const queuedButton = tapButtonMode && state.queuedPenButton?.pointerId === e.pointerId
-      ? state.queuedPenButton : null;
+    const queuedButton = tapButtonMode ? getQueuedPenButton(e.pointerId) : null;
     const showEraserCircle = !state.readOnlyMode && (state.tool === 'eraser' ||
       (!state.isDrawing && (queuedButton?.tool === 'eraser' || isPenEraserButton(e))));
     updateEraserCursor(e.clientX, e.clientY, showEraserCircle);
@@ -1581,10 +1587,11 @@
         }
       }
       releaseStaleTemporaryPenTool(e);
-      if (!queuedButton && performance.now() - state.lastPointerUpTime < 40) return;
-      const tipActive = e.pointerType === 'pen' ? (e.pressure > 0.02 || (e.buttons & 1) !== 0) : false;
       const hoverBarrelAllowed = e.pointerType === 'pen' && !state.waitBarrelReleaseBeforeHoverTrigger &&
         (isPenEraserButton(e) || isPenLassoButton(e));
+      if (!queuedButton && !(tapButtonMode && hoverBarrelAllowed) && performance.now() - state.lastPointerUpTime < 40) return;
+      const tipActive = queuedButton ? isPenTipInContact(e) :
+        e.pointerType === 'pen' && (e.pressure > 0.02 || (e.buttons & 1) !== 0);
       const isStylusOrTouchContact =
         (e.pointerType === 'pen' && (tipActive || hoverBarrelAllowed)) ||
         (e.pointerType === 'mouse' && e.buttons === 1);
@@ -2420,7 +2427,8 @@
 
     if (state.temporaryEraserOverride) {
       state.temporaryEraserOverride = false;
-      if (isPenEraserButton(e) || isPenLassoButton(e)) state.waitBarrelReleaseBeforeHoverTrigger = true;
+      if (tapButtonMode) state.waitBarrelReleaseBeforeHoverTrigger = Boolean(e.buttons & (PEN_ERASER_MASK | PEN_LASSO_MASK));
+      else if (isPenEraserButton(e) || isPenLassoButton(e)) state.waitBarrelReleaseBeforeHoverTrigger = true;
       state.tool = state.previousToolBeforeEraser || 'pen';
       updateToolbarActiveState();
     }
