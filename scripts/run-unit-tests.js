@@ -1383,6 +1383,39 @@ async function runTests() {
     api.applyEraserAtPoint(remainingPenPt.x, remainingPenPt.y);
     assert.equal(pg.strokes.filter((s) => s.tool !== 'highlighter').length, penStrokesBeforeHlErase, 'eraserHighlighterOnly=true doit préserver les traits de stylo');
     st.eraserHighlighterOnly = false;
+    const savedRadius = st.eraserSize;
+    st.eraserMode = 'partial';
+    st.eraserSize = 10;
+    const base = pg.shapes.length;
+    const shape = { id: 'precise', type: 'arrow', x1: 5000, y1: 5000, x2: 5200, y2: 5000, size: 2, color: '#123456' };
+    pg.shapes.push(shape);
+    api.applyEraserAtPoint(5100, 5000);
+    assert.equal(pg.shapes.length, base + 2, 'La gomme précise doit scinder la flèche');
+    const [left, right] = pg.shapes.slice(base);
+    assert.ok(left.x2 <= 5090 && right.x1 >= 5110 && left.x1 === 5000 && right.x2 === 5200);
+    assert.equal(left.endArrow, 'none');
+    assert.equal(right.endArrow, 'open');
+    assert.equal(right.color, shape.color);
+    assert.equal(api.applyEraserAtPoint(5100, 5000), false, 'Repasser dans la découpe doit être sans effet');
+    api.applyEraserAtPoint(5112, 5000);
+    assert.ok(pg.shapes[base + 1].x1 >= 5122, 'La découpe doit pouvoir continuer sur le fragment');
+    pg.shapes.length = base;
+    for (const type of ['rect', 'ellipse']) {
+      const filled = type === 'rect';
+      pg.shapes.push({ ...shape, type, y2: 5200, filled });
+      assert.equal(api.applyEraserAtPoint(5100, 5100), false, 'Le centre ne doit pas supprimer la forme');
+      api.applyEraserAtPoint(5100, 5000);
+      assert.equal(pg.shapes.length, base + (filled ? 2 : 1));
+      if (filled) assert.ok(pg.shapes[base].regionFill, 'La découpe doit préserver le fond');
+      const fragment = pg.shapes.at(-1);
+      assert.equal(fragment.type, 'polyline');
+      assert.ok(fragment.vertices.some(p => p.y === 5200));
+      st.eraserMode = 'stroke';
+      api.applyEraserAtPoint(5100, 5200);
+      assert.equal(pg.shapes.length, base);
+      st.eraserMode = 'partial';
+    }
+    st.eraserSize = savedRadius;
     st.eraserMode = 'stroke';
 
     // Gomme avec retour automatique au stylo (eraserAutoDeselect)

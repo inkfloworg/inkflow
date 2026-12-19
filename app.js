@@ -15135,6 +15135,72 @@
     pushHistorySnapshot(page);
   }
 
+  // Découpe chaque arête aux intersections avec le disque, même sans sommet sous la gomme.
+  function cutShapeAtPoint(sh, wx, wy, radius) {
+    const r = radius + (sh.size || 3) * 0.5;
+    const box = getShapeBoundingBox(sh);
+    if (sh.type !== 'curvedArrow' && (wx < box.minX - r || wx > box.maxX + r ||
+        wy < box.minY - r || wy > box.maxY + r)) return null;
+    let [pts] = paintFillShapeBarrierPolylines(sh);
+    if (!pts || pts.length < 2) return null;
+    const closed = pts[0] === pts[pts.length - 1];
+    if (sh.smoothAnchors && supportsSmoothShapeAnchors(sh.type)) {
+      pts = getShapeOutlineVertices(sh, closed ? pts.slice(0, -1) : pts, closed);
+      if (closed) pts = [...pts, pts[0]];
+    }
+    const pieces = [];
+    let part = [pts[0]];
+    let cut = false;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const len = Math.hypot(dx, dy);
+      if (!len) continue;
+      const ux = dx / len, uy = dy / len;
+      const along = (wx - a.x) * ux + (wy - a.y) * uy;
+      const across = (wx - a.x) * uy - (wy - a.y) * ux;
+      const half = Math.sqrt(Math.max(0, r * r - across * across));
+      const enter = along - half, exit = along + half;
+      if (!half || exit <= 1e-8 || enter >= len - 1e-8) {
+        part.push(b);
+        continue;
+      }
+      cut = true;
+      if (enter > 1e-8) part.push({ x: a.x + enter * ux, y: a.y + enter * uy });
+      if (part.length > 1) pieces.push(part);
+      part = exit < len - 1e-8 ? [{ x: a.x + exit * ux, y: a.y + exit * uy }, b] : [b];
+    }
+    if (!cut) return null;
+    if (part.length > 1) pieces.push(part);
+    // Le premier sommet d'un contour fermé ne doit pas créer une deuxième coupure.
+    const last = pts[pts.length - 1];
+    if (closed && pieces.length > 1 && pieces[0][0] === pts[0] && pieces.at(-1).at(-1) === last) {
+      pieces[0] = pieces.pop().concat(pieces[0].slice(1));
+    }
+    const defaultHead = (sh.type === 'arrow' && (!sh.startArrow || sh.startArrow === 'none')) ||
+      sh.type === 'elbowArrow' || sh.type === 'curvedArrow';
+    const endArrow = sh.endArrow && sh.endArrow !== 'none' ? sh.endArrow : (defaultHead ? 'open' : 'none');
+    const fragments = pieces.map(vertices => {
+      const a = vertices[0], b = vertices.at(-1);
+      return {
+        ...sh, id: createUid('sh'), type: 'polyline', vertices,
+        x1: a.x, y1: a.y, x2: b.x, y2: b.y, angle: 0, filled: false,
+        smoothAnchors: undefined, startConnection: undefined, endConnection: undefined,
+        startArrow: !closed && a === pts[0] ? sh.startArrow || 'none' : 'none',
+        endArrow: !closed && b === last ? endArrow : 'none'
+      };
+    });
+    // Un contour ouvert ne peut plus porter le fond. Le conserver comme zone indépendante.
+    if (closed && sh.filled && fragments.length) {
+      fragments.unshift({
+        id: createUid('sh'), type: 'polygon', regionFill: true, filled: true,
+        vertices: pts.slice(0, -1), x1: box.minX, y1: box.minY, x2: box.maxX, y2: box.maxY,
+        size: 1, color: sh.color, fillColor: sh.fillColor, fillOpacity: sh.fillOpacity
+      });
+    }
+    return fragments;
+  }
+
   function applyEraserAtPoint(wx, wy) {
     const page = getActivePage();
     if (!page) return false;
@@ -15282,7 +15348,7 @@
     let regionEdgeHits = null;
     let regionInsideHits = null;
     if (shapesArr.length > 0) {
-      let hitShape = false;
+      let shapeReplacements = null;
       for (let i = 0; i < shapesArr.length; i++) {
         const sh = shapesArr[i];
         if (!canEraserEraseShape(sh)) continue;
@@ -15291,13 +15357,16 @@
           const kind = getRegionFillEraserHit(sh, wx, wy, radius);
           if (kind === 'edge') (regionEdgeHits || (regionEdgeHits = new Set())).add(sh);
           else if (kind === 'inside') (regionInsideHits || (regionInsideHits = [])).push(sh);
-        } else if (isPointNearShape(sh, wx, wy, radius)) {
-          hitShape = true;
+        } else {
+          const pieces = state.eraserMode === 'partial'
+            ? cutShapeAtPoint(sh, wx, wy, radius)
+            : (isPointNearShape(sh, wx, wy, radius) ? [] : null);
+          if (pieces) (shapeReplacements || (shapeReplacements = new Map())).set(sh, pieces);
         }
       }
-      if (hitShape) {
+      if (shapeReplacements) {
         ensureEraserHistorySnapshot(page);
-        page.shapes = shapesArr.filter((sh) => !canEraserEraseShape(sh) || sh.regionFill || !isPointNearShape(sh, wx, wy, radius));
+        page.shapes = shapesArr.flatMap(sh => shapeReplacements.get(sh) || sh);
         changed = true;
         updateConnectedShapesForPage(page);
       }
