@@ -4675,8 +4675,11 @@
           for (let gy = stepY; gy < blankH; gy += stepY) {
             pdfPage.drawLine({ start: { x: 0, y: gy }, end: { x: blankW, y: gy }, thickness: 0.45, color: lineCol, opacity: 0.45 });
           }
-        } else if (pType === 'lined') {
-          for (let gy = stepY; gy < blankH - 30; gy += stepY) {
+        } else if (pType === 'lined' || pType === 'ruled-narrow' || pType === 'legal') {
+          const layout = getRuledLineLayout(page);
+          const count = layout.count ?? Math.floor(worldH / layout.step);
+          for (let i = 0; i < count; i++) {
+            const gy = blankH - (layout.start + i * layout.step) * (blankH / worldH);
             pdfPage.drawLine({ start: { x: 0, y: gy }, end: { x: blankW, y: gy }, thickness: 0.55, color: lineCol, opacity: 0.55 });
           }
         }

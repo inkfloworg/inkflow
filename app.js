@@ -5744,13 +5744,10 @@
       if (paperType === 'seyes') {
         lineStepWorldY = spacing * 1.25;
         snapGridStep = lineStepWorldY;
-      } else if (paperType === 'lined') {
-        lineStepWorldY = Math.round(spacing * 1.18);
+      } else if (paperType === 'lined' || paperType === 'ruled-narrow' || paperType === 'legal') {
+        lineStepWorldY = getRuledLineLayout(targetPage, visibleSpacing).step;
         snapGridStep = lineStepWorldY;
-      } else if (paperType === 'ruled-narrow') {
-        lineStepWorldY = Math.max(14, Math.round(spacing * 0.72));
-        snapGridStep = lineStepWorldY;
-      } else if (paperType === 'legal' || paperType === 'cornell') {
+      } else if (paperType === 'cornell') {
         lineStepWorldY = spacing;
         snapGridStep = spacing;
       } else if (paperType === 'calligraphy') {
@@ -7031,7 +7028,17 @@
 
   function getPaperSpacingForLineCount(page, count) {
     const { span, scale, firstLine, minSpacing } = getPaperLineMetrics(page);
+    // Stocker le milieu de la plage qui correspond à ce nombre de lignes.
     return Math.max(minSpacing, span / ((count - firstLine + 0.5) * scale));
+  }
+
+  function getRuledLineLayout(page, spacing = page.gridSize || 28) {
+    const { span, scale, minSpacing } = getPaperLineMetrics(page);
+    const step = Math.max(minSpacing, spacing) * scale;
+    if (!isBoundedPage(page)) return { start: 0, step };
+    // La première ligne conserve sa marge haute. Le dernier intervalle reste libre.
+    const count = getPaperLineCount(page, spacing);
+    return { start: getPageBounds(page).height - span, step: span / count, count };
   }
 
   function syncPaperLineCountControl(slider, output, page) {
@@ -7195,50 +7202,30 @@
         targetCtx.lineTo(maxX, y);
       }
       targetCtx.stroke();
-    } else if (paperType === 'ruled-narrow') {
-      // GoodNotes : Interligne étroit (sans marge rouge)
-      const narrowStep = Math.max(12, spacing * 0.72);
+    } else if (paperType === 'ruled-narrow' || paperType === 'lined' || paperType === 'legal') {
+      const layout = getRuledLineLayout(page, spacing);
+      const startY = isInfinite ? minY : layout.start;
+      const count = layout.count ?? Math.floor((maxY - startY) / layout.step) + 1;
       targetCtx.lineWidth = 1 * invZoom;
       targetCtx.strokeStyle = palette.gridLine;
       targetCtx.beginPath();
-      const startY = isInfinite ? minY : Math.round(pageH * 0.055);
-      for (let y = startY; y <= maxY; y += narrowStep) {
+      for (let i = 0; i < count; i++) {
+        const y = startY + i * layout.step;
         targetCtx.moveTo(minX, y);
         targetCtx.lineTo(maxX, y);
       }
       targetCtx.stroke();
-    } else if (paperType === 'lined') {
-      // GoodNotes : Interligne large (lignes horizontales propres)
-      const wideStep = spacing * 1.18;
-      targetCtx.lineWidth = 1 * invZoom;
-      targetCtx.strokeStyle = palette.gridLine;
-      targetCtx.beginPath();
-      const startY = isInfinite ? minY : Math.round(pageH * 0.06);
-      for (let y = startY; y <= maxY; y += wideStep) {
-        targetCtx.moveTo(minX, y);
-        targetCtx.lineTo(maxX, y);
+      if (paperType === 'legal') {
+        const marginX = Math.round(pageW * 0.13);
+        targetCtx.strokeStyle = palette.marginLine;
+        targetCtx.lineWidth = 1.5 * invZoom;
+        targetCtx.beginPath();
+        targetCtx.moveTo(marginX, minY);
+        targetCtx.lineTo(marginX, maxY);
+        targetCtx.moveTo(marginX + 4, minY);
+        targetCtx.lineTo(marginX + 4, maxY);
+        targetCtx.stroke();
       }
-      targetCtx.stroke();
-    } else if (paperType === 'legal') {
-      // GoodNotes : Legal (marge rouge verticale gauche + lignes horizontales)
-      targetCtx.lineWidth = 1 * invZoom;
-      targetCtx.strokeStyle = palette.gridLine;
-      targetCtx.beginPath();
-      const startY = isInfinite ? minY : Math.round(pageH * 0.06);
-      for (let y = startY; y <= maxY; y += spacing) {
-        targetCtx.moveTo(minX, y);
-        targetCtx.lineTo(maxX, y);
-      }
-      targetCtx.stroke();
-      const marginX = Math.round(pageW * 0.13);
-      targetCtx.strokeStyle = palette.marginLine;
-      targetCtx.lineWidth = 1.5 * invZoom;
-      targetCtx.beginPath();
-      targetCtx.moveTo(marginX, minY);
-      targetCtx.lineTo(marginX, maxY);
-      targetCtx.moveTo(marginX + 4, minY);
-      targetCtx.lineTo(marginX + 4, maxY);
-      targetCtx.stroke();
     } else if (paperType === 'dotted') {
       targetCtx.fillStyle = palette.dotColor;
       const r = 1.35 * invZoom;
@@ -17246,8 +17233,11 @@
           for (let gy = stepY; gy < blankH; gy += stepY) {
             pdfPage.drawLine({ start: { x: 0, y: gy }, end: { x: blankW, y: gy }, thickness: 0.45, color: lineCol, opacity: 0.45 });
           }
-        } else if (pType === 'lined') {
-          for (let gy = stepY; gy < blankH - 30; gy += stepY) {
+        } else if (pType === 'lined' || pType === 'ruled-narrow' || pType === 'legal') {
+          const layout = getRuledLineLayout(page);
+          const count = layout.count ?? Math.floor(worldH / layout.step);
+          for (let i = 0; i < count; i++) {
+            const gy = blankH - (layout.start + i * layout.step) * (blankH / worldH);
             pdfPage.drawLine({ start: { x: 0, y: gy }, end: { x: blankW, y: gy }, thickness: 0.55, color: lineCol, opacity: 0.55 });
           }
         }

@@ -2441,13 +2441,10 @@
       if (paperType === 'seyes') {
         lineStepWorldY = spacing * 1.25;
         snapGridStep = lineStepWorldY;
-      } else if (paperType === 'lined') {
-        lineStepWorldY = Math.round(spacing * 1.18);
+      } else if (paperType === 'lined' || paperType === 'ruled-narrow' || paperType === 'legal') {
+        lineStepWorldY = getRuledLineLayout(targetPage, visibleSpacing).step;
         snapGridStep = lineStepWorldY;
-      } else if (paperType === 'ruled-narrow') {
-        lineStepWorldY = Math.max(14, Math.round(spacing * 0.72));
-        snapGridStep = lineStepWorldY;
-      } else if (paperType === 'legal' || paperType === 'cornell') {
+      } else if (paperType === 'cornell') {
         lineStepWorldY = spacing;
         snapGridStep = spacing;
       } else if (paperType === 'calligraphy') {
