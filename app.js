@@ -4602,90 +4602,65 @@
   }
 
   let isUndoRedoBusy = false;
-  function performUndo() {
-    if (isUndoRedoBusy) return false;
-    const page = getActivePage();
-    if (!page || !page.id) return false;
-    if (state.isDrawing) {
-      cleanupTransientInteractionState(false);
-    }
-    const hist = getPageHistory(page.id);
-    if (!hist || hist.undoStack.length === 0) {
-      updateUndoRedoButtons();
-      return false;
-    }
-    isUndoRedoBusy = true;
-    try {
-      const prev = hist.undoStack.pop();
-      if (!prev) {
-        updateUndoRedoButtons();
-        return false;
-      }
-      hist.redoStack.push(clonePageContent(page));
-      if (hist.redoStack.length > 60) hist.redoStack.shift();
-      const restored = clonePageContent(prev);
-      page.strokes = restored.strokes;
-      page.shapes = restored.shapes;
-      page.texts = restored.texts;
-      page.tapes = restored.tapes;
-      page.images = restored.images;
-      page.masks = restored.masks;
-      page.links = restored.links;
-      invalidateStaticInkCache();
-      clearLassoSelection();
-      updateUndoRedoButtons();
-      renderWorldTextCards();
-      requestRender();
-      if (dom.leftSidebar && dom.sectionPages && !dom.leftSidebar.classList.contains('collapsed') && !dom.sectionPages.classList.contains('hidden')) {
-        page.thumbnail = generatePageThumbnail(page);
-        updateSingleSidebarThumbnailDom(page);
-      }
-      scheduleSaveActivePage(page);
-      return true;
-    } finally {
-      isUndoRedoBusy = false;
+  // Les deux instantanés d'un transfert doivent toujours être restaurés ensemble.
+  const transferHistory = new WeakMap();
+
+  function pairPageSnapshots(a, b, stack) {
+    const link = { pages: [a.id, b.id] };
+    for (const page of [a, b]) {
+      transferHistory.set(getPageHistory(page.id)[stack].at(-1), link);
     }
   }
 
+  function performUndo() {
+    return restoreHistoryStep('undoStack', 'redoStack');
+  }
+
   function performRedo() {
+    return restoreHistoryStep('redoStack', 'undoStack');
+  }
+
+  function restoreHistoryStep(from, to) {
     if (isUndoRedoBusy) return false;
     const page = getActivePage();
-    if (!page || !page.id) return false;
-    if (state.isDrawing) {
-      cleanupTransientInteractionState(false);
-    }
-    const hist = getPageHistory(page.id);
-    if (!hist || hist.redoStack.length === 0) {
+    if (!page?.id) return false;
+    if (state.isDrawing) cleanupTransientInteractionState(false);
+    const snapshot = getPageHistory(page.id)[from].at(-1);
+    if (!snapshot) {
       updateUndoRedoButtons();
       return false;
     }
-    isUndoRedoBusy = true;
-    try {
-      const next = hist.redoStack.pop();
-      if (!next) {
-        updateUndoRedoButtons();
+    const pages = [page];
+    const link = transferHistory.get(snapshot);
+    if (link) {
+      const other = getActiveNotebookPages().find(p => p.id !== page.id && link.pages.includes(p.id));
+      if (!other || transferHistory.get(getPageHistory(other.id)[from].at(-1)) !== link) {
+        showToast('Historique différent sur l’autre page du déplacement');
         return false;
       }
-      hist.undoStack.push(clonePageContent(page));
-      if (hist.undoStack.length > 60) hist.undoStack.shift();
-      const restored = clonePageContent(next);
-      page.strokes = restored.strokes;
-      page.shapes = restored.shapes;
-      page.texts = restored.texts;
-      page.tapes = restored.tapes;
-      page.images = restored.images;
-      page.masks = restored.masks;
-      page.links = restored.links;
+      pages.push(other);
+    }
+    isUndoRedoBusy = true;
+    try {
+      for (const p of pages) {
+        const hist = getPageHistory(p.id);
+        hist[to].push(clonePageContent(p));
+        if (hist[to].length > 60) hist[to].shift();
+        Object.assign(p, clonePageContent(hist[from].pop()));
+      }
+      if (link) pairPageSnapshots(page, pages[1], to);
       invalidateStaticInkCache();
       clearLassoSelection();
       updateUndoRedoButtons();
       renderWorldTextCards();
       requestRender();
-      if (dom.leftSidebar && dom.sectionPages && !dom.leftSidebar.classList.contains('collapsed') && !dom.sectionPages.classList.contains('hidden')) {
-        page.thumbnail = generatePageThumbnail(page);
-        updateSingleSidebarThumbnailDom(page);
+      for (const p of pages) {
+        if (dom.leftSidebar && dom.sectionPages && !dom.leftSidebar.classList.contains('collapsed') && !dom.sectionPages.classList.contains('hidden')) {
+          p.thumbnail = generatePageThumbnail(p);
+          updateSingleSidebarThumbnailDom(p);
+        }
+        scheduleSaveActivePage(p);
       }
-      scheduleSaveActivePage(page);
       return true;
     } finally {
       isUndoRedoBusy = false;
@@ -4975,8 +4950,7 @@
     };
   }
 
-  function getBoundedFitHeightZoom(page) {
-    const rect = dom.canvasViewport ? dom.canvasViewport.getBoundingClientRect() : null;
+  function getBoundedFitHeightZoom(page, rect = dom.canvasViewport?.getBoundingClientRect()) {
     const b = getPageBounds(page);
     if (!rect || rect.width <= 0 || rect.height <= 0) return 0.72;
     const topSafe = 58;
@@ -5254,8 +5228,8 @@
       const scaledW = b.width * zoom;
       let clampedX = panX;
 
-      if (state.autoAdvanceWriting || state.manualAdvanceSide) {
-        // Avance automatique à l'écriture : débattement horizontal confortable quel que soit le zoom
+      if (state.autoAdvanceWriting || state.manualAdvanceSide || zoom > getBoundedFitHeightZoom(page, rect) + 0.004) {
+        // En zoom, chaque bord peut passer au-delà du centre pour écrire dans la marge.
         const marginX = Math.max(160, Math.round(vw * 0.62));
         const minPanX = Math.min(vw - scaledW - marginX, marginX - scaledW);
         const maxPanX = Math.max(marginX, vw - marginX);
@@ -14222,7 +14196,8 @@
     }
     if (isLassoTransformActive()) {
       const world = screenToWorld(e.clientX, e.clientY);
-      handleLassoPointerMove(state.lassoAction === 'rotate' ? world : clampPointToPage(activePageForMove, world));
+      handleLassoPointerMove(state.lassoAction === 'scale' ? clampPointToPage(activePageForMove, world) : world);
+      if (state.lassoAction === 'move' && isBoundedPage(activePageForMove)) trackLassoEdgeScroll(e);
       renderActiveCanvasOnly();
       return;
     }
@@ -14767,6 +14742,9 @@
     const page = getActivePage();
     if (page) {
       if (isLassoTransformActive()) {
+        if (e.type === 'pointercancel' && state.lassoAction === 'move') {
+          handleLassoPointerMove(state.lassoDragStartWorld);
+        }
         handleLassoPointerUp();
       } else if ((state.tool === 'pen' || state.tool === 'pencil' || state.tool === 'highlighter' || (state.tool === 'shape' && state.shapeType === 'auto')) && state.currentStroke) {
         if (state.currentStrokeSnappedFromAutoShape && state.currentShape) {
@@ -15930,6 +15908,84 @@
     scalePageLinksFromSnapshot(page, state.lassoInitialSnapshot, ox, oy, sx, sy);
   }
 
+  let lassoScrollFrame = null;
+  let lassoScrollPoint = null;
+
+  function trackLassoEdgeScroll(e) {
+    lassoScrollPoint = { x: e.clientX, y: e.clientY };
+    if (lassoScrollFrame !== null) return;
+    const viewport = getCachedViewportRect();
+    const edge = Math.min(64, viewport.height / 5);
+    if (e.clientY >= viewport.top + edge && e.clientY <= viewport.top + viewport.height - edge) return;
+    const gesture = state.lassoInitialSnapshot;
+    let last = performance.now();
+    const step = () => {
+      lassoScrollFrame = null;
+      if (!state.isDrawing || state.lassoAction !== 'move' || gesture !== state.lassoInitialSnapshot) return;
+      const { x, y } = lassoScrollPoint;
+      const rect = getCachedViewportRect();
+      const localY = y - rect.top;
+      const speed = Math.max(-1, Math.min(1, (Math.max(0, edge - localY) - Math.max(0, localY + edge - rect.height)) / edge));
+      if (!speed) return;
+      const now = performance.now();
+      const next = clampViewportPan(state.panX, state.panY + speed * Math.min(32, now - last), state.zoom, getActivePage());
+      last = now;
+      if (next.panY === state.panY) return;
+      state.panY = next.panY;
+      syncWorldLayerTransform();
+      handleLassoPointerMove(screenToWorld(x, y));
+      requestRender();
+      lassoScrollFrame = requestAnimationFrame(step);
+    };
+    lassoScrollFrame = requestAnimationFrame(step);
+  }
+
+  function finishLassoMove(page) {
+    if (lassoScrollFrame !== null) cancelAnimationFrame(lassoScrollFrame);
+    lassoScrollFrame = null;
+    const start = state.lassoDragStartWorld;
+    const delta = state.lassoLiveMoveDelta;
+    if (!isBoundedPage(page) || !start || !delta || (!delta.dx && !delta.dy)) {
+      commitPendingLassoMoveDelta(page);
+      return;
+    }
+    const x = start.x + delta.dx, y = start.y + delta.dy;
+    const item = findStackPageAtWorldPoint(x, y, 0);
+    const target = item?.page || page;
+    const bounds = state.lassoInitialBounds;
+    const { width, height } = getPageBounds(target);
+    // Recalculer depuis l'instantané dans le repère local de la feuille de dépôt.
+    const dx = Math.max(-bounds.minX, Math.min(width - bounds.maxX, delta.dx - (item?.relX || 0)));
+    const dy = Math.max(-bounds.minY, Math.min(height - bounds.maxY, delta.dy - (item?.relY || 0)));
+    if (dx !== delta.dx || dy !== delta.dy) handleLassoPointerMove({ x: start.x + dx, y: start.y + dy });
+    commitPendingLassoMoveDelta(page);
+    if (target === page) return;
+
+    pushHistorySnapshot(target);
+    pairPageSnapshots(page, target, 'undoStack');
+    const groups = { ...state.selectedIds, links: state.lassoLinkIds };
+    for (const [key, ids] of Object.entries(groups)) {
+      if (!ids?.size || !Array.isArray(page[key])) continue;
+      target[key] ||= [];
+      page[key] = page[key].filter(obj => {
+        if (!ids.has(obj.id)) return true;
+        target[key].push(obj);
+        return false;
+      });
+    }
+    if (state.selectedIds.shapes.size) {
+      // Les connecteurs restés sur la première feuille gardent leur géométrie initiale.
+      page.shapes = state.lassoInitialSnapshot.shapes.filter(sh => !state.selectedIds.shapes.has(sh.id));
+      updateConnectedShapesForPage(page);
+      updateConnectedShapesForPage(target);
+    }
+    invalidateStaticInkCache();
+    scheduleSaveActivePage(page);
+    scheduleSaveActivePage(target);
+    flushPendingPageSaves();
+    switchActivePageInStack(target.id);
+  }
+
   function handleLassoPointerUp() {
     const page = getActivePage();
     if (!page) return;
@@ -16011,7 +16067,7 @@
       updateLassoToolbarBadge();
       renderWorldTextCards();
     } else if (isLassoTransformActive()) {
-      commitPendingLassoMoveDelta(page);
+      if (state.lassoAction === 'move') finishLassoMove(page);
       state.lassoAction = null;
       state.lassoLiveMoveDelta = null;
       state.lassoInitialSnapshot = null;
@@ -16019,7 +16075,7 @@
       computeSelectionBounds();
       renderStaticInkLayerOnly();
       renderActiveCanvasOnly();
-      scheduleSaveActivePage(page);
+      if (getActivePage() === page) scheduleSaveActivePage(page);
     }
     state.lassoAction = null;
     state.lassoLiveMoveDelta = null;

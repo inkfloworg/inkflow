@@ -158,6 +158,7 @@ async function runVerification() {
     setInterval,
     clearInterval,
     requestAnimationFrame: (cb) => setTimeout(() => cb(Date.now()), 5),
+    cancelAnimationFrame: clearTimeout,
     performance: { now: () => Date.now() },
     devicePixelRatio: 2.0, // Simule un écran Haute Définition Surface Pro / 2-en-1 Windows (200% DPI)
     Path2D: class Path2D {
@@ -716,6 +717,38 @@ async function runVerification() {
   if (Math.abs(dupStroke.points[0].x - origDupX) < 10) {
     throw new Error('Le glisser-déposer d\'une sélection Lasso dupliquée en outil Stylo n\'a pas déplacé le trait copié');
   }
+
+  // Glisser un trait vers la deuxième feuille, puis annuler et rétablir les deux pages ensemble.
+  const beforeTransfer = { panX: state.panX, panY: state.panY, zoom: state.zoom, activePageId: state.activePageId };
+  const from = state.selectionBounds;
+  const drag = { pointerId: 34, pointerType: 'pen', button: 0, buttons: 1, pressure: 0.6,
+    clientX: (from.minX + from.maxX) / 2 * state.zoom + state.panX,
+    clientY: (from.minY + from.maxY) / 2 * state.zoom + state.panY };
+  const drop = { ...drag, clientX: (pdfStack.items[1].relX + 200) * state.zoom + state.panX,
+    clientY: (actualDeltaY + 200) * state.zoom + state.panY };
+  api.handlePointerDown(drag);
+  api.handlePointerMove({ ...drop, button: -1 });
+  api.handlePointerUpOrCancel({ ...drop, buttons: 0, pressure: 0 });
+  const hasMovedStroke = p => p.strokes.some(s => s.id === dupStroke.id);
+  if (state.activePageId !== pdfPages[1].id || hasMovedStroke(pdfPages[0]) || !hasMovedStroke(pdfPages[1]) ||
+      Math.abs((state.selectionBounds.minY + state.selectionBounds.maxY) / 2 - 200) > 1) {
+    throw new Error('Dépôt inter-pages incorrect ou coordonnées locales erronées');
+  }
+  if (!api.performUndo() || !hasMovedStroke(pdfPages[0]) || hasMovedStroke(pdfPages[1]) ||
+      !api.performRedo() || hasMovedStroke(pdfPages[0]) || !hasMovedStroke(pdfPages[1]) || !api.performUndo()) {
+    throw new Error('Annuler/rétablir doit déplacer le trait sans le dupliquer');
+  }
+  Object.assign(state, beforeTransfer, { zoom: 3, panX: -100, panY: -100 });
+  const finger = { pointerId: 35, pointerType: 'mouse', button: 1, buttons: 4, clientX: 450, clientY: 400 };
+  api.handlePointerDown(finger);
+  api.handlePointerMove({ ...finger, clientX: 10000, clientY: 320 });
+  if (state.panX !== 744 || state.panY !== -180) throw new Error('En zoom, le bord gauche doit dépasser le centre');
+  api.handlePointerMove({ ...finger, clientX: -10000, clientY: 320 });
+  if (Math.abs(state.panX + pdfStack.items[0].width * state.zoom - 456) > 1) {
+    throw new Error('En zoom, le bord droit doit dépasser le centre avec la même marge');
+  }
+  api.handlePointerUpOrCancel({ ...finger, buttons: 0 });
+  Object.assign(state, beforeTransfer);
 
   // Vérification des paramètres du Ruban GoodNotes 6 (Ruban droit / libre + Supprimer tout le ruban)
   state.tool = 'tape';

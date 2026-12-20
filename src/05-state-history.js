@@ -1299,90 +1299,65 @@
   }
 
   let isUndoRedoBusy = false;
-  function performUndo() {
-    if (isUndoRedoBusy) return false;
-    const page = getActivePage();
-    if (!page || !page.id) return false;
-    if (state.isDrawing) {
-      cleanupTransientInteractionState(false);
-    }
-    const hist = getPageHistory(page.id);
-    if (!hist || hist.undoStack.length === 0) {
-      updateUndoRedoButtons();
-      return false;
-    }
-    isUndoRedoBusy = true;
-    try {
-      const prev = hist.undoStack.pop();
-      if (!prev) {
-        updateUndoRedoButtons();
-        return false;
-      }
-      hist.redoStack.push(clonePageContent(page));
-      if (hist.redoStack.length > 60) hist.redoStack.shift();
-      const restored = clonePageContent(prev);
-      page.strokes = restored.strokes;
-      page.shapes = restored.shapes;
-      page.texts = restored.texts;
-      page.tapes = restored.tapes;
-      page.images = restored.images;
-      page.masks = restored.masks;
-      page.links = restored.links;
-      invalidateStaticInkCache();
-      clearLassoSelection();
-      updateUndoRedoButtons();
-      renderWorldTextCards();
-      requestRender();
-      if (dom.leftSidebar && dom.sectionPages && !dom.leftSidebar.classList.contains('collapsed') && !dom.sectionPages.classList.contains('hidden')) {
-        page.thumbnail = generatePageThumbnail(page);
-        updateSingleSidebarThumbnailDom(page);
-      }
-      scheduleSaveActivePage(page);
-      return true;
-    } finally {
-      isUndoRedoBusy = false;
+  // Les deux instantanés d'un transfert doivent toujours être restaurés ensemble.
+  const transferHistory = new WeakMap();
+
+  function pairPageSnapshots(a, b, stack) {
+    const link = { pages: [a.id, b.id] };
+    for (const page of [a, b]) {
+      transferHistory.set(getPageHistory(page.id)[stack].at(-1), link);
     }
   }
 
+  function performUndo() {
+    return restoreHistoryStep('undoStack', 'redoStack');
+  }
+
   function performRedo() {
+    return restoreHistoryStep('redoStack', 'undoStack');
+  }
+
+  function restoreHistoryStep(from, to) {
     if (isUndoRedoBusy) return false;
     const page = getActivePage();
-    if (!page || !page.id) return false;
-    if (state.isDrawing) {
-      cleanupTransientInteractionState(false);
-    }
-    const hist = getPageHistory(page.id);
-    if (!hist || hist.redoStack.length === 0) {
+    if (!page?.id) return false;
+    if (state.isDrawing) cleanupTransientInteractionState(false);
+    const snapshot = getPageHistory(page.id)[from].at(-1);
+    if (!snapshot) {
       updateUndoRedoButtons();
       return false;
     }
-    isUndoRedoBusy = true;
-    try {
-      const next = hist.redoStack.pop();
-      if (!next) {
-        updateUndoRedoButtons();
+    const pages = [page];
+    const link = transferHistory.get(snapshot);
+    if (link) {
+      const other = getActiveNotebookPages().find(p => p.id !== page.id && link.pages.includes(p.id));
+      if (!other || transferHistory.get(getPageHistory(other.id)[from].at(-1)) !== link) {
+        showToast('Historique différent sur l’autre page du déplacement');
         return false;
       }
-      hist.undoStack.push(clonePageContent(page));
-      if (hist.undoStack.length > 60) hist.undoStack.shift();
-      const restored = clonePageContent(next);
-      page.strokes = restored.strokes;
-      page.shapes = restored.shapes;
-      page.texts = restored.texts;
-      page.tapes = restored.tapes;
-      page.images = restored.images;
-      page.masks = restored.masks;
-      page.links = restored.links;
+      pages.push(other);
+    }
+    isUndoRedoBusy = true;
+    try {
+      for (const p of pages) {
+        const hist = getPageHistory(p.id);
+        hist[to].push(clonePageContent(p));
+        if (hist[to].length > 60) hist[to].shift();
+        Object.assign(p, clonePageContent(hist[from].pop()));
+      }
+      if (link) pairPageSnapshots(page, pages[1], to);
       invalidateStaticInkCache();
       clearLassoSelection();
       updateUndoRedoButtons();
       renderWorldTextCards();
       requestRender();
-      if (dom.leftSidebar && dom.sectionPages && !dom.leftSidebar.classList.contains('collapsed') && !dom.sectionPages.classList.contains('hidden')) {
-        page.thumbnail = generatePageThumbnail(page);
-        updateSingleSidebarThumbnailDom(page);
+      for (const p of pages) {
+        if (dom.leftSidebar && dom.sectionPages && !dom.leftSidebar.classList.contains('collapsed') && !dom.sectionPages.classList.contains('hidden')) {
+          p.thumbnail = generatePageThumbnail(p);
+          updateSingleSidebarThumbnailDom(p);
+        }
+        scheduleSaveActivePage(p);
       }
-      scheduleSaveActivePage(page);
       return true;
     } finally {
       isUndoRedoBusy = false;
@@ -1672,8 +1647,7 @@
     };
   }
 
-  function getBoundedFitHeightZoom(page) {
-    const rect = dom.canvasViewport ? dom.canvasViewport.getBoundingClientRect() : null;
+  function getBoundedFitHeightZoom(page, rect = dom.canvasViewport?.getBoundingClientRect()) {
     const b = getPageBounds(page);
     if (!rect || rect.width <= 0 || rect.height <= 0) return 0.72;
     const topSafe = 58;
@@ -1951,8 +1925,8 @@
       const scaledW = b.width * zoom;
       let clampedX = panX;
 
-      if (state.autoAdvanceWriting || state.manualAdvanceSide) {
-        // Avance automatique à l'écriture : débattement horizontal confortable quel que soit le zoom
+      if (state.autoAdvanceWriting || state.manualAdvanceSide || zoom > getBoundedFitHeightZoom(page, rect) + 0.004) {
+        // En zoom, chaque bord peut passer au-delà du centre pour écrire dans la marge.
         const marginX = Math.max(160, Math.round(vw * 0.62));
         const minPanX = Math.min(vw - scaledW - marginX, marginX - scaledW);
         const maxPanX = Math.max(marginX, vw - marginX);
