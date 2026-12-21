@@ -12124,6 +12124,7 @@
   const PAGE_LINK_ICON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>';
 
   let pageLinkTapCandidate = null;
+  let selectedPageLink = null;
   let pageLinkDraft = null;
   const pageLinkElementById = new Map();
 
@@ -12239,8 +12240,12 @@
   }
 
   function removePageLinksInLassoSelection() {
-    const page = getActivePage();
-    const covered = getPageLinksCoveredBySelection(page);
+    if (state.readOnlyMode) return 0;
+    const page = selectedPageLink?.page || getActivePage();
+    const covered = selectedPageLink
+      ? getPageLinks(page).filter((link) => link.id === selectedPageLink.link.id)
+      : getPageLinksCoveredBySelection(page);
+    selectedPageLink = null;
     if (!page || covered.length === 0) {
       showToast('Aucun lien dans la sélection');
       return 0;
@@ -12331,12 +12336,13 @@
     if (e.pointerType === 'pen' && (e.buttons & ~1) !== 0) return false;
     if (state.temporaryLassoOverride || state.temporaryEraserOverride || state.colorWheelOpen) return false;
     if (state.readOnlyMode) return true;
+    if (state.tool === 'lasso') return !hasAnyLassoSelection();
     // Un doigt déplace toujours la page : un appui bref sur la zone liée l'ouvre
     if (e.pointerType === 'touch') return true;
     const tool = state.tool;
     if (e.pointerType === 'mouse') {
       // Avec un outil d'écriture, la souris écrit : pas d'ouverture (évite de perdre Rétablir et la sélection)
-      return tool === 'pan' || (tool === 'lasso' && !hasAnyLassoSelection());
+      return tool === 'pan';
     }
     // Stylet : l'écriture reste prioritaire, seul l'outil Main (ou le mode lecture seule) ouvre un lien
     return e.pointerType === 'pen' && tool === 'pan';
@@ -12383,7 +12389,7 @@
     const page = getActivePage();
     const downPt = screenToWorld(cand.x, cand.y);
     const hit = page ? findPageLinkAtWorldPoint(downPt.x, downPt.y, page) : null;
-    if (!hit || hit.link.id !== cand.linkId) return false;
+    if (!hit || hit.page.id !== cand.pageId || hit.link.id !== cand.linkId) return false;
 
     // Défait ce que l'appui avait déjà commencé (le lien prend le pas sur un simple point d'encre)
     if (state.isPanning && state.panStartOffset) {
@@ -12396,7 +12402,26 @@
     clearActiveCanvas();
     setCanvasInteractingClass(false);
     requestRender();
+    if (state.tool === 'lasso' && !state.readOnlyMode) {
+      clearLassoSelection();
+      selectedPageLink = hit;
+      updateLassoFloatingBarPosition();
+      return true;
+    }
     return activatePageLink(hit.link, hit.page);
+  }
+
+  function getSelectedPageLinkBounds() {
+    if (!selectedPageLink) return null;
+    const { page, link } = selectedPageLink;
+    const host = getPageLinkHosts().find((item) => item.page === page);
+    if (!host || state.readOnlyMode || !getPageLinks(page).includes(link)) {
+      selectedPageLink = null;
+      return null;
+    }
+    const minX = link.rect.x + host.relX;
+    const minY = link.rect.y + host.relY;
+    return { minX, minY, maxX: minX + link.rect.w, maxY: minY + link.rect.h };
   }
 
   // ---------------------------------------------------------------------------
@@ -15451,6 +15476,7 @@
     );
   }
   function clearLassoSelection() {
+    selectedPageLink = null;
     state.lassoPolygon = [];
     state.selectedIds.strokes.clear();
     state.selectedIds.shapes.clear();
@@ -15632,13 +15658,15 @@
 
   function updateLassoFloatingBarPosition() {
     if (!dom.lassoFloatingActions || !dom.canvasViewport) return;
-    if (!state.selectionBounds || !hasAnyLassoSelection() || state.isDrawing || state.colorWheelOpen) {
+    const linkBounds = getSelectedPageLinkBounds();
+    dom.lassoFloatingActions.classList.toggle('link-only', Boolean(linkBounds));
+    if ((!linkBounds && (!state.selectionBounds || !hasAnyLassoSelection())) || state.isDrawing || state.colorWheelOpen) {
       dom.lassoFloatingActions.classList.add('hidden');
       return;
     }
     const vpRect = getCachedViewportRect();
     if (vpRect.width <= 0 || vpRect.height <= 0) return;
-    const b = state.selectionBounds;
+    const b = linkBounds || state.selectionBounds;
     const centerScreenX = ((b.minX + b.maxX) * 0.5) * state.zoom + state.panX;
     let topScreenY = b.minY * state.zoom + state.panY - 12;
     if (topScreenY < 105) {
@@ -15658,7 +15686,7 @@
       btnEditShapeLasso.classList.toggle('hidden', !onlyOneShape);
     }
     const btnQuickUnlinkLasso = document.getElementById('btnQuickUnlinkLasso');
-    if (btnQuickUnlinkLasso) btnQuickUnlinkLasso.classList.toggle('hidden', getPageLinksCoveredBySelection().length === 0);
+    if (btnQuickUnlinkLasso) btnQuickUnlinkLasso.classList.toggle('hidden', !linkBounds && getPageLinksCoveredBySelection().length === 0);
     dom.lassoFloatingActions.classList.remove('hidden');
   }
 
@@ -16053,8 +16081,13 @@
           });
         }
         selectRevealMasksInLassoPolygon(page, state.lassoPolygon);
+        if (!hasAnyLassoSelection()) {
+          const link = getPageLinks(page).find(({ rect }) =>
+            pointInPolygon(rect.x + rect.w / 2, rect.y + rect.h / 2, state.lassoPolygon));
+          if (link) selectedPageLink = { page, link };
+        }
         // Sur une page PDF : si aucun élément vectoriel/image n'a été entouré, capture la zone PDF pour pouvoir la déplacer, copier ou enregistrer en Élément
-        if (!hasAnyLassoSelection() && page.pdfId && page.pdfPageNumber && filters.images !== false) {
+        if (!selectedPageLink && !hasAnyLassoSelection() && page.pdfId && page.pdfPageNumber && filters.images !== false) {
           const pdfClip = extractPdfRegionFromLassoPolygon(page, state.lassoPolygon);
           if (pdfClip) {
             state.lassoPdfClip = pdfClip;
@@ -24180,7 +24213,7 @@
         }
         if (state.colorWheelOpen) { closeRadialColorWheel(true); requestRender(); }
         else if (state.selectedShapeId) { clearSelectedShape(true); }
-        else if (hasAnyLassoSelection()) { clearLassoSelection(); requestRender(); }
+        else if (selectedPageLink || hasAnyLassoSelection()) { clearLassoSelection(); requestRender(); }
         return;
       }
       // Une fenêtre modale, la page Fichiers ou la page Détente est ouverte : aucun raccourci de toile ne doit agir derrière
@@ -24202,6 +24235,7 @@
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'c' && hasAnyLassoSelection()) { e.preventDefault(); copyLassoSelectionAsImage(); return; }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c' && hasAnyLassoSelection()) { e.preventDefault(); copyLassoSelection(); return; }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v' && state.lassoClipboard) { e.preventDefault(); pasteLassoSelection(); return; }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedPageLink) { e.preventDefault(); removePageLinksInLassoSelection(); return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedShapeId) { e.preventDefault(); deleteSelectedShape(); return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && hasAnyLassoSelection()) { e.preventDefault(); deleteLassoSelection(); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;

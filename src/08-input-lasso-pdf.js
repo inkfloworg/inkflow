@@ -2919,6 +2919,7 @@
     );
   }
   function clearLassoSelection() {
+    selectedPageLink = null;
     state.lassoPolygon = [];
     state.selectedIds.strokes.clear();
     state.selectedIds.shapes.clear();
@@ -3100,13 +3101,15 @@
 
   function updateLassoFloatingBarPosition() {
     if (!dom.lassoFloatingActions || !dom.canvasViewport) return;
-    if (!state.selectionBounds || !hasAnyLassoSelection() || state.isDrawing || state.colorWheelOpen) {
+    const linkBounds = getSelectedPageLinkBounds();
+    dom.lassoFloatingActions.classList.toggle('link-only', Boolean(linkBounds));
+    if ((!linkBounds && (!state.selectionBounds || !hasAnyLassoSelection())) || state.isDrawing || state.colorWheelOpen) {
       dom.lassoFloatingActions.classList.add('hidden');
       return;
     }
     const vpRect = getCachedViewportRect();
     if (vpRect.width <= 0 || vpRect.height <= 0) return;
-    const b = state.selectionBounds;
+    const b = linkBounds || state.selectionBounds;
     const centerScreenX = ((b.minX + b.maxX) * 0.5) * state.zoom + state.panX;
     let topScreenY = b.minY * state.zoom + state.panY - 12;
     if (topScreenY < 105) {
@@ -3126,7 +3129,7 @@
       btnEditShapeLasso.classList.toggle('hidden', !onlyOneShape);
     }
     const btnQuickUnlinkLasso = document.getElementById('btnQuickUnlinkLasso');
-    if (btnQuickUnlinkLasso) btnQuickUnlinkLasso.classList.toggle('hidden', getPageLinksCoveredBySelection().length === 0);
+    if (btnQuickUnlinkLasso) btnQuickUnlinkLasso.classList.toggle('hidden', !linkBounds && getPageLinksCoveredBySelection().length === 0);
     dom.lassoFloatingActions.classList.remove('hidden');
   }
 
@@ -3521,8 +3524,13 @@
           });
         }
         selectRevealMasksInLassoPolygon(page, state.lassoPolygon);
+        if (!hasAnyLassoSelection()) {
+          const link = getPageLinks(page).find(({ rect }) =>
+            pointInPolygon(rect.x + rect.w / 2, rect.y + rect.h / 2, state.lassoPolygon));
+          if (link) selectedPageLink = { page, link };
+        }
         // Sur une page PDF : si aucun élément vectoriel/image n'a été entouré, capture la zone PDF pour pouvoir la déplacer, copier ou enregistrer en Élément
-        if (!hasAnyLassoSelection() && page.pdfId && page.pdfPageNumber && filters.images !== false) {
+        if (!selectedPageLink && !hasAnyLassoSelection() && page.pdfId && page.pdfPageNumber && filters.images !== false) {
           const pdfClip = extractPdfRegionFromLassoPolygon(page, state.lassoPolygon);
           if (pdfClip) {
             state.lassoPdfClip = pdfClip;

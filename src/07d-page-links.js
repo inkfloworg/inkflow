@@ -13,6 +13,7 @@
   const PAGE_LINK_ICON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>';
 
   let pageLinkTapCandidate = null;
+  let selectedPageLink = null;
   let pageLinkDraft = null;
   const pageLinkElementById = new Map();
 
@@ -128,8 +129,12 @@
   }
 
   function removePageLinksInLassoSelection() {
-    const page = getActivePage();
-    const covered = getPageLinksCoveredBySelection(page);
+    if (state.readOnlyMode) return 0;
+    const page = selectedPageLink?.page || getActivePage();
+    const covered = selectedPageLink
+      ? getPageLinks(page).filter((link) => link.id === selectedPageLink.link.id)
+      : getPageLinksCoveredBySelection(page);
+    selectedPageLink = null;
     if (!page || covered.length === 0) {
       showToast('Aucun lien dans la sélection');
       return 0;
@@ -220,12 +225,13 @@
     if (e.pointerType === 'pen' && (e.buttons & ~1) !== 0) return false;
     if (state.temporaryLassoOverride || state.temporaryEraserOverride || state.colorWheelOpen) return false;
     if (state.readOnlyMode) return true;
+    if (state.tool === 'lasso') return !hasAnyLassoSelection();
     // Un doigt déplace toujours la page : un appui bref sur la zone liée l'ouvre
     if (e.pointerType === 'touch') return true;
     const tool = state.tool;
     if (e.pointerType === 'mouse') {
       // Avec un outil d'écriture, la souris écrit : pas d'ouverture (évite de perdre Rétablir et la sélection)
-      return tool === 'pan' || (tool === 'lasso' && !hasAnyLassoSelection());
+      return tool === 'pan';
     }
     // Stylet : l'écriture reste prioritaire, seul l'outil Main (ou le mode lecture seule) ouvre un lien
     return e.pointerType === 'pen' && tool === 'pan';
@@ -272,7 +278,7 @@
     const page = getActivePage();
     const downPt = screenToWorld(cand.x, cand.y);
     const hit = page ? findPageLinkAtWorldPoint(downPt.x, downPt.y, page) : null;
-    if (!hit || hit.link.id !== cand.linkId) return false;
+    if (!hit || hit.page.id !== cand.pageId || hit.link.id !== cand.linkId) return false;
 
     // Défait ce que l'appui avait déjà commencé (le lien prend le pas sur un simple point d'encre)
     if (state.isPanning && state.panStartOffset) {
@@ -285,7 +291,26 @@
     clearActiveCanvas();
     setCanvasInteractingClass(false);
     requestRender();
+    if (state.tool === 'lasso' && !state.readOnlyMode) {
+      clearLassoSelection();
+      selectedPageLink = hit;
+      updateLassoFloatingBarPosition();
+      return true;
+    }
     return activatePageLink(hit.link, hit.page);
+  }
+
+  function getSelectedPageLinkBounds() {
+    if (!selectedPageLink) return null;
+    const { page, link } = selectedPageLink;
+    const host = getPageLinkHosts().find((item) => item.page === page);
+    if (!host || state.readOnlyMode || !getPageLinks(page).includes(link)) {
+      selectedPageLink = null;
+      return null;
+    }
+    const minX = link.rect.x + host.relX;
+    const minY = link.rect.y + host.relY;
+    return { minX, minY, maxX: minX + link.rect.w, maxY: minY + link.rect.h };
   }
 
   // ---------------------------------------------------------------------------

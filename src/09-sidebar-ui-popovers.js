@@ -6069,7 +6069,7 @@
         }
         if (state.colorWheelOpen) { closeRadialColorWheel(true); requestRender(); }
         else if (state.selectedShapeId) { clearSelectedShape(true); }
-        else if (hasAnyLassoSelection()) { clearLassoSelection(); requestRender(); }
+        else if (selectedPageLink || hasAnyLassoSelection()) { clearLassoSelection(); requestRender(); }
         return;
       }
       // Une fenêtre modale, la page Fichiers ou la page Détente est ouverte : aucun raccourci de toile ne doit agir derrière
@@ -6091,6 +6091,7 @@
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'c' && hasAnyLassoSelection()) { e.preventDefault(); copyLassoSelectionAsImage(); return; }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c' && hasAnyLassoSelection()) { e.preventDefault(); copyLassoSelection(); return; }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v' && state.lassoClipboard) { e.preventDefault(); pasteLassoSelection(); return; }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedPageLink) { e.preventDefault(); removePageLinksInLassoSelection(); return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedShapeId) { e.preventDefault(); deleteSelectedShape(); return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && hasAnyLassoSelection()) { e.preventDefault(); deleteLassoSelection(); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;

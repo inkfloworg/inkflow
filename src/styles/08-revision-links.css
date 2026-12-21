@@ -230,6 +230,7 @@
   white-space: nowrap;
 }
 
+.lasso-floating-actions.link-only > :not(#btnQuickUnlinkLasso),
 #btnGnLassoUnlink.hidden,
 #btnQuickUnlinkLasso.hidden {
   display: none !important;

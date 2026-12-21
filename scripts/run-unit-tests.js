@@ -5228,6 +5228,28 @@ async function runTests() {
       assert.equal(st.activePageId, pageA1.id, 'La navigation ne doit pas bouger');
       assert.ok(doc.getElementById('worldLinksLayer').children[0].classList.contains('broken'), 'Un lien orphelin est affiché atténué');
 
+      // Un lien enregistré reste retirable directement, même sans resélectionner le tracé.
+      st.tool = 'lasso';
+      st.zoom = 1;
+      st.panX = 0;
+      st.panY = 0;
+      api.clearLassoSelection();
+      for (const pointerType of ['mouse', 'pen', 'touch']) {
+        st.lastPenSeenTime = 0;
+        api.handlePointerDown(evt('pointerdown', pointerType));
+        api.handlePointerUpOrCancel(evt('pointerup', pointerType));
+        const bar = doc.getElementById('lassoFloatingActions');
+        assert.ok(bar.classList.contains('link-only') && !bar.classList.contains('hidden'), pointerType);
+        const unlink = doc.getElementById('btnQuickUnlinkLasso');
+        assert.equal(unlink.classList.contains('hidden'), false);
+        unlink.dispatchEvent({ type: 'click', stopPropagation() {} });
+        assert.equal(pageA1.links.length, 0);
+        assert.equal(pageA1.strokes.length, strokesBeforePen);
+        assert.ok(bar.classList.contains('hidden'));
+        api.performUndo();
+        assert.equal(pageA1.links.length, 1);
+      }
+
       // ---- 8. Export / import JSON du cahier (mêmes champs que la sauvegarde JSON) ----
       const flat = [];
       st.pagesByNotebook.forEach((list) => list.forEach((p) => flat.push({ ...p, thumbnail: undefined })));
