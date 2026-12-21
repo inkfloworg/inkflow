@@ -27,6 +27,9 @@ base64 = "0.23"
 getrandom = "0.3"
 url = "2"
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Devices_HumanInterfaceDevice", "Win32_UI_Input", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
 [profile.release]
 panic = "abort"
 codegen-units = 1

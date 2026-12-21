@@ -6151,8 +6151,40 @@
   } else if (dom.canvasViewport && dom.canvasViewport.classList) {
     dom.canvasViewport.classList.add('app-booting');
   }
+  // Windows peut signaler l'inversion en survol sans aucun bouton WebView2.
+  // Conserver l'appui pour un seul contact, y compris si la pointe change d'ID.
+  function bindNativePenHover() {
+    const events = window.__TAURI__?.event;
+    if (!events?.listen) return;
+    let hover = null;
+    const remember = e => {
+      if (e.pointerType === 'pen' && !state.isDrawing && !isPenTipInContact(e)) {
+        hover = { x: e.clientX, y: e.clientY };
+      }
+    };
+    dom.inkCanvas.addEventListener('pointerenter', remember);
+    dom.inkCanvas.addEventListener('pointermove', remember, { passive: true });
+    dom.inkCanvas.addEventListener('pointerleave', e => {
+      if (e.pointerType === 'pen') hover = null;
+    });
+    window.addEventListener('blur', () => { hover = null; });
+    events.listen('inkflow://pen-eraser-hover', () => {
+      if (state.penButtonMode !== 'tap' || state.isDrawing || state.isPanning || state.isPinching ||
+          state.readOnlyMode || state.filesPageOpen || state.detentePageOpen || state.colorWheelOpen ||
+          state.isSpacePressed || isAnyModalOpen() || document.hasFocus?.() === false) return;
+      state.queuedPenButton = { tool: 'eraser', pointerId: null, released: true };
+      state.waitBarrelReleaseBeforeHoverTrigger = false;
+      state.lastLassoButtonClickTime = 0;
+      if (hover) {
+        updateColorDotCursor(hover.x, hover.y, false);
+        updateEraserCursor(hover.x, hover.y, true);
+      }
+    }).catch(err => console.warn('Survol gomme indisponible', err));
+  }
+
   inkMotion.init();
   bindEvents();
+  bindNativePenHover();
   initGoodnotesExtensions();
   initGnTemplateLibraryModal();
   initPersonalizationStudio();

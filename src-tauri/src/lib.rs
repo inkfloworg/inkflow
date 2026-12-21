@@ -1,6 +1,8 @@
 mod fullscreen;
 mod gdrive_oauth;
 mod open_file;
+#[cfg(windows)]
+mod pen_hover;
 
 use std::fs;
 use std::path::PathBuf;
@@ -134,6 +136,8 @@ pub fn run() {
                 eprintln!("[InkFlow] plein écran au démarrage impossible : {}", e);
             }
             let _ = window.show();
+            #[cfg(windows)]
+            pen_hover::install(&window);
             let _ = window.set_focus();
             Ok(())
         })

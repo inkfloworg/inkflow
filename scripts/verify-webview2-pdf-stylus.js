@@ -150,6 +150,7 @@ async function runVerification() {
   }
 
   const savedTauriFiles = [];
+  const nativeEvents = new Map();
   let windowCloseCount = 0;
   const sandbox = {
     console,
@@ -212,6 +213,10 @@ async function runVerification() {
       host: 'tauri.localhost'
     },
     __TAURI__: {
+      event: { listen: async (name, callback) => {
+        nativeEvents.set(name, callback);
+        return () => nativeEvents.delete(name);
+      } },
       window: {
         getCurrentWindow: () => ({ close: async () => { windowCloseCount++; } })
       },
@@ -476,6 +481,26 @@ async function runVerification() {
   if (state.tool !== 'highlighter' || state.waitBarrelReleaseBeforeHoverTrigger) {
     throw new Error("Le relâchement du bouton 5 ne doit pas bloquer l'appui suivant");
   }
+  state.penButtonMode = 'hold';
+  const nativeEraser = nativeEvents.get('inkflow://pen-eraser-hover');
+  nativeEraser();
+  if (state.queuedPenButton) throw new Error('Le signal HID ne doit pas armer la gomme en mode maintien');
+  state.penButtonMode = 'tap';
+  const contact = { ...nib, pointerId: 17, clientX: 265, clientY: 255 };
+  const noButton = { ...contact, button: -1, buttons: 0, pressure: 0 };
+  const canvas = elementsById.get('inkCanvas');
+  canvas.dispatchEvent({ ...noButton, type: 'pointerenter' });
+  nativeEraser();
+  if (elementsById.get('eraserCursor').style.display !== 'block') throw new Error('Cercle gomme absent après inversion HID');
+  canvas.dispatchEvent({ ...noButton, type: 'pointermove' });
+  api.handlePointerDown({ ...contact, type: 'pointerdown' });
+  nativeEraser();
+  if (!state.eraserGestureActive || state.queuedPenButton) throw new Error('Le signal HID doit être consommé une seule fois');
+  api.handlePointerUpOrCancel({ ...noButton, type: 'pointerup', button: 0 });
+  if (initialPage.strokes.length !== initialStrokes || state.tool !== 'highlighter') {
+    throw new Error('Le clic HID suivi du contact normal doit effacer le trait et restaurer le surligneur');
+  }
+  api.performUndo();
   state.penButtonMode = 'hold';
   state.tool = 'pen';
   state.waitBarrelReleaseBeforeHoverTrigger = false;
