@@ -18271,7 +18271,8 @@
         } else if (useAsyncThumb) {
           scheduleAsyncPageThumbnail(targetPage, {
             onDone: (dataUrl, pg) => {
-              if (dataUrl && pg && !hasPendingPageSave(pg.id)) {
+              // Une miniature lancée avant un rechargement peut encore contenir un lien supprimé.
+              if (dataUrl && pg && !hasPendingPageSave(pg.id) && state.pagesByNotebook.get(pg.notebookId)?.includes(pg)) {
                 db.savePage(pg).catch(() => {});
               }
             }
