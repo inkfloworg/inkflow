@@ -1511,6 +1511,7 @@
     if (state.activePageId === pageId) state.activePageId = pages[0].id;
 
     await db.deletePage(pageId);
+    if (typeof deleteAudioNotesForPage === 'function') await deleteAudioNotesForPage(deletedPage || pageId);
     if (deletedPage && deletedPage.pdfId) {
       const cacheKey = `${deletedPage.pdfId}_${deletedPage.pdfPageNumber}`;
       const entry = pdfRenderedCanvasCache.get(cacheKey);
@@ -1570,6 +1571,11 @@
     if (pendingSaves.length) await Promise.allSettled(pendingSaves);
 
     await db.deleteNotebook(nbId, keepPdfIds);
+    if (typeof deleteAudioNotesForPage === 'function') {
+      for (const p of deletedPages) {
+        await deleteAudioNotesForPage(p);
+      }
+    }
     if (state.activeNotebookId === nbId) {
       const nextNb = state.notebooks.find((n) => !n.trashedAt) || state.notebooks[0];
       selectNotebook(nextNb.id);
@@ -6353,6 +6359,9 @@
   async function cleanupAppResources() {
     cleanupTransientInteractionState(false);
     releaseToolbarGlassRenderer();
+    if (typeof stopAudioRecordingCleanup === 'function') stopAudioRecordingCleanup();
+    if (typeof revokeAllAudioObjectUrls === 'function') revokeAllAudioObjectUrls();
+    if (typeof clearGlobalSearchPdfTextCache === 'function') clearGlobalSearchPdfTextCache();
     if (zoomSettleTimer) {
       clearTimeout(zoomSettleTimer);
       zoomSettleTimer = null;

@@ -84,6 +84,11 @@ jobs:
           npm run build:app
           git diff --exit-code -- app.js
 
+      - name: Assembler les feuilles src/styles/ et vérifier la cohérence de styles.css
+        run: |
+          npm run build:styles
+          git diff --exit-code -- styles.css
+
       - name: Exécuter la suite de tests unitaires (source)
         run: npm test
 

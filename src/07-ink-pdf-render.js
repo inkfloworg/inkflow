@@ -734,6 +734,9 @@
     if (typeof clearPdfOutlineAndLinksCache === 'function') {
       clearPdfOutlineAndLinksCache(pdfId);
     }
+    if (typeof clearGlobalSearchPdfTextCache === 'function') {
+      clearGlobalSearchPdfTextCache(pdfId);
+    }
 
     if (pdfDocInstanceCache.has(pdfId)) {
       const docPromise = pdfDocInstanceCache.get(pdfId);

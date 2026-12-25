@@ -25,8 +25,13 @@ Application de prise de notes manuscrites **100 % locale et hors-ligne** (Window
   - Fiches enregistrées en images dans IndexedDB (store `flashcards`) : elles restent lisibles même si la page change.
 - **Gestion complète des PDF (100 % hors-ligne)** :
   - **Importation** via `pdfjs-dist` (worker local, sans lien externe), rendu HiDPI adapté à `window.devicePixelRatio` et chargement paresseux (*Lazy Loading* `{k-1, k, k+1}`).
+  - **Mode de lecture PDF** : basculez entre Normal, Nuit (inversé) et Sépia chaud (`Alt+N`).
   - **Sauvegarde optimisée dans IndexedDB** : binaire PDF stocké séparément des annotations vectorielles, sauvegarde différée (*debounce* 500 ms).
   - **Exportation PDF vectorielle** via `pdf-lib` aux coordonnées et proportions exactes.
+- **Recherche, organisation & révision** :
+  - **Recherche globale (`Ctrl+K`)** : recherche instantanée dans les cahiers, pages, `#étiquettes`, textes/LaTeX, mémos vocaux, texte PDF en cache et fiches de révision, avec filtres rapides (`#tag`, `@audio`, `pdf:`, `fiche:`) et surbrillance des correspondances.
+  - **Étiquettes (`#tags`)** et **mémos vocaux locaux** par page avec vitesse de lecture réglable (`1×`, `1,25×`, `1,5×`, `2×`) et nettoyage automatique à la suppression.
+  - **Vue divisée continue**, **liens entre pages/cahiers**, **caches de révision**, **outil remplissage** et **aide-mémoire des raccourcis** (`?` ou `Ctrl+/`).
 - **Reverse Engineer Anything (REA) inclus** :
   - Skill d'agent dans [`.agents/skills/reverse-engineer-anything/SKILL.md`](.agents/skills/reverse-engineer-anything/SKILL.md), configuration MCP dans [`mcp.json`](mcp.json) et lanceur CLI dans [`scripts/rea-cli.js`](scripts/rea-cli.js).
 
@@ -48,13 +53,17 @@ cd inkflow
 # 2. Installer les dépendances npm
 npm install
 
-# 3. Lancer les tests automatisés + vérification du bundle dist/ et WebView2
+# 3. (Après modification de src/ ou src/styles/) Régénérer les bundles
+npm run build:app
+npm run build:styles
+
+# 4. Lancer les tests automatisés + vérification du bundle dist/ et WebView2
 npm test
 npm run build:dist
 npm run test:dist
 npm run verify:webview2
 
-# 4. Lancer l'application en local dans le navigateur (http://localhost:5173)
+# 5. Lancer l'application en local dans le navigateur (http://localhost:5173)
 npm start
 ```
 
@@ -113,6 +122,7 @@ Le dépôt [`inkfloworg/inkflow`](https://github.com/inkfloworg/inkflow) est pub
 
 ```text
 ├── index.html                   # Interface principale InkFlow
+├── src/styles/                  # Feuilles CSS modulaires (assemblées vers styles.css)
 ├── styles.css                   # Design responsive, thèmes clair/sombre, accélération GPU
 ├── src/                         # Modules sources découpés (assemblés vers app.js & dist/app.js)
 ├── app.js                       # Bundle front-end assemblé (triple-canvas, IndexedDB, PDF, Drive, Détente)
@@ -121,6 +131,7 @@ Le dépôt [`inkfloworg/inkflow`](https://github.com/inkfloworg/inkflow) est pub
 ├── src-tauri/                   # Projet Rust / Tauri v2 (compilation Windows .exe)
 ├── scripts/
 │   ├── build-app.js             # Assemblage modulaire src/ -> app.js
+│   ├── build-styles.js          # Assemblage CSS modulaire src/styles/ -> styles.css
 │   ├── prepare-dist.js          # Préparation & minification esbuild -> dist/
 │   ├── run-unit-tests.js        # Suite de tests unitaires & benchmarks de fluidité
 │   ├── verify-webview2-pdf-stylus.js

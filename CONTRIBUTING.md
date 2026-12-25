@@ -24,10 +24,11 @@ git checkout -b fix/correction-stylet
 
 ## 3. Vérifier avant de pousser ou de soumettre
 
-Si vous modifiez un module dans `src/`, régénérez d'abord `app.js`, puis vérifiez l'ensemble de la suite de tests (source et bundle production `dist/`) :
+Si vous modifiez un module dans `src/` ou une feuille dans `src/styles/`, régénérez d'abord `app.js` et `styles.css`, puis vérifiez l'ensemble de la suite de tests (source et bundle production `dist/`) :
 
 ```bash
 npm run build:app
+npm run build:styles
 npm test
 npm run build:dist
 npm run test:dist
@@ -43,4 +44,4 @@ npm run verify:webview2
 
 1. Poussez votre branche sur votre fork : `git push -u origin feat/ma-nouvelle-fonctionnalite`
 2. Ouvrez une **Pull Request** vers `main` sur `inkfloworg/inkflow` en remplissant le modèle fourni.
-3. Assurez-vous que le workflow **GitHub Actions CI** (`npm run build:app`, `npm test`, `npm run test:dist`, `npm run verify:webview2` et vérification Rust/Tauri si `src-tauri/` est touché) passe au vert.
+3. Assurez-vous que le workflow **GitHub Actions CI** (`npm run build:app`, `npm run build:styles`, `npm test`, `npm run test:dist`, `npm run verify:webview2` et vérification Rust/Tauri si `src-tauri/` est touché) passe au vert.

@@ -4,6 +4,8 @@
 
   const AUDIO_DB_NAME = 'PlumeStudioAudioDB';
   const AUDIO_DB_VERSION = 1;
+  const AUDIO_PLAYBACK_RATES = [1, 1.25, 1.5, 2];
+  const AUDIO_PLAYBACK_RATE_STORAGE_KEY = 'inkflow_audio_playback_rate';
 
   class AudioNoteStore {
     constructor() {
@@ -95,6 +97,57 @@
         }
       });
     }
+    async deleteByPageId(pageId) {
+      if (!pageId) return [];
+      const idsToDelete = new Set();
+      for (const [key, rec] of this.mem.entries()) {
+        if (rec && rec.pageId === pageId) {
+          idsToDelete.add(key);
+          this.mem.delete(key);
+        }
+      }
+      const db = await this.open();
+      if (db) {
+        const records = await new Promise((resolve) => {
+          try {
+            const store = db.transaction('clips', 'readonly').objectStore('clips');
+            let req;
+            try {
+              req = store.index('pageId').getAll(pageId);
+            } catch (_) {
+              req = store.getAll();
+            }
+            req.onsuccess = () => {
+              const rows = Array.isArray(req.result) ? req.result : [];
+              resolve(rows.filter((r) => r && r.pageId === pageId));
+            };
+            req.onerror = () => resolve([]);
+          } catch (_) {
+            resolve([]);
+          }
+        });
+        for (const rec of records) {
+          if (rec && rec.id) {
+            idsToDelete.add(rec.id);
+            this.mem.delete(rec.id);
+          }
+        }
+        if (idsToDelete.size > 0) {
+          await new Promise((resolve) => {
+            try {
+              const tx = db.transaction('clips', 'readwrite');
+              const store = tx.objectStore('clips');
+              for (const id of idsToDelete) store.delete(id);
+              tx.oncomplete = () => resolve();
+              tx.onerror = () => resolve();
+            } catch (_) {
+              resolve();
+            }
+          });
+        }
+      }
+      return Array.from(idsToDelete);
+    }
   }
 
   const audioNoteStore = new AudioNoteStore();
@@ -103,7 +156,76 @@
   let _audioChunks = [];
   let _audioRecStartTs = 0;
   let _audioRecTimerId = 0;
+  let _audioPlaybackRate = null;
+  let _audioNotesLastFocused = null;
   const _audioObjectUrls = new Map();
+  const _activeAudioPlayers = new Set();
+
+  function normalizeAudioPlaybackRate(rate) {
+    const num = Number(rate);
+    const match = AUDIO_PLAYBACK_RATES.find((r) => r === num);
+    return match !== undefined ? match : 1;
+  }
+
+  function formatAudioPlaybackRate(rate) {
+    const norm = normalizeAudioPlaybackRate(rate);
+    return `${String(norm).replace('.', ',')}×`;
+  }
+
+  function getAudioPlaybackRate() {
+    if (_audioPlaybackRate !== null) return _audioPlaybackRate;
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage.getItem) {
+        const saved = localStorage.getItem(AUDIO_PLAYBACK_RATE_STORAGE_KEY);
+        if (saved !== null) {
+          const parsed = Number(saved);
+          if (AUDIO_PLAYBACK_RATES.includes(parsed)) {
+            _audioPlaybackRate = parsed;
+            return parsed;
+          }
+        }
+      }
+    } catch (_) {}
+    _audioPlaybackRate = 1;
+    return 1;
+  }
+
+  function applyAudioPlaybackRateToPlayers(rate = getAudioPlaybackRate()) {
+    const norm = normalizeAudioPlaybackRate(rate);
+    for (const player of _activeAudioPlayers) {
+      if (player) {
+        try { player.playbackRate = norm; } catch (_) {}
+      }
+    }
+    if (typeof document !== 'undefined') {
+      const listEl = document.getElementById('audioNotesList');
+      if (listEl && typeof listEl.querySelectorAll === 'function') {
+        listEl.querySelectorAll('audio').forEach((el) => {
+          try { el.playbackRate = norm; } catch (_) {}
+        });
+      }
+      const modal = document.getElementById('audioNotesModal');
+      if (modal && typeof modal.querySelectorAll === 'function') {
+        modal.querySelectorAll('[data-audio-rate]').forEach((btn) => {
+          const isActive = Number(btn.dataset.audioRate) === norm;
+          if (btn.classList) btn.classList.toggle('active', isActive);
+          if (typeof btn.setAttribute === 'function') btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+        });
+      }
+    }
+  }
+
+  function setAudioPlaybackRate(rate) {
+    const next = normalizeAudioPlaybackRate(rate);
+    _audioPlaybackRate = next;
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage.setItem) {
+        localStorage.setItem(AUDIO_PLAYBACK_RATE_STORAGE_KEY, String(next));
+      }
+    } catch (_) {}
+    applyAudioPlaybackRateToPlayers(next);
+    return next;
+  }
 
   function formatAudioDuration(ms) {
     const totalSec = Math.max(0, Math.round((Number(ms) || 0) / 1000));
@@ -113,6 +235,10 @@
   }
 
   function revokeAllAudioObjectUrls() {
+    for (const player of _activeAudioPlayers) {
+      try { if (player && typeof player.pause === 'function') player.pause(); } catch (_) {}
+    }
+    _activeAudioPlayers.clear();
     for (const url of _audioObjectUrls.values()) {
       try { if (typeof URL !== 'undefined' && URL.revokeObjectURL) URL.revokeObjectURL(url); } catch (_) {}
     }
@@ -164,7 +290,37 @@
     await audioNoteStore.delete(clipId);
   }
 
+  async function deleteAudioNotesForPage(pageOrId) {
+    if (!pageOrId) return [];
+    const pageId = typeof pageOrId === 'string' ? pageOrId : pageOrId.id;
+    const explicitIds = (typeof pageOrId === 'object' && Array.isArray(pageOrId.audioNotes))
+      ? pageOrId.audioNotes.map((n) => n && n.id).filter(Boolean)
+      : [];
+    const removedIds = new Set();
+    if (pageId) {
+      const deletedByPage = await audioNoteStore.deleteByPageId(pageId);
+      for (const id of deletedByPage) removedIds.add(id);
+    }
+    for (const clipId of explicitIds) {
+      if (!removedIds.has(clipId)) {
+        await audioNoteStore.delete(clipId);
+        removedIds.add(clipId);
+      }
+    }
+    for (const clipId of removedIds) {
+      if (_audioObjectUrls.has(clipId)) {
+        try { if (typeof URL !== 'undefined' && URL.revokeObjectURL) URL.revokeObjectURL(_audioObjectUrls.get(clipId)); } catch (_) {}
+        _audioObjectUrls.delete(clipId);
+      }
+    }
+    return Array.from(removedIds);
+  }
+
   function stopAudioRecordingCleanup() {
+    if (_audioRecorder && _audioRecorder.state === 'recording') {
+      _audioRecorder.onstop = null;
+      try { _audioRecorder.stop(); } catch (_) {}
+    }
     if (_audioRecTimerId) {
       clearInterval(_audioRecTimerId);
       _audioRecTimerId = 0;
@@ -175,6 +331,15 @@
     }
     _audioRecorder = null;
     _audioChunks = [];
+    if (typeof document !== 'undefined') {
+      const btn = document.getElementById('btnAudioRecordToggle');
+      if (btn) {
+        if (btn.classList) btn.classList.remove('recording');
+        btn.textContent = '● Enregistrer un mémo';
+      }
+      const timerEl = document.getElementById('audioRecordTimer');
+      if (timerEl) timerEl.textContent = '00:00';
+    }
   }
 
   async function toggleAudioRecording() {
@@ -234,9 +399,30 @@
     }
   }
 
+  function closeAudioNotesModal() {
+    if (_audioRecorder && _audioRecorder.state === 'recording') {
+      try { _audioRecorder.stop(); } catch (_) { stopAudioRecordingCleanup(); }
+    }
+    revokeAllAudioObjectUrls();
+    if (typeof document !== 'undefined') {
+      const modal = document.getElementById('audioNotesModal');
+      if (modal && modal.classList) modal.classList.add('hidden');
+    }
+    const target = _audioNotesLastFocused;
+    _audioNotesLastFocused = null;
+    if (target && target.isConnected !== false && typeof target.focus === 'function') {
+      try { target.focus(); } catch (_) {}
+    }
+  }
+
   function ensureAudioNotesModal() {
     let modal = document.getElementById('audioNotesModal');
     if (modal) return modal;
+    const currentRate = getAudioPlaybackRate();
+    const speedButtonsHtml = AUDIO_PLAYBACK_RATES.map((rate) => {
+      const active = rate === currentRate;
+      return `<button type="button" class="audio-speed-btn${active ? ' active' : ''}" data-audio-rate="${rate}" aria-pressed="${active ? 'true' : 'false'}">${formatAudioPlaybackRate(rate)}</button>`;
+    }).join('');
     modal = document.createElement('div');
     modal.id = 'audioNotesModal';
     modal.className = 'modal-backdrop hidden';
@@ -253,27 +439,32 @@
           <button type="button" class="primary-btn audio-rec-btn" id="btnAudioRecordToggle">● Enregistrer un mémo</button>
           <span class="audio-rec-timer" id="audioRecordTimer">00:00</span>
         </div>
+        <div class="audio-speed-bar" role="group" aria-label="Vitesse de lecture">
+          <span class="audio-speed-label">Vitesse</span>
+          <div class="audio-speed-buttons">${speedButtonsHtml}</div>
+        </div>
         <div class="audio-notes-list" id="audioNotesList"></div>
       </div>
     `;
     document.body.appendChild(modal);
 
-    const closeModal = () => {
-      if (_audioRecorder && _audioRecorder.state === 'recording') {
-        try { _audioRecorder.stop(); } catch (_) { stopAudioRecordingCleanup(); }
-      }
-      revokeAllAudioObjectUrls();
-      modal.classList.add('hidden');
-    };
     modal.addEventListener('click', (e) => {
-      if (e.target === modal) closeModal();
+      if (e.target === modal) {
+        closeAudioNotesModal();
+        return;
+      }
+      const rateBtn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-audio-rate]') : null;
+      if (rateBtn) {
+        setAudioPlaybackRate(Number(rateBtn.dataset.audioRate));
+      }
     });
-    modal.querySelector('#btnCloseAudioNotesModal').addEventListener('click', closeModal);
+    modal.querySelector('#btnCloseAudioNotesModal').addEventListener('click', closeAudioNotesModal);
     modal.querySelector('#btnAudioRecordToggle').addEventListener('click', toggleAudioRecording);
     return modal;
   }
 
   async function renderAudioNotesList() {
+    _activeAudioPlayers.clear();
     const listEl = document.getElementById('audioNotesList');
     if (!listEl) return;
     const page = getActivePage();
@@ -282,21 +473,24 @@
       listEl.innerHTML = '<div class="audio-notes-empty">Aucun mémo vocal sur cette page.</div>';
       return;
     }
-    listEl.innerHTML = notes.map((n) => `
+    listEl.innerHTML = notes.map((n) => {
+      const labelTitle = escapeHtml(n.title || 'Mémo vocal');
+      return `
       <div class="audio-note-row" data-audio-id="${escapeHtml(n.id)}">
         <div class="audio-note-head">
-          <span class="audio-note-title">${escapeHtml(n.title || 'Mémo vocal')}</span>
+          <span class="audio-note-title">${labelTitle}</span>
           <span class="audio-note-meta">${formatAudioDuration(n.durationMs)}</span>
           <div class="audio-note-actions">
-            <button type="button" class="icon-btn-tiny" data-audio-act="play" title="Charger et écouter">▶</button>
-            <button type="button" class="icon-btn-tiny" data-audio-act="rename" title="Renommer">✎</button>
-            <button type="button" class="icon-btn-tiny" data-audio-act="download" title="Télécharger">⬇</button>
-            <button type="button" class="icon-btn-tiny danger" data-audio-act="delete" title="Supprimer">✕</button>
+            <button type="button" class="icon-btn-tiny" data-audio-act="play" title="Charger et écouter" aria-label="Écouter ${labelTitle}">▶</button>
+            <button type="button" class="icon-btn-tiny" data-audio-act="rename" title="Renommer" aria-label="Renommer ${labelTitle}">✎</button>
+            <button type="button" class="icon-btn-tiny" data-audio-act="download" title="Télécharger" aria-label="Télécharger ${labelTitle}">⬇</button>
+            <button type="button" class="icon-btn-tiny danger" data-audio-act="delete" title="Supprimer" aria-label="Supprimer ${labelTitle}">✕</button>
           </div>
         </div>
         <div class="audio-note-player-slot"></div>
       </div>
-    `).join('');
+    `;
+    }).join('');
 
     listEl.querySelectorAll('.audio-note-row').forEach((row) => {
       const clipId = row.dataset.audioId;
@@ -320,7 +514,22 @@
             url = URL.createObjectURL(blob);
             _audioObjectUrls.set(clipId, url);
           }
-          slot.innerHTML = `<audio controls autoplay src="${url}" style="width:100%;height:32px;margin-top:6px;"></audio>`;
+          const audioEl = document.createElement('audio');
+          audioEl.controls = true;
+          audioEl.autoplay = true;
+          audioEl.src = url;
+          audioEl.className = 'audio-note-player';
+          const syncRate = () => {
+            try { audioEl.playbackRate = getAudioPlaybackRate(); } catch (_) {}
+          };
+          syncRate();
+          if (typeof audioEl.addEventListener === 'function') {
+            audioEl.addEventListener('loadedmetadata', syncRate);
+            audioEl.addEventListener('play', syncRate);
+          }
+          _activeAudioPlayers.add(audioEl);
+          slot.innerHTML = '';
+          slot.appendChild(audioEl);
         } else if (act === 'rename') {
           if (typeof openRenameModal === 'function') {
             openRenameModal('Renommer le mémo vocal', note.title, (val) => {
@@ -344,19 +553,41 @@
   }
 
   function openAudioNotesModal() {
+    if (typeof document !== 'undefined' && document.activeElement && document.activeElement !== document.body) {
+      _audioNotesLastFocused = document.activeElement;
+    } else {
+      _audioNotesLastFocused = null;
+    }
     const modal = ensureAudioNotesModal();
     const page = getActivePage();
     const titleEl = modal.querySelector('#audioNotesModalTitle');
     if (titleEl && page) titleEl.textContent = `Mémos vocaux — ${page.title || 'Page'}`;
+    applyAudioPlaybackRateToPlayers(getAudioPlaybackRate());
     modal.classList.remove('hidden');
     renderAudioNotesList();
+    const recBtn = modal.querySelector('#btnAudioRecordToggle');
+    if (recBtn && typeof recBtn.focus === 'function') {
+      setTimeout(() => { try { recBtn.focus(); } catch (_) {} }, 20);
+    }
   }
 
+  let _audioEscapeBound = false;
   function initAudioNotes() {
     const btn = document.getElementById('btnOpenAudioNotes');
     if (btn && !btn._inkflowBound) {
       btn._inkflowBound = true;
       btn.addEventListener('click', openAudioNotesModal);
+    }
+    if (typeof document !== 'undefined' && !_audioEscapeBound) {
+      _audioEscapeBound = true;
+      document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        const modal = document.getElementById('audioNotesModal');
+        if (modal && modal.classList && !modal.classList.contains('hidden')) {
+          if (typeof e.preventDefault === 'function') e.preventDefault();
+          closeAudioNotesModal();
+        }
+      });
     }
   }
 

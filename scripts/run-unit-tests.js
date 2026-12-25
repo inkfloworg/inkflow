@@ -6014,6 +6014,132 @@ async function runTests() {
     }
   });
 
+  await runStep('Test nettoyage mémos vocaux, vitesse audio, recherche enrichie (filtres, surbrillance, fiches, purge cache PDF)', async () => {
+    const nb1Res = await api.createNotebookProgrammatically('Chimie Organique', 'grid', '#0284c7');
+    const nb1 = nb1Res.notebook;
+    const p1 = nb1Res.firstPage;
+    const nb2Res = await api.createNotebookProgrammatically('Thermodynamique', 'lined', '#7c3aed');
+    const nb2 = nb2Res.notebook;
+    const p2Nb2 = nb2Res.firstPage;
+    api.selectNotebook(nb1.id, p1.id);
+    const p2 = await api.addNewPageToActiveNotebook();
+    const createdCardId = `fc_search_test_${Date.now()}`;
+    const originalCards = api.flashcardStore.cards.slice();
+
+    try {
+      // 1. Nettoyage complet des mémos vocaux à la suppression d'une page puis d'un cahier
+      const clipPageDel = await api.addAudioNoteClip(p2.id, new Uint8Array([9, 8, 7]), { title: 'Audio page supprimee', durationMs: 12000 });
+      const clipNbDel = await api.addAudioNoteClip(p1.id, new Uint8Array([6, 5, 4, 3]), { title: 'Audio cahier supprime', durationMs: 18000 });
+      assert.ok(await api.getAudioNoteClip(clipPageDel.id), 'Clip page présent avant suppression');
+      assert.ok(await api.getAudioNoteClip(clipNbDel.id), 'Clip cahier présent avant suppression');
+
+      const delPageOk = await api.deletePageById(p2.id);
+      assert.equal(delPageOk, true, 'La suppression de p2 doit réussir');
+      assert.equal(await api.getAudioNoteClip(clipPageDel.id), null, 'Le clip audio de la page supprimée doit être effacé');
+
+      // 2. Modale mémos vocaux : fermeture via Échap
+      api.openAudioNotesModal();
+      const audioModal = sandbox.document.getElementById('audioNotesModal');
+      assert.equal(audioModal.classList.contains('hidden'), false, 'Modale audio ouverte');
+      const docKeydown = sandbox.__documentListeners.keydown || [];
+      let escapedPrevented = false;
+      for (const fn of docKeydown) fn({ key: 'Escape', preventDefault: () => { escapedPrevented = true; } });
+      assert.equal(escapedPrevented, true, 'Échap intercepté pour fermer la modale audio');
+      assert.equal(audioModal.classList.contains('hidden'), true, 'Modale audio fermée via Échap');
+
+      // 3. Vitesse de lecture audio (validation + persistance localStorage)
+      assert.equal(api.getAudioPlaybackRate(), 1);
+      assert.equal(api.setAudioPlaybackRate(1.5), 1.5);
+      assert.equal(api.getAudioPlaybackRate(), 1.5);
+      assert.equal(api.setAudioPlaybackRate(99), 1, 'Une vitesse invalide retombe sur 1×');
+      const memStorageData = new Map();
+      const memStorage = {
+        getItem: (k) => (memStorageData.has(k) ? memStorageData.get(k) : null),
+        setItem: (k, v) => { memStorageData.set(k, String(v)); }
+      };
+      const rateSbA = createAppSandbox(memStorage);
+      assert.equal(rateSbA.__plumeStudioApi.setAudioPlaybackRate(2), 2);
+      const rateSbB = createAppSandbox(memStorage);
+      assert.equal(rateSbB.__plumeStudioApi.getAudioPlaybackRate(), 2, 'La vitesse audio doit persister via localStorage');
+
+      // 4. Surbrillance insensible aux accents + échappement HTML (XSS)
+      assert.equal(
+        api.highlightSearchMatchHtml('Équation de Dirac', 'equation'),
+        '<mark class="global-search-mark">Équation</mark> de Dirac'
+      );
+      const safeHtml = api.highlightSearchMatchHtml('<script>alert("x")</script> cours', 'cours');
+      assert.equal(safeHtml.includes('<script>'), false, 'Balises HTML échappées');
+      assert.equal(safeHtml.includes('&lt;script&gt;'), true);
+      assert.equal(safeHtml.includes('<mark class="global-search-mark">cours</mark>'), true);
+
+      // 5. Filtres rapides (#tag, @audio, pdf:, fiche:) + recherche dans les fiches de révision
+      api.setPageTags(p1.id, ['#Synthese']);
+      const clipFilter = await api.addAudioNoteClip(p1.id, new Uint8Array([1, 2]), { title: 'Oral mecanisme SN2', durationMs: 5000 });
+      p2Nb2.pdfId = 'pdf_search_cache_test';
+      p2Nb2.pdfPageNumber = 3;
+      api.setGlobalSearchPdfTextCacheEntry('pdf_search_cache_test', 3, 'Entropie statistique de Boltzmann');
+
+      api.flashcardStore.cards.push({
+        id: createdCardId,
+        kind: 'qa',
+        notebookId: nb2.id,
+        pageId: p2Nb2.id,
+        notebookTitle: nb2.title,
+        backText: 'Second principe : entropie croissante',
+        createdAt: Date.now(),
+        srs: api.createFlashcardSrs()
+      });
+
+      assert.ok(api.runGlobalSearch('#synthese').some((r) => r.type === 'tag' && r.pageId === p1.id), 'Filtre #tag');
+      assert.ok(api.runGlobalSearch('@audio').some((r) => r.type === 'audio' && r.pageId === p1.id), 'Filtre @audio nu');
+      assert.ok(api.runGlobalSearch('@audio sn2').some((r) => r.type === 'audio' && r.pageId === p1.id), 'Filtre @audio ciblé');
+      assert.ok(api.runGlobalSearch('pdf: boltzmann').some((r) => r.type === 'pdf' && r.pageId === p2Nb2.id), 'Filtre pdf:');
+      assert.ok(api.runGlobalSearch('pdf:').some((r) => r.type === 'pdf' && r.pageId === p2Nb2.id), 'Filtre pdf: nu');
+      assert.ok(api.runGlobalSearch('entropie').some((r) => r.type === 'flashcard' && r.flashcardId === createdCardId), 'Fiche trouvée sans préfixe');
+      assert.ok(api.runGlobalSearch('fiche: croissante').some((r) => r.type === 'flashcard' && r.flashcardId === createdCardId), 'Filtre fiche:');
+
+      // 6. Navigation directe (cahier cible + page cible)
+      const nb2P2 = await (async () => {
+        api.selectNotebook(nb2.id, p2Nb2.id);
+        return api.addNewPageToActiveNotebook();
+      })();
+      api.selectNotebook(nb1.id, p1.id);
+      const st = api.getState();
+      api.navigateToSearchResult({ type: 'page', notebookId: nb2.id, pageId: nb2P2.id });
+      assert.equal(st.activeNotebookId, nb2.id, 'Cahier cible sélectionné');
+      assert.equal(st.activePageId, nb2P2.id, 'Page cible sélectionnée directement');
+      api.navigateToSearchResult({ type: 'page', notebookId: nb2.id, pageId: p2Nb2.id });
+      assert.equal(st.activePageId, p2Nb2.id, 'Changement de page dans le même cahier');
+
+      // 7. Purge du cache texte PDF via destroyPdfDocumentResources et cleanupAppResources
+      api.setGlobalSearchPdfTextCacheEntry('pdf_search_cache_test', 3, 'Entropie statistique de Boltzmann');
+      assert.equal(api.runGlobalSearch('pdf: boltzmann').some((r) => r.pageId === p2Nb2.id), true, 'Cache texte PDF présent avant destruction du PDF');
+      await api.destroyPdfDocumentResources('pdf_search_cache_test', false);
+      assert.equal(api.runGlobalSearch('pdf: boltzmann').some((r) => r.pageId === p2Nb2.id), false, 'Cache texte PDF purgé lors de la destruction du PDF');
+
+      api.setGlobalSearchPdfTextCacheEntry('pdf_cleanup_test', 1, 'Terme ephemerique');
+      p2Nb2.pdfId = 'pdf_cleanup_test';
+      p2Nb2.pdfPageNumber = 1;
+      assert.equal(api.runGlobalSearch('ephemerique').length > 0, true);
+      await api.cleanupAppResources();
+      assert.equal(api.runGlobalSearch('ephemerique').length, 0, 'Cache texte PDF purgé par cleanupAppResources');
+      p2Nb2.pdfId = null;
+
+      // 8. Suppression du cahier nb1 : tous ses clips audio doivent disparaître
+      await api.deleteNotebookById(nb1.id);
+      assert.equal(await api.getAudioNoteClip(clipNbDel.id), null, 'Le clip audio du cahier supprimé doit être effacé');
+      assert.equal(await api.getAudioNoteClip(clipFilter.id), null, 'Tous les clips du cahier supprimé doivent être effacés');
+
+      return 'Nettoyage audio page/cahier, fermeture Échap, vitesse 1×-2× persistée, surbrillance XSS-safe, filtres rapides, fiches et purge cache PDF vérifiés.';
+    } finally {
+      api.flashcardStore.cards = originalCards;
+      api.clearGlobalSearchPdfTextCache();
+      api.setAudioPlaybackRate(1);
+      if (api.getState().notebooks.some((n) => n.id === nb1.id)) await api.deleteNotebookById(nb1.id);
+      if (api.getState().notebooks.some((n) => n.id === nb2.id)) await api.deleteNotebookById(nb2.id);
+    }
+  });
+
   console.log('======================================================================');
   console.log(`🎉 TOUS LES TESTS UNITAIRES SONT PASSÉS AVEC SUCCÈS (${results.length}/${results.length})`);
   console.log('======================================================================');

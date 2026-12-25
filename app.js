@@ -9117,6 +9117,9 @@
     if (typeof clearPdfOutlineAndLinksCache === 'function') {
       clearPdfOutlineAndLinksCache(pdfId);
     }
+    if (typeof clearGlobalSearchPdfTextCache === 'function') {
+      clearGlobalSearchPdfTextCache(pdfId);
+    }
 
     if (pdfDocInstanceCache.has(pdfId)) {
       const docPromise = pdfDocInstanceCache.get(pdfId);
@@ -19655,6 +19658,7 @@
     if (state.activePageId === pageId) state.activePageId = pages[0].id;
 
     await db.deletePage(pageId);
+    if (typeof deleteAudioNotesForPage === 'function') await deleteAudioNotesForPage(deletedPage || pageId);
     if (deletedPage && deletedPage.pdfId) {
       const cacheKey = `${deletedPage.pdfId}_${deletedPage.pdfPageNumber}`;
       const entry = pdfRenderedCanvasCache.get(cacheKey);
@@ -19714,6 +19718,11 @@
     if (pendingSaves.length) await Promise.allSettled(pendingSaves);
 
     await db.deleteNotebook(nbId, keepPdfIds);
+    if (typeof deleteAudioNotesForPage === 'function') {
+      for (const p of deletedPages) {
+        await deleteAudioNotesForPage(p);
+      }
+    }
     if (state.activeNotebookId === nbId) {
       const nextNb = state.notebooks.find((n) => !n.trashedAt) || state.notebooks[0];
       selectNotebook(nextNb.id);
@@ -24497,6 +24506,9 @@
   async function cleanupAppResources() {
     cleanupTransientInteractionState(false);
     releaseToolbarGlassRenderer();
+    if (typeof stopAudioRecordingCleanup === 'function') stopAudioRecordingCleanup();
+    if (typeof revokeAllAudioObjectUrls === 'function') revokeAllAudioObjectUrls();
+    if (typeof clearGlobalSearchPdfTextCache === 'function') clearGlobalSearchPdfTextCache();
     if (zoomSettleTimer) {
       clearTimeout(zoomSettleTimer);
       zoomSettleTimer = null;
@@ -40480,6 +40492,10 @@
       setPageTags,
       normalizePageTagsList,
       runGlobalSearch,
+      highlightSearchMatchHtml,
+      navigateToSearchResult,
+      clearGlobalSearchPdfTextCache,
+      setGlobalSearchPdfTextCacheEntry,
       openGlobalSearchModal,
       closeGlobalSearchModal,
       openShortcutsHelpModal,
@@ -40487,6 +40503,12 @@
       addAudioNoteClip,
       getAudioNoteClip,
       deleteAudioNoteClip,
+      deleteAudioNotesForPage,
+      openAudioNotesModal,
+      closeAudioNotesModal,
+      getAudioPlaybackRate,
+      setAudioPlaybackRate,
+      getAudioPlaybackRates: () => AUDIO_PLAYBACK_RATES,
       formatAudioDuration,
       isDetenteGamesLoaded: () => Boolean(_detenteGamesModule),
       openPageLinkPicker,
@@ -44661,6 +44683,24 @@
   const _pdfSearchTextCache = new Map();
   let _globalSearchResults = [];
   let _globalSearchSelectedIdx = 0;
+  let _globalSearchLastQuery = '';
+  let _globalSearchLastFocused = null;
+
+  function clearGlobalSearchPdfTextCache(pdfId = null) {
+    if (!pdfId) {
+      _pdfSearchTextCache.clear();
+      return;
+    }
+    const prefix = `${pdfId}:`;
+    for (const key of Array.from(_pdfSearchTextCache.keys())) {
+      if (key.startsWith(prefix)) _pdfSearchTextCache.delete(key);
+    }
+  }
+
+  function setGlobalSearchPdfTextCacheEntry(pdfId, pageNumber = 1, text = '') {
+    if (!pdfId) return;
+    _pdfSearchTextCache.set(`${pdfId}:${pageNumber}`, String(text || ''));
+  }
 
   function normalizeSearchText(str) {
     return String(str || '')
@@ -44669,29 +44709,117 @@
       .replace(/[\u0300-\u036f]/g, '');
   }
 
+  function buildNormalizedIndexMap(str) {
+    const source = String(str || '');
+    let normalized = '';
+    const ranges = [];
+    let i = 0;
+    while (i < source.length) {
+      const cp = source.codePointAt(i);
+      const charLen = cp > 0xffff ? 2 : 1;
+      const start = i;
+      let end = i + charLen;
+      while (end < source.length) {
+        const nextCp = source.codePointAt(end);
+        const nextChar = String.fromCodePoint(nextCp);
+        if (/^[\u0300-\u036f]$/.test(nextChar)) {
+          end += nextCp > 0xffff ? 2 : 1;
+        } else {
+          break;
+        }
+      }
+      const chunkNorm = source.slice(start, end)
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+      for (let k = 0; k < chunkNorm.length; k++) {
+        normalized += chunkNorm[k];
+        ranges.push([start, end]);
+      }
+      i = end;
+    }
+    return { normalized, ranges };
+  }
+
+  function parseGlobalSearchQuery(rawQuery) {
+    const query = String(rawQuery || '').trim();
+    if (!query) return { scope: 'all', needle: '', rawNeedle: '' };
+    if (query.startsWith('#')) {
+      const rawNeedle = query.slice(1).trim();
+      return { scope: 'tag', needle: normalizeSearchText(rawNeedle), rawNeedle };
+    }
+    const audioMatch = query.match(/^(?:@audio\b|audio:)\s*(.*)$/i);
+    if (audioMatch) {
+      const rawNeedle = audioMatch[1].trim();
+      return { scope: 'audio', needle: normalizeSearchText(rawNeedle), rawNeedle };
+    }
+    const pdfMatch = query.match(/^pdf:\s*(.*)$/i);
+    if (pdfMatch) {
+      const rawNeedle = pdfMatch[1].trim();
+      return { scope: 'pdf', needle: normalizeSearchText(rawNeedle), rawNeedle };
+    }
+    const fcMatch = query.match(/^(?:@fiche\b|fiche:)\s*(.*)$/i);
+    if (fcMatch) {
+      const rawNeedle = fcMatch[1].trim();
+      return { scope: 'flashcard', needle: normalizeSearchText(rawNeedle), rawNeedle };
+    }
+    return { scope: 'all', needle: normalizeSearchText(query), rawNeedle: query };
+  }
+
+  function highlightSearchMatchHtml(text, rawNeedle) {
+    const source = String(text || '');
+    const needle = normalizeSearchText(rawNeedle);
+    if (!needle || !source) return escapeHtml(source);
+    const { normalized, ranges } = buildNormalizedIndexMap(source);
+    let out = '';
+    let cursor = 0;
+    let searchFrom = 0;
+    let matches = 0;
+    while (matches < 6 && searchFrom <= normalized.length - needle.length) {
+      const idx = normalized.indexOf(needle, searchFrom);
+      if (idx < 0) break;
+      const origStart = ranges[idx][0];
+      const origEnd = ranges[idx + needle.length - 1][1];
+      if (origStart >= cursor) {
+        out += escapeHtml(source.slice(cursor, origStart));
+        out += `<mark class="global-search-mark">${escapeHtml(source.slice(origStart, origEnd))}</mark>`;
+        cursor = origEnd;
+        matches++;
+      }
+      searchFrom = idx + needle.length;
+    }
+    out += escapeHtml(source.slice(cursor));
+    return out;
+  }
+
   function buildSearchSnippet(text, queryNorm, maxLen = 78) {
     const clean = String(text || '').replace(/\s+/g, ' ').trim();
     if (!clean) return '';
-    const norm = normalizeSearchText(clean);
-    const idx = norm.indexOf(queryNorm);
+    if (!queryNorm) return clean.slice(0, maxLen) + (clean.length > maxLen ? '…' : '');
+    const { normalized, ranges } = buildNormalizedIndexMap(clean);
+    const idx = normalized.indexOf(queryNorm);
     if (idx < 0) return clean.slice(0, maxLen) + (clean.length > maxLen ? '…' : '');
-    const start = Math.max(0, idx - 24);
-    const end = Math.min(clean.length, idx + queryNorm.length + 42);
+    const origStart = ranges[idx][0];
+    const origEnd = ranges[idx + queryNorm.length - 1][1];
+    const start = Math.max(0, origStart - 24);
+    const end = Math.min(clean.length, origEnd + 42);
     return (start > 0 ? '…' : '') + clean.slice(start, end) + (end < clean.length ? '…' : '');
   }
 
   function runGlobalSearch(rawQuery) {
-    const query = String(rawQuery || '').trim();
-    const qNorm = normalizeSearchText(query);
-    const tagOnly = qNorm.startsWith('#') ? qNorm.slice(1) : '';
+    const parsed = parseGlobalSearchQuery(rawQuery);
+    const { scope, needle: qNorm } = parsed;
     const results = [];
     const nbById = new Map();
+    const rawNbById = new Map();
     for (const nb of (state.notebooks || [])) {
-      if (nb && !nb.trashedAt) nbById.set(nb.id, nb);
+      if (!nb) continue;
+      rawNbById.set(nb.id, nb);
+      if (!nb.trashedAt) nbById.set(nb.id, nb);
     }
 
     const allPages = getAllWorkspacePages();
-    if (!qNorm) {
+    if (scope === 'all' && !qNorm) {
       // Sans requête : afficher les cahiers récents et pages avec signets
       for (const p of allPages) {
         if (!p.bookmarked) continue;
@@ -44723,7 +44851,7 @@
     }
 
     // 1. Cahiers
-    if (!tagOnly) {
+    if (scope === 'all') {
       for (const nb of nbById.values()) {
         const titleNorm = normalizeSearchText(nb.title);
         if (titleNorm.includes(qNorm)) {
@@ -44742,94 +44870,183 @@
     }
 
     // 2. Pages (titres, étiquettes, cartes texte / LaTeX, mémos vocaux, texte PDF en cache)
-    for (const p of allPages) {
-      const nb = nbById.get(p.notebookId);
-      if (!nb) continue;
-      const nbLabel = nb.title || 'Cahier';
+    if (scope !== 'flashcard') {
+      for (const p of allPages) {
+        const nb = nbById.get(p.notebookId);
+        if (!nb) continue;
+        const nbLabel = nb.title || 'Cahier';
 
-      // Tags
-      if (Array.isArray(p.tags) && p.tags.length > 0) {
-        const needle = tagOnly || qNorm;
-        const matchedTag = p.tags.find((t) => normalizeSearchText(t).includes(needle));
-        if (matchedTag) {
-          results.push({
-            type: 'tag',
-            badge: `#${matchedTag}`,
-            title: p.title || 'Page',
-            subtitle: nbLabel,
-            notebookId: nb.id,
-            pageId: p.id,
-            score: matchedTag === needle ? 98 : 88
-          });
-          if (tagOnly) continue;
-        }
-      }
-      if (tagOnly) continue;
-
-      // Titre de page
-      const pTitleNorm = normalizeSearchText(p.title);
-      if (pTitleNorm.includes(qNorm)) {
-        results.push({
-          type: 'page',
-          badge: '📄 Page',
-          title: p.title || 'Page',
-          subtitle: nbLabel,
-          notebookId: nb.id,
-          pageId: p.id,
-          score: pTitleNorm.startsWith(qNorm) ? 92 : 78
-        });
-      }
-
-      // Cartes texte & LaTeX
-      const texts = Array.isArray(p.textObjects) ? p.textObjects : (Array.isArray(p.texts) ? p.texts : []);
-      for (const t of texts) {
-        const body = t.text || t.latex || t.content || '';
-        if (!body) continue;
-        if (normalizeSearchText(body).includes(qNorm)) {
-          results.push({
-            type: t.isLatex ? 'latex' : 'text',
-            badge: t.isLatex ? '∑ LaTeX' : 'T Texte',
-            title: buildSearchSnippet(body, qNorm),
-            subtitle: `${nbLabel} › ${p.title || 'Page'}`,
-            notebookId: nb.id,
-            pageId: p.id,
-            score: 82
-          });
-          break;
-        }
-      }
-
-      // Mémos vocaux
-      if (Array.isArray(p.audioNotes)) {
-        for (const note of p.audioNotes) {
-          if (normalizeSearchText(note.title).includes(qNorm)) {
+        // Tags
+        if ((scope === 'all' || scope === 'tag') && Array.isArray(p.tags) && p.tags.length > 0) {
+          if (scope === 'tag' && !qNorm) {
             results.push({
-              type: 'audio',
-              badge: '🎙 Audio',
-              title: note.title || 'Mémo vocal',
+              type: 'tag',
+              badge: `#${p.tags[0]}`,
+              title: p.title || 'Page',
+              subtitle: nbLabel,
+              notebookId: nb.id,
+              pageId: p.id,
+              score: 90
+            });
+          } else {
+            const matchedTag = p.tags.find((t) => normalizeSearchText(t).includes(qNorm));
+            if (matchedTag) {
+              results.push({
+                type: 'tag',
+                badge: `#${matchedTag}`,
+                title: p.title || 'Page',
+                subtitle: nbLabel,
+                notebookId: nb.id,
+                pageId: p.id,
+                score: normalizeSearchText(matchedTag) === qNorm ? 98 : 88
+              });
+            }
+          }
+          if (scope === 'tag') continue;
+        }
+        if (scope === 'tag') continue;
+
+        // Titre de page
+        if (scope === 'all') {
+          const pTitleNorm = normalizeSearchText(p.title);
+          if (pTitleNorm.includes(qNorm)) {
+            results.push({
+              type: 'page',
+              badge: '📄 Page',
+              title: p.title || 'Page',
+              subtitle: nbLabel,
+              notebookId: nb.id,
+              pageId: p.id,
+              score: pTitleNorm.startsWith(qNorm) ? 92 : 78
+            });
+          }
+
+          // Cartes texte & LaTeX
+          const texts = Array.isArray(p.textObjects) ? p.textObjects : (Array.isArray(p.texts) ? p.texts : []);
+          for (const t of texts) {
+            const body = t.text || t.latex || t.content || '';
+            if (!body) continue;
+            if (normalizeSearchText(body).includes(qNorm)) {
+              results.push({
+                type: t.isLatex ? 'latex' : 'text',
+                badge: t.isLatex ? '∑ LaTeX' : 'T Texte',
+                title: buildSearchSnippet(body, qNorm),
+                subtitle: `${nbLabel} › ${p.title || 'Page'}`,
+                notebookId: nb.id,
+                pageId: p.id,
+                score: 82
+              });
+              break;
+            }
+          }
+        }
+
+        // Mémos vocaux
+        if ((scope === 'all' || scope === 'audio') && Array.isArray(p.audioNotes)) {
+          for (const note of p.audioNotes) {
+            if (!note) continue;
+            const noteTitle = note.title || 'Mémo vocal';
+            if ((scope === 'audio' && !qNorm) || normalizeSearchText(noteTitle).includes(qNorm)) {
+              results.push({
+                type: 'audio',
+                badge: '🎙 Audio',
+                title: noteTitle,
+                subtitle: `${nbLabel} › ${p.title || 'Page'}`,
+                notebookId: nb.id,
+                pageId: p.id,
+                score: scope === 'audio' ? 86 : 76
+              });
+              if (scope === 'all') break;
+            }
+          }
+        }
+        if (scope === 'audio') continue;
+
+        // Texte PDF déjà extrait en cache (ou liste des pages PDF sous filtre `pdf:`)
+        if ((scope === 'all' || scope === 'pdf') && p.pdfId) {
+          const pageNum = p.pdfPageNumber || 1;
+          const cacheKey = `${p.pdfId}:${pageNum}`;
+          const cachedText = _pdfSearchTextCache.get(cacheKey);
+          if (scope === 'pdf') {
+            if (!qNorm) {
+              results.push({
+                type: 'pdf',
+                badge: `PDF p.${pageNum}`,
+                title: p.title || 'Page PDF',
+                subtitle: nbLabel,
+                notebookId: nb.id,
+                pageId: p.id,
+                score: 80
+              });
+            } else if (cachedText && normalizeSearchText(cachedText).includes(qNorm)) {
+              results.push({
+                type: 'pdf',
+                badge: `PDF p.${pageNum}`,
+                title: buildSearchSnippet(cachedText, qNorm),
+                subtitle: `${nbLabel} › ${p.title || 'Page'}`,
+                notebookId: nb.id,
+                pageId: p.id,
+                score: 86
+              });
+            } else if (normalizeSearchText(p.title).includes(qNorm) || normalizeSearchText(nbLabel).includes(qNorm)) {
+              results.push({
+                type: 'pdf',
+                badge: `PDF p.${pageNum}`,
+                title: p.title || 'Page PDF',
+                subtitle: nbLabel,
+                notebookId: nb.id,
+                pageId: p.id,
+                score: 74
+              });
+            }
+          } else if (cachedText && normalizeSearchText(cachedText).includes(qNorm)) {
+            results.push({
+              type: 'pdf',
+              badge: `PDF p.${pageNum}`,
+              title: buildSearchSnippet(cachedText, qNorm),
               subtitle: `${nbLabel} › ${p.title || 'Page'}`,
               notebookId: nb.id,
               pageId: p.id,
-              score: 76
+              score: 74
             });
-            break;
           }
         }
       }
+    }
 
-      // Texte PDF déjà extrait en cache
-      if (p.pdfId) {
-        const cacheKey = `${p.pdfId}:${p.pdfPageNumber || 1}`;
-        const cachedText = _pdfSearchTextCache.get(cacheKey);
-        if (cachedText && normalizeSearchText(cachedText).includes(qNorm)) {
+    // 3. Fiches de révision
+    if (scope === 'all' || scope === 'flashcard') {
+      const cards = (typeof flashcardStore !== 'undefined' && Array.isArray(flashcardStore.cards))
+        ? flashcardStore.cards
+        : [];
+      for (const card of cards) {
+        if (!card || !card.id) continue;
+        const rawNb = card.notebookId ? rawNbById.get(card.notebookId) : null;
+        if (rawNb && rawNb.trashedAt) continue;
+        const nbLabel = (rawNb && rawNb.title) || card.notebookTitle || 'Cahier';
+        const srcPage = (card.pageId && typeof findWorkspacePageById === 'function') ? findWorkspacePageById(card.pageId) : null;
+        const pageTitle = srcPage ? (srcPage.title || 'Page') : '';
+        const backText = String(card.backText || '').trim();
+        let score = 0;
+        if (scope === 'flashcard' && !qNorm) {
+          score = 80;
+        } else if (backText && normalizeSearchText(backText).includes(qNorm)) {
+          score = scope === 'flashcard' ? 90 : 84;
+        } else if (pageTitle && normalizeSearchText(pageTitle).includes(qNorm)) {
+          score = 73;
+        } else if (normalizeSearchText(nbLabel).includes(qNorm)) {
+          score = scope === 'flashcard' ? 76 : 70;
+        }
+        if (score > 0) {
           results.push({
-            type: 'pdf',
-            badge: `PDF p.${p.pdfPageNumber || 1}`,
-            title: buildSearchSnippet(cachedText, qNorm),
-            subtitle: `${nbLabel} › ${p.title || 'Page'}`,
-            notebookId: nb.id,
-            pageId: p.id,
-            score: 74
+            type: 'flashcard',
+            badge: card.kind === 'qa' ? '🃏 Fiche Q/R' : '🃏 Fiche',
+            title: backText ? buildSearchSnippet(backText, qNorm) : (pageTitle || nbLabel || 'Fiche de révision'),
+            subtitle: pageTitle ? `${nbLabel} › ${pageTitle}` : nbLabel,
+            notebookId: card.notebookId || null,
+            pageId: card.pageId || null,
+            flashcardId: card.id,
+            score
           });
         }
       }
@@ -44863,12 +45080,15 @@
 
   function navigateToSearchResult(item) {
     if (!item) return;
-    closeGlobalSearchModal();
+    closeGlobalSearchModal({ restoreFocus: false });
     if (state.detentePageOpen && typeof closeDetentePage === 'function') closeDetentePage();
-    if (item.notebookId && item.notebookId !== state.activeNotebookId && typeof selectNotebook === 'function') {
-      selectNotebook(item.notebookId);
+    if (item.type === 'flashcard') {
+      if (typeof openFlashcardsPanel === 'function') openFlashcardsPanel(item.notebookId || null);
+      return;
     }
-    if (item.pageId && typeof selectPage === 'function') {
+    if (item.notebookId && item.notebookId !== state.activeNotebookId && typeof selectNotebook === 'function') {
+      selectNotebook(item.notebookId, item.pageId || null);
+    } else if (item.pageId && item.pageId !== state.activePageId && typeof selectPage === 'function') {
       selectPage(item.pageId);
     }
   }
@@ -44886,12 +45106,12 @@
       <div class="modal-card global-search-card">
         <div class="global-search-input-wrap">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-          <input type="text" id="globalSearchInput" placeholder="Rechercher un cahier, une page, #étiquette, texte, LaTeX ou PDF…" autocomplete="off" />
+          <input type="text" id="globalSearchInput" role="combobox" aria-expanded="true" aria-controls="globalSearchResults" aria-autocomplete="list" aria-label="Recherche globale" placeholder="Rechercher un cahier, une page, #étiquette, @audio, pdf:, fiche:…" autocomplete="off" />
           <kbd class="kbd-chip">Échap</kbd>
         </div>
-        <div class="global-search-results" id="globalSearchResults" role="listbox"></div>
+        <div class="global-search-results" id="globalSearchResults" role="listbox" aria-label="Résultats de recherche"></div>
         <div class="global-search-footer">
-          <span>↑↓ Naviguer · ↵ Ouvrir · Préfixe <code>#</code> pour les étiquettes</span>
+          <span>↑↓ Naviguer · ↵ Ouvrir · Filtres : <code>#étiquette</code> · <code>@audio</code> · <code>pdf:</code> · <code>fiche:</code></span>
         </div>
       </div>
     `;
@@ -44903,6 +45123,7 @@
 
     const input = modal.querySelector('#globalSearchInput');
     const render = () => {
+      _globalSearchLastQuery = parseGlobalSearchQuery(input.value).needle;
       _globalSearchResults = runGlobalSearch(input.value);
       _globalSearchSelectedIdx = 0;
       renderGlobalSearchResultsList();
@@ -44936,50 +45157,76 @@
 
   function renderGlobalSearchResultsList() {
     const list = document.getElementById('globalSearchResults');
+    const input = document.getElementById('globalSearchInput');
     if (!list) return;
     if (_globalSearchResults.length === 0) {
       list.innerHTML = '<div class="global-search-empty">Aucun résultat trouvé.</div>';
+      if (input && typeof input.removeAttribute === 'function') input.removeAttribute('aria-activedescendant');
       return;
     }
+    const queryForHighlight = _globalSearchLastQuery;
     list.innerHTML = _globalSearchResults.map((item, idx) => `
-      <button type="button" class="global-search-item${idx === _globalSearchSelectedIdx ? ' active' : ''}" data-search-idx="${idx}" role="option" aria-selected="${idx === _globalSearchSelectedIdx ? 'true' : 'false'}">
+      <button type="button" id="globalSearchItem_${idx}" class="global-search-item${idx === _globalSearchSelectedIdx ? ' active' : ''}" data-search-idx="${idx}" role="option" aria-selected="${idx === _globalSearchSelectedIdx ? 'true' : 'false'}">
         <span class="global-search-badge">${escapeHtml(item.badge)}</span>
         <span class="global-search-texts">
-          <span class="global-search-title">${escapeHtml(item.title)}</span>
-          <span class="global-search-sub">${escapeHtml(item.subtitle)}</span>
+          <span class="global-search-title">${highlightSearchMatchHtml(item.title, queryForHighlight)}</span>
+          <span class="global-search-sub">${highlightSearchMatchHtml(item.subtitle, queryForHighlight)}</span>
         </span>
       </button>
     `).join('');
+    if (input && typeof input.setAttribute === 'function') {
+      input.setAttribute('aria-activedescendant', `globalSearchItem_${_globalSearchSelectedIdx}`);
+    }
     list.querySelectorAll('[data-search-idx]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const idx = Number(btn.dataset.searchIdx);
         navigateToSearchResult(_globalSearchResults[idx]);
       });
     });
+    const activeItem = typeof list.querySelector === 'function' ? list.querySelector('.global-search-item.active') : null;
+    if (activeItem && typeof activeItem.scrollIntoView === 'function') {
+      activeItem.scrollIntoView({ block: 'nearest' });
+    }
   }
 
   function openGlobalSearchModal() {
+    if (typeof document !== 'undefined' && document.activeElement && document.activeElement !== document.body) {
+      _globalSearchLastFocused = document.activeElement;
+    } else {
+      _globalSearchLastFocused = null;
+    }
     const modal = ensureGlobalSearchModal();
     modal.classList.remove('hidden');
     const input = modal.querySelector('#globalSearchInput');
     if (input) {
       input.value = '';
+      _globalSearchLastQuery = '';
       _globalSearchResults = runGlobalSearch('');
       _globalSearchSelectedIdx = 0;
       renderGlobalSearchResultsList();
       setTimeout(() => { try { input.focus(); } catch (_) {} }, 20);
-      warmActivePdfTextCacheForSearch(() => {
+      const refreshSearchIfOpen = () => {
         if (!modal.classList.contains('hidden') && input.value.trim()) {
+          _globalSearchLastQuery = parseGlobalSearchQuery(input.value).needle;
           _globalSearchResults = runGlobalSearch(input.value);
           renderGlobalSearchResultsList();
         }
-      });
+      };
+      warmActivePdfTextCacheForSearch(refreshSearchIfOpen);
+      if (typeof loadFlashcards === 'function' && typeof flashcardStore !== 'undefined' && !flashcardStore.loaded) {
+        Promise.resolve(loadFlashcards()).then(refreshSearchIfOpen).catch(() => {});
+      }
     }
   }
 
-  function closeGlobalSearchModal() {
+  function closeGlobalSearchModal({ restoreFocus = true } = {}) {
     const modal = document.getElementById('globalSearchModal');
     if (modal) modal.classList.add('hidden');
+    const target = _globalSearchLastFocused;
+    _globalSearchLastFocused = null;
+    if (restoreFocus && target && target.isConnected !== false && typeof target.focus === 'function') {
+      try { target.focus(); } catch (_) {}
+    }
   }
 
   // ---- Aide-mémoire des raccourcis clavier & gestes stylet ----
@@ -45102,6 +45349,8 @@
 
   const AUDIO_DB_NAME = 'PlumeStudioAudioDB';
   const AUDIO_DB_VERSION = 1;
+  const AUDIO_PLAYBACK_RATES = [1, 1.25, 1.5, 2];
+  const AUDIO_PLAYBACK_RATE_STORAGE_KEY = 'inkflow_audio_playback_rate';
 
   class AudioNoteStore {
     constructor() {
@@ -45193,6 +45442,57 @@
         }
       });
     }
+    async deleteByPageId(pageId) {
+      if (!pageId) return [];
+      const idsToDelete = new Set();
+      for (const [key, rec] of this.mem.entries()) {
+        if (rec && rec.pageId === pageId) {
+          idsToDelete.add(key);
+          this.mem.delete(key);
+        }
+      }
+      const db = await this.open();
+      if (db) {
+        const records = await new Promise((resolve) => {
+          try {
+            const store = db.transaction('clips', 'readonly').objectStore('clips');
+            let req;
+            try {
+              req = store.index('pageId').getAll(pageId);
+            } catch (_) {
+              req = store.getAll();
+            }
+            req.onsuccess = () => {
+              const rows = Array.isArray(req.result) ? req.result : [];
+              resolve(rows.filter((r) => r && r.pageId === pageId));
+            };
+            req.onerror = () => resolve([]);
+          } catch (_) {
+            resolve([]);
+          }
+        });
+        for (const rec of records) {
+          if (rec && rec.id) {
+            idsToDelete.add(rec.id);
+            this.mem.delete(rec.id);
+          }
+        }
+        if (idsToDelete.size > 0) {
+          await new Promise((resolve) => {
+            try {
+              const tx = db.transaction('clips', 'readwrite');
+              const store = tx.objectStore('clips');
+              for (const id of idsToDelete) store.delete(id);
+              tx.oncomplete = () => resolve();
+              tx.onerror = () => resolve();
+            } catch (_) {
+              resolve();
+            }
+          });
+        }
+      }
+      return Array.from(idsToDelete);
+    }
   }
 
   const audioNoteStore = new AudioNoteStore();
@@ -45201,7 +45501,76 @@
   let _audioChunks = [];
   let _audioRecStartTs = 0;
   let _audioRecTimerId = 0;
+  let _audioPlaybackRate = null;
+  let _audioNotesLastFocused = null;
   const _audioObjectUrls = new Map();
+  const _activeAudioPlayers = new Set();
+
+  function normalizeAudioPlaybackRate(rate) {
+    const num = Number(rate);
+    const match = AUDIO_PLAYBACK_RATES.find((r) => r === num);
+    return match !== undefined ? match : 1;
+  }
+
+  function formatAudioPlaybackRate(rate) {
+    const norm = normalizeAudioPlaybackRate(rate);
+    return `${String(norm).replace('.', ',')}×`;
+  }
+
+  function getAudioPlaybackRate() {
+    if (_audioPlaybackRate !== null) return _audioPlaybackRate;
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage.getItem) {
+        const saved = localStorage.getItem(AUDIO_PLAYBACK_RATE_STORAGE_KEY);
+        if (saved !== null) {
+          const parsed = Number(saved);
+          if (AUDIO_PLAYBACK_RATES.includes(parsed)) {
+            _audioPlaybackRate = parsed;
+            return parsed;
+          }
+        }
+      }
+    } catch (_) {}
+    _audioPlaybackRate = 1;
+    return 1;
+  }
+
+  function applyAudioPlaybackRateToPlayers(rate = getAudioPlaybackRate()) {
+    const norm = normalizeAudioPlaybackRate(rate);
+    for (const player of _activeAudioPlayers) {
+      if (player) {
+        try { player.playbackRate = norm; } catch (_) {}
+      }
+    }
+    if (typeof document !== 'undefined') {
+      const listEl = document.getElementById('audioNotesList');
+      if (listEl && typeof listEl.querySelectorAll === 'function') {
+        listEl.querySelectorAll('audio').forEach((el) => {
+          try { el.playbackRate = norm; } catch (_) {}
+        });
+      }
+      const modal = document.getElementById('audioNotesModal');
+      if (modal && typeof modal.querySelectorAll === 'function') {
+        modal.querySelectorAll('[data-audio-rate]').forEach((btn) => {
+          const isActive = Number(btn.dataset.audioRate) === norm;
+          if (btn.classList) btn.classList.toggle('active', isActive);
+          if (typeof btn.setAttribute === 'function') btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+        });
+      }
+    }
+  }
+
+  function setAudioPlaybackRate(rate) {
+    const next = normalizeAudioPlaybackRate(rate);
+    _audioPlaybackRate = next;
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage.setItem) {
+        localStorage.setItem(AUDIO_PLAYBACK_RATE_STORAGE_KEY, String(next));
+      }
+    } catch (_) {}
+    applyAudioPlaybackRateToPlayers(next);
+    return next;
+  }
 
   function formatAudioDuration(ms) {
     const totalSec = Math.max(0, Math.round((Number(ms) || 0) / 1000));
@@ -45211,6 +45580,10 @@
   }
 
   function revokeAllAudioObjectUrls() {
+    for (const player of _activeAudioPlayers) {
+      try { if (player && typeof player.pause === 'function') player.pause(); } catch (_) {}
+    }
+    _activeAudioPlayers.clear();
     for (const url of _audioObjectUrls.values()) {
       try { if (typeof URL !== 'undefined' && URL.revokeObjectURL) URL.revokeObjectURL(url); } catch (_) {}
     }
@@ -45262,7 +45635,37 @@
     await audioNoteStore.delete(clipId);
   }
 
+  async function deleteAudioNotesForPage(pageOrId) {
+    if (!pageOrId) return [];
+    const pageId = typeof pageOrId === 'string' ? pageOrId : pageOrId.id;
+    const explicitIds = (typeof pageOrId === 'object' && Array.isArray(pageOrId.audioNotes))
+      ? pageOrId.audioNotes.map((n) => n && n.id).filter(Boolean)
+      : [];
+    const removedIds = new Set();
+    if (pageId) {
+      const deletedByPage = await audioNoteStore.deleteByPageId(pageId);
+      for (const id of deletedByPage) removedIds.add(id);
+    }
+    for (const clipId of explicitIds) {
+      if (!removedIds.has(clipId)) {
+        await audioNoteStore.delete(clipId);
+        removedIds.add(clipId);
+      }
+    }
+    for (const clipId of removedIds) {
+      if (_audioObjectUrls.has(clipId)) {
+        try { if (typeof URL !== 'undefined' && URL.revokeObjectURL) URL.revokeObjectURL(_audioObjectUrls.get(clipId)); } catch (_) {}
+        _audioObjectUrls.delete(clipId);
+      }
+    }
+    return Array.from(removedIds);
+  }
+
   function stopAudioRecordingCleanup() {
+    if (_audioRecorder && _audioRecorder.state === 'recording') {
+      _audioRecorder.onstop = null;
+      try { _audioRecorder.stop(); } catch (_) {}
+    }
     if (_audioRecTimerId) {
       clearInterval(_audioRecTimerId);
       _audioRecTimerId = 0;
@@ -45273,6 +45676,15 @@
     }
     _audioRecorder = null;
     _audioChunks = [];
+    if (typeof document !== 'undefined') {
+      const btn = document.getElementById('btnAudioRecordToggle');
+      if (btn) {
+        if (btn.classList) btn.classList.remove('recording');
+        btn.textContent = '● Enregistrer un mémo';
+      }
+      const timerEl = document.getElementById('audioRecordTimer');
+      if (timerEl) timerEl.textContent = '00:00';
+    }
   }
 
   async function toggleAudioRecording() {
@@ -45332,9 +45744,30 @@
     }
   }
 
+  function closeAudioNotesModal() {
+    if (_audioRecorder && _audioRecorder.state === 'recording') {
+      try { _audioRecorder.stop(); } catch (_) { stopAudioRecordingCleanup(); }
+    }
+    revokeAllAudioObjectUrls();
+    if (typeof document !== 'undefined') {
+      const modal = document.getElementById('audioNotesModal');
+      if (modal && modal.classList) modal.classList.add('hidden');
+    }
+    const target = _audioNotesLastFocused;
+    _audioNotesLastFocused = null;
+    if (target && target.isConnected !== false && typeof target.focus === 'function') {
+      try { target.focus(); } catch (_) {}
+    }
+  }
+
   function ensureAudioNotesModal() {
     let modal = document.getElementById('audioNotesModal');
     if (modal) return modal;
+    const currentRate = getAudioPlaybackRate();
+    const speedButtonsHtml = AUDIO_PLAYBACK_RATES.map((rate) => {
+      const active = rate === currentRate;
+      return `<button type="button" class="audio-speed-btn${active ? ' active' : ''}" data-audio-rate="${rate}" aria-pressed="${active ? 'true' : 'false'}">${formatAudioPlaybackRate(rate)}</button>`;
+    }).join('');
     modal = document.createElement('div');
     modal.id = 'audioNotesModal';
     modal.className = 'modal-backdrop hidden';
@@ -45351,27 +45784,32 @@
           <button type="button" class="primary-btn audio-rec-btn" id="btnAudioRecordToggle">● Enregistrer un mémo</button>
           <span class="audio-rec-timer" id="audioRecordTimer">00:00</span>
         </div>
+        <div class="audio-speed-bar" role="group" aria-label="Vitesse de lecture">
+          <span class="audio-speed-label">Vitesse</span>
+          <div class="audio-speed-buttons">${speedButtonsHtml}</div>
+        </div>
         <div class="audio-notes-list" id="audioNotesList"></div>
       </div>
     `;
     document.body.appendChild(modal);
 
-    const closeModal = () => {
-      if (_audioRecorder && _audioRecorder.state === 'recording') {
-        try { _audioRecorder.stop(); } catch (_) { stopAudioRecordingCleanup(); }
-      }
-      revokeAllAudioObjectUrls();
-      modal.classList.add('hidden');
-    };
     modal.addEventListener('click', (e) => {
-      if (e.target === modal) closeModal();
+      if (e.target === modal) {
+        closeAudioNotesModal();
+        return;
+      }
+      const rateBtn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-audio-rate]') : null;
+      if (rateBtn) {
+        setAudioPlaybackRate(Number(rateBtn.dataset.audioRate));
+      }
     });
-    modal.querySelector('#btnCloseAudioNotesModal').addEventListener('click', closeModal);
+    modal.querySelector('#btnCloseAudioNotesModal').addEventListener('click', closeAudioNotesModal);
     modal.querySelector('#btnAudioRecordToggle').addEventListener('click', toggleAudioRecording);
     return modal;
   }
 
   async function renderAudioNotesList() {
+    _activeAudioPlayers.clear();
     const listEl = document.getElementById('audioNotesList');
     if (!listEl) return;
     const page = getActivePage();
@@ -45380,21 +45818,24 @@
       listEl.innerHTML = '<div class="audio-notes-empty">Aucun mémo vocal sur cette page.</div>';
       return;
     }
-    listEl.innerHTML = notes.map((n) => `
+    listEl.innerHTML = notes.map((n) => {
+      const labelTitle = escapeHtml(n.title || 'Mémo vocal');
+      return `
       <div class="audio-note-row" data-audio-id="${escapeHtml(n.id)}">
         <div class="audio-note-head">
-          <span class="audio-note-title">${escapeHtml(n.title || 'Mémo vocal')}</span>
+          <span class="audio-note-title">${labelTitle}</span>
           <span class="audio-note-meta">${formatAudioDuration(n.durationMs)}</span>
           <div class="audio-note-actions">
-            <button type="button" class="icon-btn-tiny" data-audio-act="play" title="Charger et écouter">▶</button>
-            <button type="button" class="icon-btn-tiny" data-audio-act="rename" title="Renommer">✎</button>
-            <button type="button" class="icon-btn-tiny" data-audio-act="download" title="Télécharger">⬇</button>
-            <button type="button" class="icon-btn-tiny danger" data-audio-act="delete" title="Supprimer">✕</button>
+            <button type="button" class="icon-btn-tiny" data-audio-act="play" title="Charger et écouter" aria-label="Écouter ${labelTitle}">▶</button>
+            <button type="button" class="icon-btn-tiny" data-audio-act="rename" title="Renommer" aria-label="Renommer ${labelTitle}">✎</button>
+            <button type="button" class="icon-btn-tiny" data-audio-act="download" title="Télécharger" aria-label="Télécharger ${labelTitle}">⬇</button>
+            <button type="button" class="icon-btn-tiny danger" data-audio-act="delete" title="Supprimer" aria-label="Supprimer ${labelTitle}">✕</button>
           </div>
         </div>
         <div class="audio-note-player-slot"></div>
       </div>
-    `).join('');
+    `;
+    }).join('');
 
     listEl.querySelectorAll('.audio-note-row').forEach((row) => {
       const clipId = row.dataset.audioId;
@@ -45418,7 +45859,22 @@
             url = URL.createObjectURL(blob);
             _audioObjectUrls.set(clipId, url);
           }
-          slot.innerHTML = `<audio controls autoplay src="${url}" style="width:100%;height:32px;margin-top:6px;"></audio>`;
+          const audioEl = document.createElement('audio');
+          audioEl.controls = true;
+          audioEl.autoplay = true;
+          audioEl.src = url;
+          audioEl.className = 'audio-note-player';
+          const syncRate = () => {
+            try { audioEl.playbackRate = getAudioPlaybackRate(); } catch (_) {}
+          };
+          syncRate();
+          if (typeof audioEl.addEventListener === 'function') {
+            audioEl.addEventListener('loadedmetadata', syncRate);
+            audioEl.addEventListener('play', syncRate);
+          }
+          _activeAudioPlayers.add(audioEl);
+          slot.innerHTML = '';
+          slot.appendChild(audioEl);
         } else if (act === 'rename') {
           if (typeof openRenameModal === 'function') {
             openRenameModal('Renommer le mémo vocal', note.title, (val) => {
@@ -45442,19 +45898,41 @@
   }
 
   function openAudioNotesModal() {
+    if (typeof document !== 'undefined' && document.activeElement && document.activeElement !== document.body) {
+      _audioNotesLastFocused = document.activeElement;
+    } else {
+      _audioNotesLastFocused = null;
+    }
     const modal = ensureAudioNotesModal();
     const page = getActivePage();
     const titleEl = modal.querySelector('#audioNotesModalTitle');
     if (titleEl && page) titleEl.textContent = `Mémos vocaux — ${page.title || 'Page'}`;
+    applyAudioPlaybackRateToPlayers(getAudioPlaybackRate());
     modal.classList.remove('hidden');
     renderAudioNotesList();
+    const recBtn = modal.querySelector('#btnAudioRecordToggle');
+    if (recBtn && typeof recBtn.focus === 'function') {
+      setTimeout(() => { try { recBtn.focus(); } catch (_) {} }, 20);
+    }
   }
 
+  let _audioEscapeBound = false;
   function initAudioNotes() {
     const btn = document.getElementById('btnOpenAudioNotes');
     if (btn && !btn._inkflowBound) {
       btn._inkflowBound = true;
       btn.addEventListener('click', openAudioNotesModal);
+    }
+    if (typeof document !== 'undefined' && !_audioEscapeBound) {
+      _audioEscapeBound = true;
+      document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        const modal = document.getElementById('audioNotesModal');
+        if (modal && modal.classList && !modal.classList.contains('hidden')) {
+          if (typeof e.preventDefault === 'function') e.preventDefault();
+          closeAudioNotesModal();
+        }
+      });
     }
   }
 
