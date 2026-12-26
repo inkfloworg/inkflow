@@ -6147,7 +6147,7 @@ async function runTests() {
   await runStep('Test moteur Rust / WebAssembly : statut, parité exacte avec repli JS et benchmark (remplissage, lissage, RDP, hachage)', async () => {
     const status = api.getInkflowWasmStatus();
     assert.equal(status.ready, true, 'Le moteur WebAssembly Rust doit être chargé et prêt');
-    assert.equal(status.version, 1, 'Version ABI WASM attendue = 1');
+    assert.equal(status.version, 2, 'Version ABI WASM attendue = 2');
     assert.equal(status.backend, 'rust-wasm', 'Le backend actif par défaut doit être rust-wasm');
 
     const nbRes = await api.createNotebookProgrammatically('Parite Rust WASM', 'grid', '#0072ce');
@@ -6280,7 +6280,152 @@ async function runTests() {
       const bestWasm = Math.min(...wasmRuns);
       const bestJs = Math.min(...jsRuns);
 
-      return `Rust-WASM actif (v1), parité exacte hash/lissage/Path2D/RDP/remplissage ; fill 300 traits : WASM=${bestWasm.toFixed(1)} ms vs JS=${bestJs.toFixed(1)} ms.`;
+      return `Rust-WASM actif (v2), parité exacte hash/lissage/Path2D/RDP/remplissage ; fill 300 traits : WASM=${bestWasm.toFixed(1)} ms vs JS=${bestJs.toFixed(1)} ms.`;
+    } finally {
+      api.setInkflowWasmEnabled(true);
+      if (api.getState().notebooks.some((n) => n.id === nb.id)) await api.deleteNotebookById(nb.id);
+    }
+  });
+
+  await runStep('Test moteur Rust / WebAssembly v2 : parité lasso lot, gomme précision, découpe formes, Hold-to-Shape, SVG/PDF et RDP replié', async () => {
+    const nbRes = await api.createNotebookProgrammatically('Parite WASM v2', 'grid', '#0072ce');
+    const nb = nbRes.notebook;
+    const pg = nbRes.firstPage;
+    try {
+      // 1. Sélection lasso par lot (400 traits × 40 pts, polygone 80 sommets)
+      const lassoPoly = [];
+      for (let i = 0; i < 80; i++) {
+        const a = (i / 80) * Math.PI * 2;
+        const r = i % 2 === 0 ? 180 : 145;
+        lassoPoly.push({ x: 300 + Math.cos(a) * r, y: 300 + Math.sin(a) * r });
+      }
+      const batchStrokes = [];
+      for (let s = 0; s < 400; s++) {
+        const ox = 80 + (s % 20) * 26;
+        const oy = 80 + Math.floor(s / 20) * 26;
+        const pts = [];
+        for (let k = 0; k < 40; k++) pts.push({ x: ox + k * 0.8, y: oy + Math.sin(k * 0.3) * 4, pressure: 0.5 });
+        batchStrokes.push({ id: `ls_${s}`, tool: 'pen', color: '#1e293b', size: 3, points: pts });
+      }
+      api.setInkflowWasmEnabled(true);
+      const tLassoW0 = performance.now();
+      const lassoW = api.wasmLassoSelectStrokes(lassoPoly, batchStrokes);
+      const tLassoW = performance.now() - tLassoW0;
+      const pointInPolyRef = (x, y, poly) => {
+        let inside = false;
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+          const xi = poly[i].x, yi = poly[i].y, xj = poly[j].x, yj = poly[j].y;
+          if ((yi > y !== yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-9) + xi) inside = !inside;
+        }
+        return inside;
+      };
+      const tLassoJ0 = performance.now();
+      const lassoJ = [];
+      for (let s = 0; s < batchStrokes.length; s++) {
+        const pts = batchStrokes[s].points;
+        const inside = pts.filter((p) => pointInPolyRef(p.x, p.y, lassoPoly)).length;
+        if (inside > 0 && inside >= Math.min(2, pts.length * 0.25)) lassoJ.push(s);
+      }
+      const tLassoJ = performance.now() - tLassoJ0;
+      assert.deepEqual(Array.from(lassoW), lassoJ, 'Sélection lasso batch WASM identique au JS');
+
+      // 2. Gomme trait entier par lot + gomme de précision (segment traversant + points dedans)
+      const hitW = api.wasmEraserHitStrokes(210, 210, 12, batchStrokes);
+      assert.ok(Array.isArray(hitW) && hitW.length > 0, 'Gomme trait entier détecte des traits');
+      const crossPts = [];
+      for (let i = 0; i < 18; i++) crossPts.push({ x: i * 15, y: 100, pressure: 0.2 + (i / 17) * 0.6 });
+      const splitCross = api.wasmEraserSplitStroke(127.5, 100, 5, crossPts);
+      assert.equal(splitCross.modified, true, 'Gomme précision découpe le segment traversant');
+      assert.equal(splitCross.subPointsList.length, 2, 'Deux sous-traits produits (segment traversant)');
+      assert.ok(Math.abs(splitCross.subPointsList[0].at(-1).x - 122.5) < 1e-9);
+      assert.ok(Math.abs(splitCross.subPointsList[1][0].x - 132.5) < 1e-9);
+      assert.ok(Math.abs(splitCross.subPointsList[0].at(-1).pressure - (0.2 + (122.5 / 255) * 0.6)) < 1e-9);
+      const splitInside = api.wasmEraserSplitStroke(127.5, 100, 10, crossPts);
+      assert.equal(splitInside.modified, true, 'Gomme précision supprime les points inclus');
+      assert.equal(splitInside.subPointsList.length, 2, 'Deux sous-traits produits (points inclus)');
+      assert.equal(splitInside.subPointsList[0].at(-1).x, 105);
+      assert.equal(splitInside.subPointsList[1][0].x, 150);
+
+      // 3. Découpe de contour de forme (polyligne fermée + flèche ouverte préservant extrémités)
+      const arrowPts = [];
+      for (let i = 0; i <= 16; i++) arrowPts.push({ x: i * 10, y: 50 });
+      const cutOpen = api.wasmCutPolylineByCircle(80, 50, 12, false, arrowPts);
+      assert.equal(cutOpen.cut && cutOpen.firstUntouched && cutOpen.lastUntouched, true);
+      assert.equal(cutOpen.pieces.length, 2);
+
+      // Intégration complète cutShapeAtPoint sur ellipse fermée remplie
+      api.setInkflowWasmEnabled(true);
+      const ellShape = { id: 'ell_w2', type: 'ellipse', x1: 100, y1: 100, x2: 260, y2: 220, color: '#0f172a', size: 3, filled: true, fillColor: '#ef4444', fillOpacity: 0.35 };
+      const st = api.getState();
+      st.eraserMode = 'partial';
+      st.eraserSize = 14;
+      pg.shapes.push(ellShape);
+      api.selectPage(pg.id);
+      assert.equal(api.applyEraserAtPoint(180, 100), true, 'Gomme de précision découpe le contour d’une ellipse');
+      assert.ok(pg.shapes.some((s) => s.regionFill && s.filled), 'Le fond rempli de l’ellipse est conservé en zone indépendante');
+
+      // 4. Hold-to-Shape : Chamfer, RMS, resample, fitSmoothCubicCurve (parité < 1e-9)
+      const strokePts = [];
+      const targetPts = [];
+      for (let i = 0; i < 64; i++) {
+        const t = (i / 63) * Math.PI * 2;
+        strokePts.push({ x: 200 + Math.cos(t) * 80 + Math.sin(t * 3) * 3, y: 200 + Math.sin(t) * 60 });
+        targetPts.push({ x: 200 + Math.cos(t) * 78, y: 200 + Math.sin(t) * 62 });
+      }
+      const sqVerts = [{ x: 120, y: 140 }, { x: 280, y: 140 }, { x: 280, y: 260 }, { x: 120, y: 260 }];
+      api.setInkflowWasmEnabled(true);
+      const tChW0 = performance.now();
+      const chW = api.computeBidirectionalChamferError(strokePts, targetPts, 200);
+      const tChW = performance.now() - tChW0;
+      const rmsW = api.computePolygonRmsError(strokePts, sqVerts, 200);
+      const rsW = api.resamplePolyline(strokePts, 48);
+      const cubW = api.fitSmoothCubicCurve(strokePts.slice(0, 32), 200);
+      api.setInkflowWasmEnabled(false);
+      const tChJ0 = performance.now();
+      const chJ = api.computeBidirectionalChamferError(strokePts, targetPts, 200);
+      const tChJ = performance.now() - tChJ0;
+      const rmsJ = api.computePolygonRmsError(strokePts, sqVerts, 200);
+      const rsJ = api.resamplePolyline(strokePts, 48);
+      const cubJ = api.fitSmoothCubicCurve(strokePts.slice(0, 32), 200);
+      assert.ok(Math.abs(chW - chJ) < 1e-12, `Chamfer parity: ${chW} vs ${chJ}`);
+      assert.ok(Math.abs(rmsW - rmsJ) < 1e-12, `RMS parity: ${rmsW} vs ${rmsJ}`);
+      assert.equal(rsW.length, rsJ.length);
+      for (let i = 0; i < rsW.length; i++) {
+        assert.ok(Math.abs(rsW[i].x - rsJ[i].x) < 1e-9 && Math.abs(rsW[i].y - rsJ[i].y) < 1e-9);
+      }
+      for (let i = 0; i < 4; i++) {
+        assert.ok(Math.abs(cubW[i].x - cubJ[i].x) < 1e-9 && Math.abs(cubW[i].y - cubJ[i].y) < 1e-9);
+      }
+
+      // 5. Chemins SVG + regroupement PDF + génération PDF valide
+      const svgStroke = {
+        id: 'svg_w2', tool: 'pen', penStyle: 'fountain', size: 4.5, smoothing: 0.65, pressureMode: 'dynamic',
+        points: crossPts.concat(crossPts.map((p) => ({ x: p.x + 260, y: p.y + Math.sin(p.x * 0.05) * 12, pressure: 1 - p.pressure })))
+      };
+      api.setInkflowWasmEnabled(true);
+      const svgW = api.buildStrokePathData(svgStroke);
+      const pdfRunsW = api.wasmGroupPdfStrokeRuns(svgStroke.points, 4.5, 1.0, 1.0, 1.0, true);
+      api.setInkflowWasmEnabled(false);
+      const svgJ = api.buildStrokePathData(svgStroke);
+      assert.equal(svgW, svgJ, 'buildStrokePathData SVG WASM identique au JS');
+      assert.ok(Array.isArray(pdfRunsW) && pdfRunsW.length >= 1 && pdfRunsW[0].path.startsWith('M '));
+
+      pg.strokes = [svgStroke];
+      api.setInkflowWasmEnabled(true);
+      const pdfBytes = await api.buildPdfBytesForPages([pg], { silent: true });
+      const parsed = await sandbox.PDFLib.PDFDocument.load(pdfBytes);
+      assert.equal(parsed.getPageCount(), 1, 'PDF généré avec regroupement WASM valide');
+
+      // 6. Parité RDP sur polyligne repliée (distance au segment bornée)
+      const folded = [];
+      for (let i = 0; i < 40; i++) folded.push({ x: i < 20 ? i * 5 : (39 - i) * 5, y: i < 20 ? 0 : 12 + (i % 3) });
+      api.setInkflowWasmEnabled(true);
+      const fW = api.rdpSimplify(folded, 1.5);
+      api.setInkflowWasmEnabled(false);
+      const fJ = api.rdpSimplify(folded, 1.5);
+      assert.deepEqual(fW, fJ, 'rdpSimplify polyligne repliée WASM = JS');
+
+      return `Lasso 400×40 (WASM=${tLassoW.toFixed(2)}ms vs JS=${tLassoJ.toFixed(2)}ms), Chamfer (WASM=${tChW.toFixed(2)}ms vs JS=${tChJ.toFixed(2)}ms), gomme/découpe/SVG/PDF/RDP replié : parité OK.`;
     } finally {
       api.setInkflowWasmEnabled(true);
       if (api.getState().notebooks.some((n) => n.id === nb.id)) await api.deleteNotebookById(nb.id);

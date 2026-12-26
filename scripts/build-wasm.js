@@ -31,7 +31,7 @@ function generateLoaderSource(wasmBase64, byteLength) {
 (function () {
   'use strict';
   var g = typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this);
-  if (g.__INKFLOW_WASM_LOADER__ && g.__INKFLOW_WASM_LOADER__.version === 1) return;
+  if (g.__INKFLOW_WASM_LOADER__ && g.__INKFLOW_WASM_LOADER__.version === 2) return;
 
   var WASM_B64 = '${wasmBase64}';
   var B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -60,7 +60,7 @@ function generateLoaderSource(wasmBase64, byteLength) {
   }
 
   var loader = {
-    version: 1,
+    version: 2,
     ready: false,
     exports: null,
     error: null,
@@ -137,7 +137,7 @@ function checkArtifacts() {
   const version = typeof inst.exports.inkflow_engine_version === 'function'
     ? inst.exports.inkflow_engine_version()
     : 0;
-  if (version !== 1) {
+  if (version !== 2) {
     throw new Error(`Version WASM inattendue : ${version}`);
   }
   console.log(`[build-wasm] Vérification OK (${(wasmBytes.length / 1024).toFixed(1)} Ko, version ${version})`);

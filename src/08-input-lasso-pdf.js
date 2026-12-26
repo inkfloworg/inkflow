@@ -2589,34 +2589,48 @@
       pts = getShapeOutlineVertices(sh, closed ? pts.slice(0, -1) : pts, closed);
       if (closed) pts = [...pts, pts[0]];
     }
-    const pieces = [];
+    let pieces = [];
     let part = [pts[0]];
     let cut = false;
-    for (let i = 1; i < pts.length; i++) {
-      const a = pts[i - 1], b = pts[i];
-      const dx = b.x - a.x, dy = b.y - a.y;
-      const len = Math.hypot(dx, dy);
-      if (!len) continue;
-      const ux = dx / len, uy = dy / len;
-      const along = (wx - a.x) * ux + (wy - a.y) * uy;
-      const across = (wx - a.x) * uy - (wy - a.y) * ux;
-      const half = Math.sqrt(Math.max(0, r * r - across * across));
-      const enter = along - half, exit = along + half;
-      if (!half || exit <= 1e-8 || enter >= len - 1e-8) {
-        part.push(b);
-        continue;
-      }
-      cut = true;
-      if (enter > 1e-8) part.push({ x: a.x + enter * ux, y: a.y + enter * uy });
-      if (part.length > 1) pieces.push(part);
-      part = exit < len - 1e-8 ? [{ x: a.x + exit * ux, y: a.y + exit * uy }, b] : [b];
-    }
-    if (!cut) return null;
-    if (part.length > 1) pieces.push(part);
-    // Le premier sommet d'un contour fermé ne doit pas créer une deuxième coupure.
     const last = pts[pts.length - 1];
-    if (closed && pieces.length > 1 && pieces[0][0] === pts[0] && pieces.at(-1).at(-1) === last) {
-      pieces[0] = pieces.pop().concat(pieces[0].slice(1));
+    const wasmCut = (pts.length >= 12 && typeof wasmCutPolylineByCircle === 'function')
+      ? wasmCutPolylineByCircle(wx, wy, r, closed, pts)
+      : null;
+    if (wasmCut) {
+      if (!wasmCut.cut) return null;
+      cut = true;
+      pieces = wasmCut.pieces;
+      if (pieces.length > 0 && wasmCut.firstUntouched) pieces[0][0] = pts[0];
+      if (pieces.length > 0 && wasmCut.lastUntouched) {
+        const lastPiece = pieces[pieces.length - 1];
+        lastPiece[lastPiece.length - 1] = last;
+      }
+    } else {
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1], b = pts[i];
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const len = Math.hypot(dx, dy);
+        if (!len) continue;
+        const ux = dx / len, uy = dy / len;
+        const along = (wx - a.x) * ux + (wy - a.y) * uy;
+        const across = (wx - a.x) * uy - (wy - a.y) * ux;
+        const half = Math.sqrt(Math.max(0, r * r - across * across));
+        const enter = along - half, exit = along + half;
+        if (!half || exit <= 1e-8 || enter >= len - 1e-8) {
+          part.push(b);
+          continue;
+        }
+        cut = true;
+        if (enter > 1e-8) part.push({ x: a.x + enter * ux, y: a.y + enter * uy });
+        if (part.length > 1) pieces.push(part);
+        part = exit < len - 1e-8 ? [{ x: a.x + exit * ux, y: a.y + exit * uy }, b] : [b];
+      }
+      if (!cut) return null;
+      if (part.length > 1) pieces.push(part);
+      // Le premier sommet d'un contour fermé ne doit pas créer une deuxième coupure.
+      if (closed && pieces.length > 1 && pieces[0][0] === pts[0] && pieces.at(-1).at(-1) === last) {
+        pieces[0] = pieces.pop().concat(pieces[0].slice(1));
+      }
     }
     const defaultHead = (sh.type === 'arrow' && (!sh.startArrow || sh.startArrow === 'none')) ||
       sh.type === 'elbowArrow' || sh.type === 'curvedArrow';
@@ -2656,7 +2670,7 @@
 
     if (state.eraserMode === 'stroke') {
       if (spatialCandidates && spatialCandidates.length > 0) {
-        let erasedSet = null;
+        const eligible = [];
         for (let ci = 0; ci < spatialCandidates.length; ci++) {
           const s = spatialCandidates[ci];
           if (!canEraserEraseStroke(s)) continue;
@@ -2664,16 +2678,31 @@
           if (b && (wx < b.minX - radius || wx > b.maxX + radius || wy < b.minY - radius || wy > b.maxY + radius)) {
             continue;
           }
-          const pts = s.points || [];
-          let hit = false;
-          for (let i = 0; i < pts.length; i++) {
-            const pt = pts[i];
-            if ((pt.x - wx) ** 2 + (pt.y - wy) ** 2 <= rSq) { hit = true; break; }
-            if (i > 0 && pointToSegmentDist({ x: wx, y: wy }, pts[i - 1], pt) <= radius) { hit = true; break; }
+          eligible.push(s);
+        }
+        let erasedSet = null;
+        const wasmHits = (eligible.length >= 8 && typeof wasmEraserHitStrokes === 'function')
+          ? wasmEraserHitStrokes(wx, wy, radius, eligible)
+          : null;
+        if (wasmHits) {
+          if (wasmHits.length > 0) {
+            erasedSet = new Set();
+            for (let hi = 0; hi < wasmHits.length; hi++) erasedSet.add(eligible[wasmHits[hi]]);
           }
-          if (hit) {
-            if (!erasedSet) erasedSet = new Set();
-            erasedSet.add(s);
+        } else {
+          for (let ci = 0; ci < eligible.length; ci++) {
+            const s = eligible[ci];
+            const pts = s.points || [];
+            let hit = false;
+            for (let i = 0; i < pts.length; i++) {
+              const pt = pts[i];
+              if ((pt.x - wx) ** 2 + (pt.y - wy) ** 2 <= rSq) { hit = true; break; }
+              if (i > 0 && pointToSegmentDist({ x: wx, y: wy }, pts[i - 1], pt) <= radius) { hit = true; break; }
+            }
+            if (hit) {
+              if (!erasedSet) erasedSet = new Set();
+              erasedSet.add(s);
+            }
           }
         }
         if (erasedSet && erasedSet.size > 0) {
@@ -2706,64 +2735,76 @@
           subStrokes.push(sub);
         };
 
-        for (let i = 0; i < pts.length; i++) {
-          const pt = pts[i];
-          const ptInside = (pt.x - wx) ** 2 + (pt.y - wy) ** 2 <= rSq;
-
-          if (!ptInside && seg.length > 0) {
-            const pPrev = seg[seg.length - 1];
-            const distSeg = pointToSegmentDist({ x: wx, y: wy }, pPrev, pt);
-            if (distSeg <= radius) {
-              // Le segment traverse le cercle de la gomme alors que ses deux extrémités sont à l'extérieur
-              const dx = pt.x - pPrev.x;
-              const dy = pt.y - pPrev.y;
-              const fx = pPrev.x - wx;
-              const fy = pPrev.y - wy;
-              const a = dx * dx + dy * dy;
-              const bCoef = 2 * (fx * dx + fy * dy);
-              const cCoef = fx * fx + fy * fy - rSq;
-              const disc = bCoef * bCoef - 4 * a * cCoef;
-              mod = true;
-              if (disc > 0 && a > 1e-6) {
-                const sqrtD = Math.sqrt(disc);
-                const t1 = Math.max(0, Math.min(1, (-bCoef - sqrtD) / (2 * a)));
-                const t2 = Math.max(0, Math.min(1, (-bCoef + sqrtD) / (2 * a)));
-                if (t1 > 0.02) {
-                  seg.push({
-                    x: pPrev.x + dx * t1,
-                    y: pPrev.y + dy * t1,
-                    pressure: (pPrev.pressure ?? 0.5) * (1 - t1) + (pt.pressure ?? 0.5) * t1
-                  });
-                }
-                pushSubStroke(seg);
-                seg = [];
-                if (t2 < 0.98) {
-                  seg.push({
-                    x: pPrev.x + dx * t2,
-                    y: pPrev.y + dy * t2,
-                    pressure: (pPrev.pressure ?? 0.5) * (1 - t2) + (pt.pressure ?? 0.5) * t2
-                  });
-                }
-              } else {
-                pushSubStroke(seg);
-                seg = [];
-              }
-              seg.push(pt);
-              continue;
+        const wasmSplit = (pts.length >= 16 && typeof wasmEraserSplitStroke === 'function')
+          ? wasmEraserSplitStroke(wx, wy, radius, pts)
+          : null;
+        if (wasmSplit) {
+          mod = wasmSplit.modified;
+          if (mod) {
+            for (let k = 0; k < wasmSplit.subPointsList.length; k++) {
+              pushSubStroke(wasmSplit.subPointsList[k]);
             }
           }
+        } else {
+          for (let i = 0; i < pts.length; i++) {
+            const pt = pts[i];
+            const ptInside = (pt.x - wx) ** 2 + (pt.y - wy) ** 2 <= rSq;
 
-          if (ptInside) {
-            mod = true;
-            if (seg.length >= 2) pushSubStroke(seg);
-            seg = [];
-          } else {
-            seg.push(pt);
+            if (!ptInside && seg.length > 0) {
+              const pPrev = seg[seg.length - 1];
+              const distSeg = pointToSegmentDist({ x: wx, y: wy }, pPrev, pt);
+              if (distSeg <= radius) {
+                // Le segment traverse le cercle de la gomme alors que ses deux extrémités sont à l'extérieur
+                const dx = pt.x - pPrev.x;
+                const dy = pt.y - pPrev.y;
+                const fx = pPrev.x - wx;
+                const fy = pPrev.y - wy;
+                const a = dx * dx + dy * dy;
+                const bCoef = 2 * (fx * dx + fy * dy);
+                const cCoef = fx * fx + fy * fy - rSq;
+                const disc = bCoef * bCoef - 4 * a * cCoef;
+                mod = true;
+                if (disc > 0 && a > 1e-6) {
+                  const sqrtD = Math.sqrt(disc);
+                  const t1 = Math.max(0, Math.min(1, (-bCoef - sqrtD) / (2 * a)));
+                  const t2 = Math.max(0, Math.min(1, (-bCoef + sqrtD) / (2 * a)));
+                  if (t1 > 0.02) {
+                    seg.push({
+                      x: pPrev.x + dx * t1,
+                      y: pPrev.y + dy * t1,
+                      pressure: (pPrev.pressure ?? 0.5) * (1 - t1) + (pt.pressure ?? 0.5) * t1
+                    });
+                  }
+                  pushSubStroke(seg);
+                  seg = [];
+                  if (t2 < 0.98) {
+                    seg.push({
+                      x: pPrev.x + dx * t2,
+                      y: pPrev.y + dy * t2,
+                      pressure: (pPrev.pressure ?? 0.5) * (1 - t2) + (pt.pressure ?? 0.5) * t2
+                    });
+                  }
+                } else {
+                  pushSubStroke(seg);
+                  seg = [];
+                }
+                seg.push(pt);
+                continue;
+              }
+            }
+
+            if (ptInside) {
+              mod = true;
+              if (seg.length >= 2) pushSubStroke(seg);
+              seg = [];
+            } else {
+              seg.push(pt);
+            }
           }
+          if (mod && seg.length >= 2) pushSubStroke(seg);
         }
 
         if (mod) {
-          if (seg.length >= 2) pushSubStroke(seg);
           if (!replacements) replacements = new Map();
           replacements.set(s, subStrokes);
         }
@@ -3475,10 +3516,19 @@
           const candidateStrokes = typeof queryPageStrokesInRect === 'function'
             ? queryPageStrokesInRect(page, lMinX, lMinY, lMaxX, lMaxY, false)
             : (page.strokes || []);
-          candidateStrokes.forEach((s) => {
-            const inside = s.points.filter((p) => pointInPolygon(p.x, p.y, state.lassoPolygon)).length;
-            if (inside > 0 && inside >= Math.min(2, s.points.length * 0.25)) state.selectedIds.strokes.add(s.id);
-          });
+          const wasmSelected = (candidateStrokes.length >= 8 && typeof wasmLassoSelectStrokes === 'function')
+            ? wasmLassoSelectStrokes(state.lassoPolygon, candidateStrokes)
+            : null;
+          if (wasmSelected) {
+            for (let wi = 0; wi < wasmSelected.length; wi++) {
+              state.selectedIds.strokes.add(candidateStrokes[wasmSelected[wi]].id);
+            }
+          } else {
+            candidateStrokes.forEach((s) => {
+              const inside = s.points.filter((p) => pointInPolygon(p.x, p.y, state.lassoPolygon)).length;
+              if (inside > 0 && inside >= Math.min(2, s.points.length * 0.25)) state.selectedIds.strokes.add(s.id);
+            });
+          }
         }
         if (filters.shapes !== false) {
           const candidateShapes = typeof queryPageShapesInRect === 'function'
@@ -5009,6 +5059,78 @@
             color: col,
             opacity: 1
           });
+        } else if (pts.length >= 12 && typeof wasmGroupPdfStrokeRuns === 'function') {
+          const runs = wasmGroupPdfStrokeRuns(pts, baseSize, scaleX, scaleY, scaleLen, isDynamic);
+          if (runs) {
+            for (let ri = 0; ri < runs.length; ri++) {
+              pdfPage.drawSvgPath(runs[ri].path, {
+                x: 0,
+                y: pdfH,
+                borderColor: col,
+                borderWidth: runs[ri].width,
+                borderOpacity: 1,
+                borderLineCap: LineCapStyle ? LineCapStyle.Round : undefined,
+                borderLineJoin: LineJoinStyle ? LineJoinStyle.Round : undefined
+              });
+            }
+          } else if (!isDynamic) {
+            const thickness = Math.max(0.65, baseSize * 0.78 * scaleLen);
+            let d = `M ${(pts[0].x * scaleX).toFixed(2)} ${(pts[0].y * scaleY).toFixed(2)}`;
+            let lastX = pts[0].x;
+            let lastY = pts[0].y;
+            for (let i = 1; i < pts.length; i++) {
+              const p = pts[i];
+              if (i < pts.length - 1 && Math.hypot(p.x - lastX, p.y - lastY) < 1.5) continue;
+              d += ` L ${(p.x * scaleX).toFixed(2)} ${(p.y * scaleY).toFixed(2)}`;
+              lastX = p.x;
+              lastY = p.y;
+            }
+            pdfPage.drawSvgPath(d, {
+              x: 0,
+              y: pdfH,
+              borderColor: col,
+              borderWidth: thickness,
+              borderOpacity: 1,
+              borderLineCap: LineCapStyle ? LineCapStyle.Round : undefined,
+              borderLineJoin: LineJoinStyle ? LineJoinStyle.Round : undefined
+            });
+          } else {
+            let runPath = '';
+            let runWidth = -1;
+            let prevPt = pts[0];
+            const flushRun = () => {
+              if (!runPath) return;
+              pdfPage.drawSvgPath(runPath, {
+                x: 0,
+                y: pdfH,
+                borderColor: col,
+                borderWidth: runWidth,
+                borderOpacity: 1,
+                borderLineCap: LineCapStyle ? LineCapStyle.Round : undefined,
+                borderLineJoin: LineJoinStyle ? LineJoinStyle.Round : undefined
+              });
+              runPath = '';
+            };
+            for (let i = 1; i < pts.length; i++) {
+              const p1 = pts[i];
+              if (i < pts.length - 1 && Math.hypot(p1.x - prevPt.x, p1.y - prevPt.y) < 1.8) continue;
+              const avgP = ((prevPt.pressure ?? 0.5) + (p1.pressure ?? 0.5)) * 0.5;
+              const widthFactor = 0.36 + avgP * 0.88;
+              const segW = Math.round(Math.max(0.65, baseSize * widthFactor * scaleLen) * 4) / 4;
+              if (!runPath) {
+                runWidth = segW;
+                runPath = `M ${(prevPt.x * scaleX).toFixed(2)} ${(prevPt.y * scaleY).toFixed(2)} L ${(p1.x * scaleX).toFixed(2)} ${(p1.y * scaleY).toFixed(2)}`;
+              } else if (Math.abs(segW - runWidth) <= 0.35) {
+                runPath += ` L ${(p1.x * scaleX).toFixed(2)} ${(p1.y * scaleY).toFixed(2)}`;
+              } else {
+                flushRun();
+                runWidth = segW;
+                runPath = `M ${(prevPt.x * scaleX).toFixed(2)} ${(prevPt.y * scaleY).toFixed(2)} L ${(p1.x * scaleX).toFixed(2)} ${(p1.y * scaleY).toFixed(2)}`;
+              }
+              prevPt = p1;
+            }
+            flushRun();
+          }
         } else if (!isDynamic) {
           const thickness = Math.max(0.65, baseSize * 0.78 * scaleLen);
           let d = `M ${(pts[0].x * scaleX).toFixed(2)} ${(pts[0].y * scaleY).toFixed(2)}`;

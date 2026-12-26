@@ -142,11 +142,14 @@ pub fn open_file_peek(state: State<'_, PendingOpenFiles>) -> Option<OpenFileInfo
 /// Lit le fichier en attente portant ce numéro et le retire de la file (même en cas d'échec,
 /// pour que la file avance). Retourne les octets bruts (ArrayBuffer côté JS).
 #[tauri::command]
-pub fn open_file_read(seq: u64, state: State<'_, PendingOpenFiles>) -> Result<Response, String> {
+pub async fn open_file_read(seq: u64, state: State<'_, PendingOpenFiles>) -> Result<Response, String> {
     let path = state
         .pop_if(seq)
         .ok_or_else(|| "Aucun fichier en attente avec ce numéro.".to_string())?;
-    read_pdf_bounded(&path).map(Response::new)
+    let bytes = tauri::async_runtime::spawn_blocking(move || read_pdf_bounded(&path))
+        .await
+        .map_err(|e| format!("Erreur interne de lecture asynchrone : {}", e))??;
+    Ok(Response::new(bytes))
 }
 
 /// Appelé par la seconde instance interceptée : met le fichier en file, prévient le JS et

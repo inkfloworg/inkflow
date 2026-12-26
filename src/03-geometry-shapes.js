@@ -607,6 +607,19 @@
   }
 
   function buildStrokePathData(stroke) {
+    const raw = (stroke && stroke.points) || [];
+    if (raw.length >= 16 && typeof wasmBuildStrokeSvgPathData === 'function') {
+      const isHl = stroke.tool === 'highlighter';
+      const penStyle = stroke.penStyle || 'fountain';
+      const size = Math.max(1, stroke.size || 5);
+      const smoothing = Math.max(0, Math.min(1.0, stroke.smoothing ?? 0.65));
+      const thinning = getStrokeThinning(stroke);
+      const tipSharp = typeof stroke.tipSharpness === 'number' ? stroke.tipSharpness : 0.5;
+      const wasmSvg = wasmBuildStrokeSvgPathData(
+        raw, size, smoothing, thinning, Boolean(stroke._liveStabilized), isHl, penStyle === 'ballpoint', tipSharp
+      );
+      if (wasmSvg !== null) return wasmSvg;
+    }
     const samples = prepareSmoothedSamples(stroke);
     if (samples.length === 0) return '';
     const parts = [];
@@ -656,6 +669,10 @@
   function resamplePolyline(points, count = 64) {
     if (!points || points.length === 0) return [];
     if (points.length === 1) return [points[0]];
+    if (points.length >= 24 && count >= 16 && typeof wasmResamplePolyline === 'function') {
+      const wasmRes = wasmResamplePolyline(points, count);
+      if (wasmRes) return wasmRes;
+    }
     const cumLen = [0];
     let total = 0;
     for (let i = 1; i < points.length; i++) {
@@ -758,6 +775,10 @@
   }
 
   function computePolygonRmsError(samples, vertices, diag) {
+    if (samples.length >= 16 && typeof wasmPolygonRmsError === 'function') {
+      const wasmErr = wasmPolygonRmsError(samples, vertices, diag);
+      if (wasmErr !== null && Number.isFinite(wasmErr)) return wasmErr;
+    }
     let sumSq = 0;
     for (const p of samples) {
       let best = Infinity;
@@ -833,6 +854,10 @@
   // ChamferDistanceEstimator (bidirectionnel normalisé par la diagonale)
   function computeBidirectionalChamferError(strokePts, shapePts, diag) {
     if (!strokePts.length || !shapePts.length) return Infinity;
+    if (strokePts.length >= 16 && shapePts.length >= 16 && typeof wasmChamferError === 'function') {
+      const wasmErr = wasmChamferError(strokePts, shapePts, diag);
+      if (wasmErr !== null && Number.isFinite(wasmErr)) return wasmErr;
+    }
     let sumA = 0;
     for (let i = 0; i < strokePts.length; i++) {
       const p = strokePts[i];
@@ -860,6 +885,10 @@
 
   // SmoothHobbyFitter / CubicCurveFitting (moindres carrés régularisés sur base de Bernstein)
   function fitSmoothCubicCurve(pts, diag) {
+    if (pts.length >= 16 && typeof wasmFitCubicBezier === 'function') {
+      const wasmFit = wasmFitCubicBezier(pts, diag);
+      if (wasmFit) return wasmFit;
+    }
     const p0 = pts[0];
     const p3 = pts[pts.length - 1];
     const n = pts.length;

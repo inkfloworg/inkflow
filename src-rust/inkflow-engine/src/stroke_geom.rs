@@ -403,18 +403,19 @@ pub fn compute_ribbon_quads(samples_flat: &[f64]) -> Vec<f64> {
 }
 
 #[inline]
-fn point_to_line_dist(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
+fn point_to_segment_dist(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
     let dx = bx - ax;
     let dy = by - ay;
-    let len = dx.hypot(dy);
-    if len < 1e-6 {
+    let len_sq = dx * dx + dy * dy;
+    if len_sq < 1e-6 {
         return (px - ax).hypot(py - ay);
     }
-    ((px - ax) * dy - (py - ay) * dx).abs() / len
+    let t = (((px - ax) * dx + (py - ay) * dy) / len_sq).clamp(0.0, 1.0);
+    (px - (ax + t * dx)).hypot(py - (ay + t * dy))
 }
 
 /// Simplification Douglas-Peucker itérative sur une polyligne plate `[x0, y0, ...]`.
-/// Retourne les indices triés des sommets conservés (aligné sur `rdpSimplify`, `src/03-geometry-shapes.js:654-668`).
+/// Retourne les indices triés des sommets conservés (aligné sur `rdpSimplify`, `src/03-geometry-shapes.js:699-717`).
 pub fn rdp_simplify_indices(pts_flat: &[f64], eps: f64) -> Vec<u32> {
     let n = pts_flat.len() / 2;
     if n == 0 {
@@ -439,7 +440,7 @@ pub fn rdp_simplify_indices(pts_flat: &[f64], eps: f64) -> Vec<u32> {
         let mut max_dist = 0.0;
         let mut max_idx = lo;
         for i in (lo + 1)..hi {
-            let d = point_to_line_dist(pts_flat[i * 2], pts_flat[i * 2 + 1], ax, ay, bx, by);
+            let d = point_to_segment_dist(pts_flat[i * 2], pts_flat[i * 2 + 1], ax, ay, bx, by);
             if d > max_dist {
                 max_dist = d;
                 max_idx = i;

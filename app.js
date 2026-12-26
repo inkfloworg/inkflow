@@ -7,10 +7,27 @@
 
   // >>> MODULE: src/00-wasm-engine.js
   // ============================================================================
-  // 0. PONT MOTEUR RUST -> WEBASSEMBLY (AVEC REPLI JS 100 % TRANSPARENT)
+  // 0. PONT MOTEUR RUST -> WEBASSEMBLY v2 (AVEC REPLI JS 100 % TRANSPARENT)
   // ============================================================================
 
+  const INKFLOW_WASM_ABI_VERSION = 2;
   let inkflowWasmEnabled = true;
+  let _inkflowWasmTextDecoder = null;
+
+  function decodeWasmAscii(memoryBuffer, bytePtr, byteLen) {
+    if (!byteLen) return '';
+    const bytes = new Uint8Array(memoryBuffer, bytePtr, byteLen);
+    if (!_inkflowWasmTextDecoder && typeof TextDecoder !== 'undefined') {
+      try { _inkflowWasmTextDecoder = new TextDecoder('utf-8'); } catch (_) {}
+    }
+    if (_inkflowWasmTextDecoder) return _inkflowWasmTextDecoder.decode(bytes);
+    let str = '';
+    for (let i = 0; i < byteLen; i += 8192) {
+      const end = Math.min(byteLen, i + 8192);
+      str += String.fromCharCode.apply(null, bytes.subarray(i, end));
+    }
+    return str;
+  }
 
   function getInkflowWasmExports() {
     if (!inkflowWasmEnabled) return null;
@@ -19,7 +36,9 @@
       const loader = g && g.__INKFLOW_WASM_LOADER__;
       if (!loader || !loader.ready || !loader.exports) return null;
       const ex = loader.exports;
-      if (typeof ex.inkflow_engine_version !== 'function' || ex.inkflow_engine_version() !== 1) return null;
+      if (typeof ex.inkflow_engine_version !== 'function' || ex.inkflow_engine_version() !== INKFLOW_WASM_ABI_VERSION) {
+        return null;
+      }
       return ex;
     } catch (_) {
       return null;
@@ -49,7 +68,7 @@
       enabled: inkflowWasmEnabled,
       ready,
       version,
-      backend: (inkflowWasmEnabled && ready && version === 1) ? 'rust-wasm' : 'js'
+      backend: (inkflowWasmEnabled && ready && version === INKFLOW_WASM_ABI_VERSION) ? 'rust-wasm' : 'js'
     };
   }
 
@@ -191,6 +210,22 @@
     }
   }
 
+  function wasmBuildStrokeSvgPathData(raw, size, smoothing, thinning, liveStabilized, isHl, isBallpoint, tipSharpness) {
+    const ex = getInkflowWasmExports();
+    if (!ex || !Array.isArray(raw) || raw.length === 0) return null;
+    try {
+      const totalFloats = packStrokeParamsAndPointsIntoWasm(
+        ex, raw, size, smoothing, thinning, liveStabilized, isHl, isBallpoint, tipSharpness
+      );
+      const byteLen = ex.wasm_build_stroke_svg_path_data(totalFloats);
+      if (byteLen <= 0) return '';
+      const outPtr = ex.wasm_output_u8_ptr();
+      return decodeWasmAscii(ex.memory.buffer, outPtr, byteLen);
+    } catch (_) {
+      return null;
+    }
+  }
+
   function wasmRdpSimplify(pts, eps) {
     const ex = getInkflowWasmExports();
     if (!ex || !Array.isArray(pts) || pts.length <= 2) return null;
@@ -254,6 +289,269 @@
       const outPtr = ex.wasm_output_u32_ptr();
       const out = new Uint32Array(ex.memory.buffer, outPtr, 3);
       return { h1: out[0] | 0, h2: out[1] | 0, idx: out[2] | 0 };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function packStrokesIntoWasm(ex, startOffset, strokes) {
+    let total = startOffset + 1;
+    for (let i = 0; i < strokes.length; i++) {
+      const pts = (strokes[i] && strokes[i].points) || [];
+      total += 1 + pts.length * 2;
+    }
+    return total;
+  }
+
+  function writePackedStrokes(inp, cursor, strokes) {
+    inp[cursor++] = strokes.length;
+    for (let i = 0; i < strokes.length; i++) {
+      const pts = (strokes[i] && strokes[i].points) || [];
+      inp[cursor++] = pts.length;
+      for (let k = 0; k < pts.length; k++) {
+        inp[cursor++] = pts[k].x;
+        inp[cursor++] = pts[k].y;
+      }
+    }
+    return cursor;
+  }
+
+  function wasmLassoSelectStrokes(polygon, strokes) {
+    const ex = getInkflowWasmExports();
+    if (!ex || !Array.isArray(polygon) || polygon.length < 3 || !Array.isArray(strokes)) return null;
+    try {
+      const polyLen = polygon.length;
+      const totalFloats = packStrokesIntoWasm(ex, polyLen * 2, strokes);
+      const inPtr = ex.wasm_input_f64_ptr(totalFloats);
+      const inp = new Float64Array(ex.memory.buffer, inPtr, totalFloats);
+      let cursor = 0;
+      for (let i = 0; i < polyLen; i++) {
+        inp[cursor++] = polygon[i].x;
+        inp[cursor++] = polygon[i].y;
+      }
+      cursor = writePackedStrokes(inp, cursor, strokes);
+      const hitCount = ex.wasm_lasso_select_strokes(polyLen, cursor);
+      if (hitCount <= 0) return [];
+      const outPtr = ex.wasm_output_u32_ptr();
+      return Array.from(new Uint32Array(ex.memory.buffer, outPtr, hitCount));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function wasmEraserHitStrokes(wx, wy, radius, strokes) {
+    const ex = getInkflowWasmExports();
+    if (!ex || !Array.isArray(strokes) || strokes.length === 0) return null;
+    try {
+      const totalFloats = packStrokesIntoWasm(ex, 0, strokes);
+      const inPtr = ex.wasm_input_f64_ptr(totalFloats);
+      const inp = new Float64Array(ex.memory.buffer, inPtr, totalFloats);
+      const cursor = writePackedStrokes(inp, 0, strokes);
+      const hitCount = ex.wasm_eraser_hit_strokes(wx, wy, radius, cursor);
+      if (hitCount <= 0) return [];
+      const outPtr = ex.wasm_output_u32_ptr();
+      return Array.from(new Uint32Array(ex.memory.buffer, outPtr, hitCount));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function wasmEraserSplitStroke(wx, wy, radius, pts) {
+    const ex = getInkflowWasmExports();
+    if (!ex || !Array.isArray(pts) || pts.length === 0) return null;
+    try {
+      const n = pts.length;
+      const total = n * 3;
+      const inPtr = ex.wasm_input_f64_ptr(total);
+      const inp = new Float64Array(ex.memory.buffer, inPtr, total);
+      let cursor = 0;
+      for (let i = 0; i < n; i++) {
+        inp[cursor++] = pts[i].x;
+        inp[cursor++] = pts[i].y;
+        inp[cursor++] = pts[i].pressure ?? 0.5;
+      }
+      const outLen = ex.wasm_eraser_split_stroke(wx, wy, radius, n);
+      if (outLen < 2) return null;
+      const outPtr = ex.wasm_output_f64_ptr();
+      const out = new Float64Array(ex.memory.buffer, outPtr, outLen);
+      const modified = out[0] !== 0;
+      const subCount = out[1] | 0;
+      const subPointsList = [];
+      let oc = 2;
+      for (let s = 0; s < subCount; s++) {
+        if (oc >= outLen) break;
+        const len = out[oc++] | 0;
+        const arr = new Array(len);
+        for (let k = 0; k < len; k++) {
+          arr[k] = { x: out[oc], y: out[oc + 1], pressure: out[oc + 2] };
+          oc += 3;
+        }
+        subPointsList.push(arr);
+      }
+      return { modified, subPointsList };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function wasmCutPolylineByCircle(wx, wy, r, closed, pts) {
+    const ex = getInkflowWasmExports();
+    if (!ex || !Array.isArray(pts) || pts.length < 2) return null;
+    try {
+      const n = pts.length;
+      const total = n * 2;
+      const inPtr = ex.wasm_input_f64_ptr(total);
+      const inp = new Float64Array(ex.memory.buffer, inPtr, total);
+      for (let i = 0; i < n; i++) {
+        inp[i * 2] = pts[i].x;
+        inp[i * 2 + 1] = pts[i].y;
+      }
+      const outLen = ex.wasm_cut_polyline_circle(wx, wy, r, closed ? 1 : 0, n);
+      if (outLen < 4) return null;
+      const outPtr = ex.wasm_output_f64_ptr();
+      const out = new Float64Array(ex.memory.buffer, outPtr, outLen);
+      const cut = out[0] !== 0;
+      const firstUntouched = out[1] !== 0;
+      const lastUntouched = out[2] !== 0;
+      const pieceCount = out[3] | 0;
+      const pieces = [];
+      let oc = 4;
+      for (let p = 0; p < pieceCount; p++) {
+        if (oc >= outLen) break;
+        const len = out[oc++] | 0;
+        const arr = new Array(len);
+        for (let k = 0; k < len; k++) {
+          arr[k] = { x: out[oc], y: out[oc + 1] };
+          oc += 2;
+        }
+        pieces.push(arr);
+      }
+      return { cut, firstUntouched, lastUntouched, pieces };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function wasmChamferError(strokePts, shapePts, diag) {
+    const ex = getInkflowWasmExports();
+    if (!ex || !Array.isArray(strokePts) || !Array.isArray(shapePts) || !strokePts.length || !shapePts.length) return null;
+    try {
+      const na = strokePts.length;
+      const nb = shapePts.length;
+      const total = (na + nb) * 2;
+      const inPtr = ex.wasm_input_f64_ptr(total);
+      const inp = new Float64Array(ex.memory.buffer, inPtr, total);
+      let cursor = 0;
+      for (let i = 0; i < na; i++) { inp[cursor++] = strokePts[i].x; inp[cursor++] = strokePts[i].y; }
+      for (let i = 0; i < nb; i++) { inp[cursor++] = shapePts[i].x; inp[cursor++] = shapePts[i].y; }
+      return ex.wasm_chamfer_error(na, nb, diag);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function wasmPolygonRmsError(samples, vertices, diag) {
+    const ex = getInkflowWasmExports();
+    if (!ex || !Array.isArray(samples) || !Array.isArray(vertices) || !samples.length || !vertices.length) return null;
+    try {
+      const ns = samples.length;
+      const nv = vertices.length;
+      const total = (ns + nv) * 2;
+      const inPtr = ex.wasm_input_f64_ptr(total);
+      const inp = new Float64Array(ex.memory.buffer, inPtr, total);
+      let cursor = 0;
+      for (let i = 0; i < ns; i++) { inp[cursor++] = samples[i].x; inp[cursor++] = samples[i].y; }
+      for (let i = 0; i < nv; i++) { inp[cursor++] = vertices[i].x; inp[cursor++] = vertices[i].y; }
+      return ex.wasm_polygon_rms_error(ns, nv, diag);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function wasmResamplePolyline(points, count) {
+    const ex = getInkflowWasmExports();
+    if (!ex || !Array.isArray(points) || points.length === 0 || count <= 0) return null;
+    try {
+      const n = points.length;
+      const total = n * 2;
+      const inPtr = ex.wasm_input_f64_ptr(total);
+      const inp = new Float64Array(ex.memory.buffer, inPtr, total);
+      for (let i = 0; i < n; i++) {
+        inp[i * 2] = points[i].x;
+        inp[i * 2 + 1] = points[i].y;
+      }
+      const outLen = ex.wasm_resample_polyline(n, count);
+      if (outLen < 1) return [];
+      const outPtr = ex.wasm_output_f64_ptr();
+      const out = new Float64Array(ex.memory.buffer, outPtr, outLen);
+      const outN = out[0] | 0;
+      const arr = new Array(outN);
+      for (let i = 0; i < outN; i++) {
+        arr[i] = { x: out[1 + i * 2], y: out[2 + i * 2] };
+      }
+      return arr;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function wasmFitCubicBezier(pts, diag) {
+    const ex = getInkflowWasmExports();
+    if (!ex || !Array.isArray(pts) || pts.length === 0) return null;
+    try {
+      const n = pts.length;
+      const total = n * 2;
+      const inPtr = ex.wasm_input_f64_ptr(total);
+      const inp = new Float64Array(ex.memory.buffer, inPtr, total);
+      for (let i = 0; i < n; i++) {
+        inp[i * 2] = pts[i].x;
+        inp[i * 2 + 1] = pts[i].y;
+      }
+      const outLen = ex.wasm_fit_cubic_bezier(n, diag);
+      if (outLen < 8) return null;
+      const outPtr = ex.wasm_output_f64_ptr();
+      const out = new Float64Array(ex.memory.buffer, outPtr, 8);
+      return [
+        { x: out[0], y: out[1] },
+        { x: out[2], y: out[3] },
+        { x: out[4], y: out[5] },
+        { x: out[6], y: out[7] }
+      ];
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function wasmGroupPdfStrokeRuns(pts, baseSize, scaleX, scaleY, scaleLen, isDynamic) {
+    const ex = getInkflowWasmExports();
+    if (!ex || !Array.isArray(pts) || pts.length < 2) return null;
+    try {
+      const n = pts.length;
+      const total = n * 3;
+      const inPtr = ex.wasm_input_f64_ptr(total);
+      const inp = new Float64Array(ex.memory.buffer, inPtr, total);
+      let cursor = 0;
+      for (let i = 0; i < n; i++) {
+        inp[cursor++] = pts[i].x;
+        inp[cursor++] = pts[i].y;
+        inp[cursor++] = pts[i].pressure ?? 0.5;
+      }
+      const metaLen = ex.wasm_group_pdf_stroke_runs(baseSize, scaleX, scaleY, scaleLen, isDynamic ? 1 : 0, n);
+      if (metaLen < 1) return [];
+      const buf = ex.memory.buffer;
+      const metaPtr = ex.wasm_output_f64_ptr();
+      const u8Ptr = ex.wasm_output_u8_ptr();
+      const meta = new Float64Array(buf, metaPtr, metaLen);
+      const runCount = meta[0] | 0;
+      const runs = new Array(runCount);
+      for (let i = 0; i < runCount; i++) {
+        const b = 1 + i * 3;
+        runs[i] = {
+          width: meta[b],
+          path: decodeWasmAscii(buf, u8Ptr + (meta[b + 1] | 0), meta[b + 2] | 0)
+        };
+      }
+      return runs;
     } catch (_) {
       return null;
     }
@@ -1468,6 +1766,19 @@
   }
 
   function buildStrokePathData(stroke) {
+    const raw = (stroke && stroke.points) || [];
+    if (raw.length >= 16 && typeof wasmBuildStrokeSvgPathData === 'function') {
+      const isHl = stroke.tool === 'highlighter';
+      const penStyle = stroke.penStyle || 'fountain';
+      const size = Math.max(1, stroke.size || 5);
+      const smoothing = Math.max(0, Math.min(1.0, stroke.smoothing ?? 0.65));
+      const thinning = getStrokeThinning(stroke);
+      const tipSharp = typeof stroke.tipSharpness === 'number' ? stroke.tipSharpness : 0.5;
+      const wasmSvg = wasmBuildStrokeSvgPathData(
+        raw, size, smoothing, thinning, Boolean(stroke._liveStabilized), isHl, penStyle === 'ballpoint', tipSharp
+      );
+      if (wasmSvg !== null) return wasmSvg;
+    }
     const samples = prepareSmoothedSamples(stroke);
     if (samples.length === 0) return '';
     const parts = [];
@@ -1517,6 +1828,10 @@
   function resamplePolyline(points, count = 64) {
     if (!points || points.length === 0) return [];
     if (points.length === 1) return [points[0]];
+    if (points.length >= 24 && count >= 16 && typeof wasmResamplePolyline === 'function') {
+      const wasmRes = wasmResamplePolyline(points, count);
+      if (wasmRes) return wasmRes;
+    }
     const cumLen = [0];
     let total = 0;
     for (let i = 1; i < points.length; i++) {
@@ -1619,6 +1934,10 @@
   }
 
   function computePolygonRmsError(samples, vertices, diag) {
+    if (samples.length >= 16 && typeof wasmPolygonRmsError === 'function') {
+      const wasmErr = wasmPolygonRmsError(samples, vertices, diag);
+      if (wasmErr !== null && Number.isFinite(wasmErr)) return wasmErr;
+    }
     let sumSq = 0;
     for (const p of samples) {
       let best = Infinity;
@@ -1694,6 +2013,10 @@
   // ChamferDistanceEstimator (bidirectionnel normalisé par la diagonale)
   function computeBidirectionalChamferError(strokePts, shapePts, diag) {
     if (!strokePts.length || !shapePts.length) return Infinity;
+    if (strokePts.length >= 16 && shapePts.length >= 16 && typeof wasmChamferError === 'function') {
+      const wasmErr = wasmChamferError(strokePts, shapePts, diag);
+      if (wasmErr !== null && Number.isFinite(wasmErr)) return wasmErr;
+    }
     let sumA = 0;
     for (let i = 0; i < strokePts.length; i++) {
       const p = strokePts[i];
@@ -1721,6 +2044,10 @@
 
   // SmoothHobbyFitter / CubicCurveFitting (moindres carrés régularisés sur base de Bernstein)
   function fitSmoothCubicCurve(pts, diag) {
+    if (pts.length >= 16 && typeof wasmFitCubicBezier === 'function') {
+      const wasmFit = wasmFitCubicBezier(pts, diag);
+      if (wasmFit) return wasmFit;
+    }
     const p0 = pts[0];
     const p3 = pts[pts.length - 1];
     const n = pts.length;
@@ -15452,34 +15779,48 @@
       pts = getShapeOutlineVertices(sh, closed ? pts.slice(0, -1) : pts, closed);
       if (closed) pts = [...pts, pts[0]];
     }
-    const pieces = [];
+    let pieces = [];
     let part = [pts[0]];
     let cut = false;
-    for (let i = 1; i < pts.length; i++) {
-      const a = pts[i - 1], b = pts[i];
-      const dx = b.x - a.x, dy = b.y - a.y;
-      const len = Math.hypot(dx, dy);
-      if (!len) continue;
-      const ux = dx / len, uy = dy / len;
-      const along = (wx - a.x) * ux + (wy - a.y) * uy;
-      const across = (wx - a.x) * uy - (wy - a.y) * ux;
-      const half = Math.sqrt(Math.max(0, r * r - across * across));
-      const enter = along - half, exit = along + half;
-      if (!half || exit <= 1e-8 || enter >= len - 1e-8) {
-        part.push(b);
-        continue;
-      }
-      cut = true;
-      if (enter > 1e-8) part.push({ x: a.x + enter * ux, y: a.y + enter * uy });
-      if (part.length > 1) pieces.push(part);
-      part = exit < len - 1e-8 ? [{ x: a.x + exit * ux, y: a.y + exit * uy }, b] : [b];
-    }
-    if (!cut) return null;
-    if (part.length > 1) pieces.push(part);
-    // Le premier sommet d'un contour fermé ne doit pas créer une deuxième coupure.
     const last = pts[pts.length - 1];
-    if (closed && pieces.length > 1 && pieces[0][0] === pts[0] && pieces.at(-1).at(-1) === last) {
-      pieces[0] = pieces.pop().concat(pieces[0].slice(1));
+    const wasmCut = (pts.length >= 12 && typeof wasmCutPolylineByCircle === 'function')
+      ? wasmCutPolylineByCircle(wx, wy, r, closed, pts)
+      : null;
+    if (wasmCut) {
+      if (!wasmCut.cut) return null;
+      cut = true;
+      pieces = wasmCut.pieces;
+      if (pieces.length > 0 && wasmCut.firstUntouched) pieces[0][0] = pts[0];
+      if (pieces.length > 0 && wasmCut.lastUntouched) {
+        const lastPiece = pieces[pieces.length - 1];
+        lastPiece[lastPiece.length - 1] = last;
+      }
+    } else {
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1], b = pts[i];
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const len = Math.hypot(dx, dy);
+        if (!len) continue;
+        const ux = dx / len, uy = dy / len;
+        const along = (wx - a.x) * ux + (wy - a.y) * uy;
+        const across = (wx - a.x) * uy - (wy - a.y) * ux;
+        const half = Math.sqrt(Math.max(0, r * r - across * across));
+        const enter = along - half, exit = along + half;
+        if (!half || exit <= 1e-8 || enter >= len - 1e-8) {
+          part.push(b);
+          continue;
+        }
+        cut = true;
+        if (enter > 1e-8) part.push({ x: a.x + enter * ux, y: a.y + enter * uy });
+        if (part.length > 1) pieces.push(part);
+        part = exit < len - 1e-8 ? [{ x: a.x + exit * ux, y: a.y + exit * uy }, b] : [b];
+      }
+      if (!cut) return null;
+      if (part.length > 1) pieces.push(part);
+      // Le premier sommet d'un contour fermé ne doit pas créer une deuxième coupure.
+      if (closed && pieces.length > 1 && pieces[0][0] === pts[0] && pieces.at(-1).at(-1) === last) {
+        pieces[0] = pieces.pop().concat(pieces[0].slice(1));
+      }
     }
     const defaultHead = (sh.type === 'arrow' && (!sh.startArrow || sh.startArrow === 'none')) ||
       sh.type === 'elbowArrow' || sh.type === 'curvedArrow';
@@ -15519,7 +15860,7 @@
 
     if (state.eraserMode === 'stroke') {
       if (spatialCandidates && spatialCandidates.length > 0) {
-        let erasedSet = null;
+        const eligible = [];
         for (let ci = 0; ci < spatialCandidates.length; ci++) {
           const s = spatialCandidates[ci];
           if (!canEraserEraseStroke(s)) continue;
@@ -15527,16 +15868,31 @@
           if (b && (wx < b.minX - radius || wx > b.maxX + radius || wy < b.minY - radius || wy > b.maxY + radius)) {
             continue;
           }
-          const pts = s.points || [];
-          let hit = false;
-          for (let i = 0; i < pts.length; i++) {
-            const pt = pts[i];
-            if ((pt.x - wx) ** 2 + (pt.y - wy) ** 2 <= rSq) { hit = true; break; }
-            if (i > 0 && pointToSegmentDist({ x: wx, y: wy }, pts[i - 1], pt) <= radius) { hit = true; break; }
+          eligible.push(s);
+        }
+        let erasedSet = null;
+        const wasmHits = (eligible.length >= 8 && typeof wasmEraserHitStrokes === 'function')
+          ? wasmEraserHitStrokes(wx, wy, radius, eligible)
+          : null;
+        if (wasmHits) {
+          if (wasmHits.length > 0) {
+            erasedSet = new Set();
+            for (let hi = 0; hi < wasmHits.length; hi++) erasedSet.add(eligible[wasmHits[hi]]);
           }
-          if (hit) {
-            if (!erasedSet) erasedSet = new Set();
-            erasedSet.add(s);
+        } else {
+          for (let ci = 0; ci < eligible.length; ci++) {
+            const s = eligible[ci];
+            const pts = s.points || [];
+            let hit = false;
+            for (let i = 0; i < pts.length; i++) {
+              const pt = pts[i];
+              if ((pt.x - wx) ** 2 + (pt.y - wy) ** 2 <= rSq) { hit = true; break; }
+              if (i > 0 && pointToSegmentDist({ x: wx, y: wy }, pts[i - 1], pt) <= radius) { hit = true; break; }
+            }
+            if (hit) {
+              if (!erasedSet) erasedSet = new Set();
+              erasedSet.add(s);
+            }
           }
         }
         if (erasedSet && erasedSet.size > 0) {
@@ -15569,64 +15925,76 @@
           subStrokes.push(sub);
         };
 
-        for (let i = 0; i < pts.length; i++) {
-          const pt = pts[i];
-          const ptInside = (pt.x - wx) ** 2 + (pt.y - wy) ** 2 <= rSq;
-
-          if (!ptInside && seg.length > 0) {
-            const pPrev = seg[seg.length - 1];
-            const distSeg = pointToSegmentDist({ x: wx, y: wy }, pPrev, pt);
-            if (distSeg <= radius) {
-              // Le segment traverse le cercle de la gomme alors que ses deux extrémités sont à l'extérieur
-              const dx = pt.x - pPrev.x;
-              const dy = pt.y - pPrev.y;
-              const fx = pPrev.x - wx;
-              const fy = pPrev.y - wy;
-              const a = dx * dx + dy * dy;
-              const bCoef = 2 * (fx * dx + fy * dy);
-              const cCoef = fx * fx + fy * fy - rSq;
-              const disc = bCoef * bCoef - 4 * a * cCoef;
-              mod = true;
-              if (disc > 0 && a > 1e-6) {
-                const sqrtD = Math.sqrt(disc);
-                const t1 = Math.max(0, Math.min(1, (-bCoef - sqrtD) / (2 * a)));
-                const t2 = Math.max(0, Math.min(1, (-bCoef + sqrtD) / (2 * a)));
-                if (t1 > 0.02) {
-                  seg.push({
-                    x: pPrev.x + dx * t1,
-                    y: pPrev.y + dy * t1,
-                    pressure: (pPrev.pressure ?? 0.5) * (1 - t1) + (pt.pressure ?? 0.5) * t1
-                  });
-                }
-                pushSubStroke(seg);
-                seg = [];
-                if (t2 < 0.98) {
-                  seg.push({
-                    x: pPrev.x + dx * t2,
-                    y: pPrev.y + dy * t2,
-                    pressure: (pPrev.pressure ?? 0.5) * (1 - t2) + (pt.pressure ?? 0.5) * t2
-                  });
-                }
-              } else {
-                pushSubStroke(seg);
-                seg = [];
-              }
-              seg.push(pt);
-              continue;
+        const wasmSplit = (pts.length >= 16 && typeof wasmEraserSplitStroke === 'function')
+          ? wasmEraserSplitStroke(wx, wy, radius, pts)
+          : null;
+        if (wasmSplit) {
+          mod = wasmSplit.modified;
+          if (mod) {
+            for (let k = 0; k < wasmSplit.subPointsList.length; k++) {
+              pushSubStroke(wasmSplit.subPointsList[k]);
             }
           }
+        } else {
+          for (let i = 0; i < pts.length; i++) {
+            const pt = pts[i];
+            const ptInside = (pt.x - wx) ** 2 + (pt.y - wy) ** 2 <= rSq;
 
-          if (ptInside) {
-            mod = true;
-            if (seg.length >= 2) pushSubStroke(seg);
-            seg = [];
-          } else {
-            seg.push(pt);
+            if (!ptInside && seg.length > 0) {
+              const pPrev = seg[seg.length - 1];
+              const distSeg = pointToSegmentDist({ x: wx, y: wy }, pPrev, pt);
+              if (distSeg <= radius) {
+                // Le segment traverse le cercle de la gomme alors que ses deux extrémités sont à l'extérieur
+                const dx = pt.x - pPrev.x;
+                const dy = pt.y - pPrev.y;
+                const fx = pPrev.x - wx;
+                const fy = pPrev.y - wy;
+                const a = dx * dx + dy * dy;
+                const bCoef = 2 * (fx * dx + fy * dy);
+                const cCoef = fx * fx + fy * fy - rSq;
+                const disc = bCoef * bCoef - 4 * a * cCoef;
+                mod = true;
+                if (disc > 0 && a > 1e-6) {
+                  const sqrtD = Math.sqrt(disc);
+                  const t1 = Math.max(0, Math.min(1, (-bCoef - sqrtD) / (2 * a)));
+                  const t2 = Math.max(0, Math.min(1, (-bCoef + sqrtD) / (2 * a)));
+                  if (t1 > 0.02) {
+                    seg.push({
+                      x: pPrev.x + dx * t1,
+                      y: pPrev.y + dy * t1,
+                      pressure: (pPrev.pressure ?? 0.5) * (1 - t1) + (pt.pressure ?? 0.5) * t1
+                    });
+                  }
+                  pushSubStroke(seg);
+                  seg = [];
+                  if (t2 < 0.98) {
+                    seg.push({
+                      x: pPrev.x + dx * t2,
+                      y: pPrev.y + dy * t2,
+                      pressure: (pPrev.pressure ?? 0.5) * (1 - t2) + (pt.pressure ?? 0.5) * t2
+                    });
+                  }
+                } else {
+                  pushSubStroke(seg);
+                  seg = [];
+                }
+                seg.push(pt);
+                continue;
+              }
+            }
+
+            if (ptInside) {
+              mod = true;
+              if (seg.length >= 2) pushSubStroke(seg);
+              seg = [];
+            } else {
+              seg.push(pt);
+            }
           }
+          if (mod && seg.length >= 2) pushSubStroke(seg);
         }
 
         if (mod) {
-          if (seg.length >= 2) pushSubStroke(seg);
           if (!replacements) replacements = new Map();
           replacements.set(s, subStrokes);
         }
@@ -16338,10 +16706,19 @@
           const candidateStrokes = typeof queryPageStrokesInRect === 'function'
             ? queryPageStrokesInRect(page, lMinX, lMinY, lMaxX, lMaxY, false)
             : (page.strokes || []);
-          candidateStrokes.forEach((s) => {
-            const inside = s.points.filter((p) => pointInPolygon(p.x, p.y, state.lassoPolygon)).length;
-            if (inside > 0 && inside >= Math.min(2, s.points.length * 0.25)) state.selectedIds.strokes.add(s.id);
-          });
+          const wasmSelected = (candidateStrokes.length >= 8 && typeof wasmLassoSelectStrokes === 'function')
+            ? wasmLassoSelectStrokes(state.lassoPolygon, candidateStrokes)
+            : null;
+          if (wasmSelected) {
+            for (let wi = 0; wi < wasmSelected.length; wi++) {
+              state.selectedIds.strokes.add(candidateStrokes[wasmSelected[wi]].id);
+            }
+          } else {
+            candidateStrokes.forEach((s) => {
+              const inside = s.points.filter((p) => pointInPolygon(p.x, p.y, state.lassoPolygon)).length;
+              if (inside > 0 && inside >= Math.min(2, s.points.length * 0.25)) state.selectedIds.strokes.add(s.id);
+            });
+          }
         }
         if (filters.shapes !== false) {
           const candidateShapes = typeof queryPageShapesInRect === 'function'
@@ -17872,6 +18249,78 @@
             color: col,
             opacity: 1
           });
+        } else if (pts.length >= 12 && typeof wasmGroupPdfStrokeRuns === 'function') {
+          const runs = wasmGroupPdfStrokeRuns(pts, baseSize, scaleX, scaleY, scaleLen, isDynamic);
+          if (runs) {
+            for (let ri = 0; ri < runs.length; ri++) {
+              pdfPage.drawSvgPath(runs[ri].path, {
+                x: 0,
+                y: pdfH,
+                borderColor: col,
+                borderWidth: runs[ri].width,
+                borderOpacity: 1,
+                borderLineCap: LineCapStyle ? LineCapStyle.Round : undefined,
+                borderLineJoin: LineJoinStyle ? LineJoinStyle.Round : undefined
+              });
+            }
+          } else if (!isDynamic) {
+            const thickness = Math.max(0.65, baseSize * 0.78 * scaleLen);
+            let d = `M ${(pts[0].x * scaleX).toFixed(2)} ${(pts[0].y * scaleY).toFixed(2)}`;
+            let lastX = pts[0].x;
+            let lastY = pts[0].y;
+            for (let i = 1; i < pts.length; i++) {
+              const p = pts[i];
+              if (i < pts.length - 1 && Math.hypot(p.x - lastX, p.y - lastY) < 1.5) continue;
+              d += ` L ${(p.x * scaleX).toFixed(2)} ${(p.y * scaleY).toFixed(2)}`;
+              lastX = p.x;
+              lastY = p.y;
+            }
+            pdfPage.drawSvgPath(d, {
+              x: 0,
+              y: pdfH,
+              borderColor: col,
+              borderWidth: thickness,
+              borderOpacity: 1,
+              borderLineCap: LineCapStyle ? LineCapStyle.Round : undefined,
+              borderLineJoin: LineJoinStyle ? LineJoinStyle.Round : undefined
+            });
+          } else {
+            let runPath = '';
+            let runWidth = -1;
+            let prevPt = pts[0];
+            const flushRun = () => {
+              if (!runPath) return;
+              pdfPage.drawSvgPath(runPath, {
+                x: 0,
+                y: pdfH,
+                borderColor: col,
+                borderWidth: runWidth,
+                borderOpacity: 1,
+                borderLineCap: LineCapStyle ? LineCapStyle.Round : undefined,
+                borderLineJoin: LineJoinStyle ? LineJoinStyle.Round : undefined
+              });
+              runPath = '';
+            };
+            for (let i = 1; i < pts.length; i++) {
+              const p1 = pts[i];
+              if (i < pts.length - 1 && Math.hypot(p1.x - prevPt.x, p1.y - prevPt.y) < 1.8) continue;
+              const avgP = ((prevPt.pressure ?? 0.5) + (p1.pressure ?? 0.5)) * 0.5;
+              const widthFactor = 0.36 + avgP * 0.88;
+              const segW = Math.round(Math.max(0.65, baseSize * widthFactor * scaleLen) * 4) / 4;
+              if (!runPath) {
+                runWidth = segW;
+                runPath = `M ${(prevPt.x * scaleX).toFixed(2)} ${(prevPt.y * scaleY).toFixed(2)} L ${(p1.x * scaleX).toFixed(2)} ${(p1.y * scaleY).toFixed(2)}`;
+              } else if (Math.abs(segW - runWidth) <= 0.35) {
+                runPath += ` L ${(p1.x * scaleX).toFixed(2)} ${(p1.y * scaleY).toFixed(2)}`;
+              } else {
+                flushRun();
+                runWidth = segW;
+                runPath = `M ${(prevPt.x * scaleX).toFixed(2)} ${(prevPt.y * scaleY).toFixed(2)} L ${(p1.x * scaleX).toFixed(2)} ${(p1.y * scaleY).toFixed(2)}`;
+              }
+              prevPt = p1;
+            }
+            flushRun();
+          }
         } else if (!isDynamic) {
           const thickness = Math.max(0.65, baseSize * 0.78 * scaleLen);
           let d = `M ${(pts[0].x * scaleX).toFixed(2)} ${(pts[0].y * scaleY).toFixed(2)}`;
@@ -40842,7 +41291,17 @@
       wasmFnv1aDualHex,
       prepareSmoothedSamples,
       buildStrokePath2D,
+      buildStrokePathData,
       rdpSimplify,
+      resamplePolyline,
+      computeBidirectionalChamferError,
+      computePolygonRmsError,
+      fitSmoothCubicCurve,
+      wasmLassoSelectStrokes,
+      wasmEraserHitStrokes,
+      wasmEraserSplitStroke,
+      wasmCutPolylineByCircle,
+      wasmGroupPdfStrokeRuns,
       isDetenteGamesLoaded: () => Boolean(_detenteGamesModule),
       openPageLinkPicker,
       commitPageLinkFromPicker,

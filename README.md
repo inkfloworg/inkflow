@@ -33,8 +33,8 @@ Application de prise de notes manuscrites **100 % locale et hors-ligne** (Window
   - **Étiquettes (`#tags`)** et **mémos vocaux locaux** par page avec vitesse de lecture réglable (`1×`, `1,25×`, `1,5×`, `2×`) et nettoyage automatique à la suppression.
   - **Vue divisée continue**, **liens entre pages/cahiers**, **caches de révision**, **outil remplissage** et **aide-mémoire des raccourcis** (`?` ou `Ctrl+/`).
 - **Moteur Rust / WebAssembly intégré (repli JS transparent)** :
-  - Calculs intensifs (pot de peinture / flood-fill + Marching Squares, lissage/ruban vectoriel des traits, simplification RDP, hachage FNV-1a de synchro) accélérés par un module Rust zéro-dépendance (`src-rust/inkflow-engine/`, compilé en `vendor/inkflow_engine.wasm` + chargeur autonome hors-ligne `vendor/inkflow-engine-wasm.js`).
-  - Repli automatique sur JavaScript si WebAssembly est indisponible ; commandes binaires Tauri v2 (`save_binary_file`, `read_binary_file`) asynchrones sans blocage du thread principal.
+  - Calculs intensifs (pot de peinture / flood-fill + Marching Squares, lissage/ruban vectoriel des traits, simplification RDP, sélection lasso par lot, gomme de précision & découpe de contours de formes, estimateurs Hold-to-Shape, chemins SVG/PDF, hachage FNV-1a de synchro) accélérés par un module Rust zéro-dépendance (`src-rust/inkflow-engine/`, compilé en `vendor/inkflow_engine.wasm` + chargeur autonome hors-ligne `vendor/inkflow-engine-wasm.js`).
+  - Repli automatique sur JavaScript si WebAssembly est indisponible ; commandes binaires Tauri v2 (`save_binary_file`, `read_binary_file`, `open_file_read`) asynchrones sans blocage du thread principal.
 - **Reverse Engineer Anything (REA) inclus** :
   - Skill d'agent dans [`.agents/skills/reverse-engineer-anything/SKILL.md`](.agents/skills/reverse-engineer-anything/SKILL.md), configuration MCP dans [`mcp.json`](mcp.json) et lanceur CLI dans [`scripts/rea-cli.js`](scripts/rea-cli.js).
 
