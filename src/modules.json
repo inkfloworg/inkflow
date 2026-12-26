@@ -1,6 +1,7 @@
 {
   "description": "Architecture modulaire InkFlow (assemblée vers app.js par scripts/build-app.js et minifiée en dist/app.js par esbuild)",
   "modules": [
+    "00-wasm-engine.js",
     "01-latex.js",
     "02-icr.js",
     "03-geometry-shapes.js",

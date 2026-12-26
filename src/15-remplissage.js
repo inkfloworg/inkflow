@@ -565,16 +565,10 @@
     if (!page) return finish({ status: 'none' });
     const win = paintFillComputeWindow(page, wx, wy);
     const { x0, y0, W, H } = win;
-    const total = W * H;
-    if (!paintFillMaskBuffer || paintFillMaskBuffer.length < total) {
-      paintFillMaskBuffer = new Uint8Array(total);
-    } else {
-      paintFillMaskBuffer.fill(0, 0, total);
-    }
-    const mask = paintFillMaskBuffer;
 
-    // 1. Barrières : traits (hors surligneur) et contours des formes de la fenêtre
+    // 1. Collecte des barrières : traits (hors surligneur) et contours des formes de la fenêtre
     const wMaxX = x0 + W, wMaxY = y0 + H;
+    const barriers = [];
     const strokes = typeof queryPageStrokesInRect === 'function'
       ? queryPageStrokesInRect(page, x0, y0, wMaxX, wMaxY, false)
       : (page.strokes || []);
@@ -584,7 +578,7 @@
       const b = getCachedStrokeBounds(s);
       if (b && (b.maxX < x0 || b.minX > wMaxX || b.maxY < y0 || b.minY > wMaxY)) continue;
       const r = Math.max(0.75, (Number(s.size) || 4) * 0.4) + PAINT_FILL_GAP_PAD;
-      paintFillStampPolyline(mask, W, H, x0, y0, s.points, r);
+      barriers.push({ pts: s.points, r });
     }
     const shapes = page.shapes || [];
     for (let i = 0; i < shapes.length; i++) {
@@ -594,7 +588,24 @@
       if (bb.maxX < x0 || bb.minX > wMaxX || bb.maxY < y0 || bb.minY > wMaxY) continue;
       const r = Math.max(0.75, (Number(sh.size) || 3) * 0.5) + PAINT_FILL_GAP_PAD;
       const polylines = paintFillShapeBarrierPolylines(sh);
-      for (let k = 0; k < polylines.length; k++) paintFillStampPolyline(mask, W, H, x0, y0, polylines[k], r);
+      for (let k = 0; k < polylines.length; k++) barriers.push({ pts: polylines[k], r });
+    }
+
+    // Accélération Rust/WebAssembly (repli transparent sur le chemin JS ci-dessous si indisponible)
+    if (typeof wasmPaintFillComputeRegion === 'function') {
+      const wasmRes = wasmPaintFillComputeRegion(x0, y0, W, H, wx, wy, barriers);
+      if (wasmRes) return finish(wasmRes);
+    }
+
+    const total = W * H;
+    if (!paintFillMaskBuffer || paintFillMaskBuffer.length < total) {
+      paintFillMaskBuffer = new Uint8Array(total);
+    } else {
+      paintFillMaskBuffer.fill(0, 0, total);
+    }
+    const mask = paintFillMaskBuffer;
+    for (let i = 0; i < barriers.length; i++) {
+      paintFillStampPolyline(mask, W, H, x0, y0, barriers[i].pts, barriers[i].r);
     }
 
     // 2. Cellule de départ (un appui sur un trait est replacé sur la cellule libre la plus proche)

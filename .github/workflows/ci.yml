@@ -56,11 +56,35 @@ jobs:
             echo "rust=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if git diff --name-only "$BASE_SHA" "$HEAD_SHA" | grep -qE '^(src-tauri/|\.github/workflows/ci\.yml$)'; then
+          if git diff --name-only "$BASE_SHA" "$HEAD_SHA" | grep -qE '^(src-tauri/|src-rust/|\.github/workflows/ci\.yml$)'; then
             echo "rust=true" >> "$GITHUB_OUTPUT"
           else
             echo "rust=false" >> "$GITHUB_OUTPUT"
           fi
+
+  rust-engine:
+    name: Moteur Rust / WebAssembly (tests & build wasm32)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Installer Rust stable + cible wasm32-unknown-unknown
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo (inkflow-engine)
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-rust/inkflow-engine
+
+      - name: Exécuter les tests unitaires Rust du moteur
+        run: cargo test --manifest-path src-rust/inkflow-engine/Cargo.toml
+
+      - name: Compiler le moteur en WebAssembly (release)
+        run: cargo build --release --target wasm32-unknown-unknown --manifest-path src-rust/inkflow-engine/Cargo.toml
 
   test:
     name: Tests unitaires, bundle dist & WebView2 (Node 24)

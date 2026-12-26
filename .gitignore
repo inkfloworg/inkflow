@@ -21,6 +21,7 @@ tools/
 
 # Artefacts de compilation & archives générées
 src-tauri/target/
+src-rust/inkflow-engine/target/
 dist/
 build/
 out/

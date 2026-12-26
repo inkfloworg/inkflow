@@ -32,6 +32,9 @@ Application de prise de notes manuscrites **100 % locale et hors-ligne** (Window
   - **Recherche globale (`Ctrl+K`)** : recherche instantanée dans les cahiers, pages, `#étiquettes`, textes/LaTeX, mémos vocaux, texte PDF en cache et fiches de révision, avec filtres rapides (`#tag`, `@audio`, `pdf:`, `fiche:`) et surbrillance des correspondances.
   - **Étiquettes (`#tags`)** et **mémos vocaux locaux** par page avec vitesse de lecture réglable (`1×`, `1,25×`, `1,5×`, `2×`) et nettoyage automatique à la suppression.
   - **Vue divisée continue**, **liens entre pages/cahiers**, **caches de révision**, **outil remplissage** et **aide-mémoire des raccourcis** (`?` ou `Ctrl+/`).
+- **Moteur Rust / WebAssembly intégré (repli JS transparent)** :
+  - Calculs intensifs (pot de peinture / flood-fill + Marching Squares, lissage/ruban vectoriel des traits, simplification RDP, hachage FNV-1a de synchro) accélérés par un module Rust zéro-dépendance (`src-rust/inkflow-engine/`, compilé en `vendor/inkflow_engine.wasm` + chargeur autonome hors-ligne `vendor/inkflow-engine-wasm.js`).
+  - Repli automatique sur JavaScript si WebAssembly est indisponible ; commandes binaires Tauri v2 (`save_binary_file`, `read_binary_file`) asynchrones sans blocage du thread principal.
 - **Reverse Engineer Anything (REA) inclus** :
   - Skill d'agent dans [`.agents/skills/reverse-engineer-anything/SKILL.md`](.agents/skills/reverse-engineer-anything/SKILL.md), configuration MCP dans [`mcp.json`](mcp.json) et lanceur CLI dans [`scripts/rea-cli.js`](scripts/rea-cli.js).
 
@@ -41,7 +44,7 @@ Application de prise de notes manuscrites **100 % locale et hors-ligne** (Window
 
 ### Prérequis
 - **Node.js 22+ ou 24 LTS** (`node -v`) et **npm**
-- *(Optionnel, uniquement pour compiler le `.exe` natif Windows)* : **Rust** (`rustup`) et **WebView2** (préinstallé sur Windows 10/11)
+- *(Optionnel, uniquement pour recompiler le moteur WASM ou le `.exe` natif Windows)* : **Rust** (`rustup`, cible `wasm32-unknown-unknown` pour WASM) et **WebView2** (préinstallé sur Windows 10/11)
 
 ### Installation et lancement
 
@@ -53,11 +56,13 @@ cd inkflow
 # 2. Installer les dépendances npm
 npm install
 
-# 3. (Après modification de src/ ou src/styles/) Régénérer les bundles
+# 3. (Après modification de src/, src/styles/ ou src-rust/) Régénérer les bundles
 npm run build:app
 npm run build:styles
+npm run build:wasm   # si src-rust/inkflow-engine/ a été modifié
 
 # 4. Lancer les tests automatisés + vérification du bundle dist/ et WebView2
+npm run test:rust
 npm test
 npm run build:dist
 npm run test:dist
@@ -127,18 +132,20 @@ Le dépôt [`inkfloworg/inkflow`](https://github.com/inkfloworg/inkflow) est pub
 ├── src/                         # Modules sources découpés (assemblés vers app.js & dist/app.js)
 ├── app.js                       # Bundle front-end assemblé (triple-canvas, IndexedDB, PDF, Drive, Détente)
 ├── manifest.json / sw.js        # Support PWA hors-ligne
-├── vendor/                      # Bibliothèques locales hors-ligne (pdf.js, worker, pdf-lib)
+├── vendor/                      # Bibliothèques locales hors-ligne (pdf.js, worker, pdf-lib, moteur WASM)
+├── src-rust/inkflow-engine/     # Moteur Rust zéro-dépendance compilé en WebAssembly
 ├── src-tauri/                   # Projet Rust / Tauri v2 (compilation Windows .exe)
 ├── scripts/
 │   ├── build-app.js             # Assemblage modulaire src/ -> app.js
 │   ├── build-styles.js          # Assemblage CSS modulaire src/styles/ -> styles.css
+│   ├── build-wasm.js            # Compilation Rust -> WASM + chargeur autonome vendor/
 │   ├── prepare-dist.js          # Préparation & minification esbuild -> dist/
 │   ├── run-unit-tests.js        # Suite de tests unitaires & benchmarks de fluidité
 │   ├── verify-webview2-pdf-stylus.js
 │   ├── tauri-runner.js          # Build Tauri v2
 │   └── rea-cli.js               # Lanceur Reverse Engineer Anything (REA)
 ├── .agents/skills/reverse-engineer-anything/  # Skill REA pour agents IA
-├── .github/workflows/ci.yml     # Intégration Continue (tests source + dist + vérification Rust/Tauri)
+├── .github/workflows/ci.yml     # Intégration Continue (tests source + dist + Rust/WASM + Tauri)
 └── mcp.json                     # Configuration MCP pour REA
 ```
 

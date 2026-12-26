@@ -11,7 +11,7 @@
  */
 
 const CACHE_PREFIX = 'inkflow-';
-const CACHE_NAME = `${CACHE_PREFIX}offline-v4`;
+const CACHE_NAME = `${CACHE_PREFIX}offline-v5`;
 const APP_SHELL = [
   './',
   './index.html',
@@ -21,7 +21,8 @@ const APP_SHELL = [
   './assets/inkflow-logo.png',
   './vendor/pdf.min.js',
   './vendor/pdf.worker.min.js',
-  './vendor/pdf-lib.min.js'
+  './vendor/pdf-lib.min.js',
+  './vendor/inkflow-engine-wasm.js'
 ];
 
 // Une seule entrée par fichier : les paramètres d'URL (?v=…) ne multiplient pas le cache.

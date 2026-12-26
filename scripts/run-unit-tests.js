@@ -314,6 +314,8 @@ function createAppSandbox(localStorage = { getItem: () => null, setItem: () => {
   const pdfMinCode = fs.readFileSync(path.join(rootDir, 'vendor', 'pdf.min.js'), 'utf8');
   const pdfWorkerCode = fs.readFileSync(path.join(rootDir, 'vendor', 'pdf.worker.min.js'), 'utf8');
   const pdfLibCode = fs.readFileSync(path.join(rootDir, 'vendor', 'pdf-lib.min.js'), 'utf8');
+  const wasmLoaderPath = path.join(rootDir, 'vendor', 'inkflow-engine-wasm.js');
+  const wasmLoaderCode = fs.existsSync(wasmLoaderPath) ? fs.readFileSync(wasmLoaderPath, 'utf8') : '';
   const appCode = fs.readFileSync(appTargetPath, 'utf8');
 
   const idRegex = /id="([^"]+)"/g;
@@ -559,6 +561,7 @@ function createAppSandbox(localStorage = { getItem: () => null, setItem: () => {
   vm.runInContext(pdfMinCode, sandbox);
   vm.runInContext(pdfWorkerCode, sandbox);
   vm.runInContext(pdfLibCode, sandbox);
+  if (wasmLoaderCode) vm.runInContext(wasmLoaderCode, sandbox);
   vm.runInContext(appCode, sandbox);
 
   return sandbox;
@@ -2026,6 +2029,7 @@ async function runTests() {
     network.files.set('/assets/inkflow-logo.png', 'png');
     network.files.set('/vendor/pdf.min.js', 'pdf');
     network.files.set('/vendor/pdf.worker.min.js', 'worker');
+    network.files.set('/vendor/inkflow-engine-wasm.js', 'wasm');
     // vendor/pdf-lib.min.js volontairement absent : l'installation doit quand même réussir
 
     stores.set('inkflow-v3', new Map());
@@ -2036,7 +2040,7 @@ async function runTests() {
     const shellStoreName = Array.from(stores.keys()).find((k) => k.startsWith('inkflow-') && k !== 'inkflow-v3');
     assert.ok(shellStoreName, 'Un cache InkFlow versionné doit être créé');
     const shellStore = stores.get(shellStoreName);
-    assert.equal(shellStore.size, 8, `8 fichiers attendus en cache (fichier absent ignoré), reçu ${shellStore.size}`);
+    assert.equal(shellStore.size, 9, `9 fichiers attendus en cache (fichier absent ignoré), reçu ${shellStore.size}`);
 
     await dispatchExtendable('activate');
     assert.equal(stores.has('inkflow-v3'), false, 'L’ancien cache InkFlow doit être supprimé');
@@ -2061,7 +2065,7 @@ async function runTests() {
     network.online = true;
     await fetchEvent('/app.js?v=43');
     await fetchEvent('/app.js?t=99');
-    assert.equal(shellStore.size, 8, `Les paramètres d’URL ne doivent pas ajouter d’entrées (reçu ${shellStore.size})`);
+    assert.equal(shellStore.size, 9, `Les paramètres d’URL ne doivent pas ajouter d’entrées (reçu ${shellStore.size})`);
 
     // Réponses partielles (206) jamais mises en cache
     network.files.set('/vendor/gros.bin', 'morceau');
@@ -6137,6 +6141,149 @@ async function runTests() {
       api.setAudioPlaybackRate(1);
       if (api.getState().notebooks.some((n) => n.id === nb1.id)) await api.deleteNotebookById(nb1.id);
       if (api.getState().notebooks.some((n) => n.id === nb2.id)) await api.deleteNotebookById(nb2.id);
+    }
+  });
+
+  await runStep('Test moteur Rust / WebAssembly : statut, parité exacte avec repli JS et benchmark (remplissage, lissage, RDP, hachage)', async () => {
+    const status = api.getInkflowWasmStatus();
+    assert.equal(status.ready, true, 'Le moteur WebAssembly Rust doit être chargé et prêt');
+    assert.equal(status.version, 1, 'Version ABI WASM attendue = 1');
+    assert.equal(status.backend, 'rust-wasm', 'Le backend actif par défaut doit être rust-wasm');
+
+    const nbRes = await api.createNotebookProgrammatically('Parite Rust WASM', 'grid', '#0072ce');
+    const nb = nbRes.notebook;
+    const pg = nbRes.firstPage;
+    try {
+      // 1. Parité FNV-1a (chaîne accentuée > 256 caractères)
+      const longStr = 'Équation de Schrödinger & résumé InkFlow 🚀 — '.repeat(25);
+      api.setInkflowWasmEnabled(true);
+      const wasmHex = api.wasmFnv1aDualHex(longStr);
+      let refH1 = 0x811c9dc5;
+      let refH2 = 0x9e3779b9;
+      for (let i = 0; i < longStr.length; i++) {
+        const c = longStr.charCodeAt(i);
+        refH1 ^= c;
+        refH1 = Math.imul(refH1, 0x01000193);
+        refH2 ^= (c + i) & 0xffff;
+        refH2 = Math.imul(refH2, 0x85ebca6b);
+      }
+      const jsRefHex = (refH1 >>> 0).toString(16).padStart(8, '0') + (refH2 >>> 0).toString(16).padStart(8, '0');
+      assert.equal(wasmHex, jsRefHex, 'wasmFnv1aDualHex doit être identique bit-à-bit au JS');
+
+      // 2. Parité computeNotebookContentHash (incluant coordonnées demi-entières négatives)
+      const hashPts = [];
+      for (let i = 0; i < 40; i++) {
+        hashPts.push({
+          x: i % 2 === 0 ? -0.005 - i * 0.01 : 12.345 + i * 0.25,
+          y: i % 3 === 0 ? -1.015 : 42.675 + i,
+          pressure: 0.2 + (i % 7) * 0.1
+        });
+      }
+      pg.strokes.push({ id: 'hs_1', tool: 'pen', color: '#1e293b', size: 4, points: hashPts });
+      api.setInkflowWasmEnabled(true);
+      const nbHashWasm = api.computeNotebookContentHash(nb, [pg]);
+      api.setInkflowWasmEnabled(false);
+      const nbHashJs = api.computeNotebookContentHash(nb, [pg]);
+      assert.equal(nbHashWasm, nbHashJs, 'computeNotebookContentHash WASM et JS doivent être strictement identiques');
+      pg.strokes.length = 0;
+
+      // 3. Parité prepareSmoothedSamples (25 pts et 120 pts, stabilisé et non stabilisé)
+      const makeTestStroke = (n, liveStabilized) => {
+        const pts = [];
+        for (let i = 0; i < n; i++) {
+          pts.push({
+            x: 20 + i * 3.8 + Math.sin(i * 0.45) * 6,
+            y: 40 + Math.cos(i * 0.35) * 14,
+            pressure: 0.25 + (i % 9) * 0.08,
+            t: i * 8
+          });
+        }
+        return { id: `geom_${n}_${liveStabilized ? 1 : 0}`, tool: 'pen', penStyle: 'fountain', size: 5, smoothing: 0.65, pressureMode: 'dynamic', _liveStabilized: liveStabilized, points: pts };
+      };
+      for (const s of [makeTestStroke(25, false), makeTestStroke(25, true), makeTestStroke(120, false), makeTestStroke(120, true)]) {
+        api.setInkflowWasmEnabled(true);
+        const ws = api.prepareSmoothedSamples(s);
+        api.setInkflowWasmEnabled(false);
+        const js = api.prepareSmoothedSamples(s);
+        assert.equal(ws.length, js.length, `Longueur prepareSmoothedSamples identique pour ${s.id}`);
+        let maxErr = 0;
+        for (let i = 0; i < ws.length; i++) {
+          maxErr = Math.max(maxErr, Math.abs(ws[i].x - js[i].x), Math.abs(ws[i].y - js[i].y), Math.abs(ws[i].r - js[i].r));
+        }
+        assert.ok(maxErr < 1e-9, `Écart max prepareSmoothedSamples < 1e-9 pour ${s.id} (observé: ${maxErr})`);
+
+        // Vérifie buildStrokePath2D sur les deux chemins (aucune exception, mode fill)
+        api.setInkflowWasmEnabled(true);
+        const pWasm = api.buildStrokePath2D(s);
+        api.setInkflowWasmEnabled(false);
+        const pJs = api.buildStrokePath2D(s);
+        assert.ok(pWasm && pJs && s._renderMode === 'fill', `buildStrokePath2D valide pour ${s.id}`);
+      }
+
+      // 4. Parité rdpSimplify (64 points)
+      const poly = [];
+      for (let i = 0; i < 64; i++) {
+        poly.push({ x: i * 4, y: i < 32 ? Math.sin(i * 0.2) * 3 : (i - 32) * 3 + Math.cos(i * 0.3) * 4 });
+      }
+      api.setInkflowWasmEnabled(true);
+      const rdpWasm = api.rdpSimplify(poly, 1.5);
+      api.setInkflowWasmEnabled(false);
+      const rdpJs = api.rdpSimplify(poly, 1.5);
+      assert.deepEqual(rdpWasm, rdpJs, 'rdpSimplify WASM et JS doivent retourner les mêmes sommets');
+
+      // 5. Parité & benchmark paintFillComputeRegion (carré troué, îlot, ouvert, page dense 300 traits)
+      const compareFill = (page, wx, wy, label) => {
+        api.setInkflowWasmEnabled(true);
+        const rW = api.paintFillComputeRegion(page, wx, wy);
+        api.setInkflowWasmEnabled(false);
+        const rJ = api.paintFillComputeRegion(page, wx, wy);
+        assert.equal(rW.status, rJ.status, `Statut remplissage identique (${label})`);
+        if (rW.status === 'ok') {
+          assert.equal(rW.cells, rJ.cells, `Nombre de cellules identique (${label})`);
+          assert.equal(fillInside(rW.vertices, wx, wy), fillInside(rJ.vertices, wx, wy), `Point intérieur cohérent (${label})`);
+        }
+        return { rW, rJ };
+      };
+      fillBrokenSquare('sq', 400, 600).forEach((s) => pg.strokes.push(s));
+      compareFill(pg, 500, 700, 'carré troué');
+      const nbOpen = await api.createNotebookProgrammatically('Parite ouvert', 'grid', '#0072ce');
+      try {
+        fillBrokenSquare('op', 400, 600).slice(0, 3).forEach((s) => nbOpen.firstPage.strokes.push(s));
+        compareFill(nbOpen.firstPage, 500, 700, 'forme ouverte');
+      } finally {
+        await api.deleteNotebookById(nbOpen.notebook.id);
+      }
+      const nbRing = await api.createNotebookProgrammatically('Parite ilot', 'grid', '#0072ce');
+      try {
+        fillBrokenSquare('out', 200, 200, 400, 1).forEach((s) => nbRing.firstPage.strokes.push(s));
+        fillBrokenSquare('in', 330, 330, 140, 1).forEach((s) => nbRing.firstPage.strokes.push(s));
+        const { rW } = compareFill(nbRing.firstPage, 220, 220, 'anneau à îlot');
+        assert.equal(fillInside(rW.vertices, 400, 400), false, 'Îlot central préservé par WASM');
+      } finally {
+        await api.deleteNotebookById(nbRing.notebook.id);
+      }
+
+      // Benchmark comparatif sur page dense (300 traits)
+      for (let k = 0; k < 300; k++) {
+        const sx = 40 + (k % 20) * 55, sy = 1250 + Math.floor(k / 20) * 22;
+        pg.strokes.push(fillLine(`wb_noise_${k}`, sx, sy, sx + 40, sy + (k % 5) * 3, 3));
+      }
+      api.invalidatePageSpatialIndex(pg);
+      api.setInkflowWasmEnabled(true);
+      api.paintFillComputeRegion(pg, 500, 700);
+      const wasmRuns = [];
+      for (let i = 0; i < 5; i++) wasmRuns.push(api.paintFillComputeRegion(pg, 500, 700).ms);
+      api.setInkflowWasmEnabled(false);
+      api.paintFillComputeRegion(pg, 500, 700);
+      const jsRuns = [];
+      for (let i = 0; i < 5; i++) jsRuns.push(api.paintFillComputeRegion(pg, 500, 700).ms);
+      const bestWasm = Math.min(...wasmRuns);
+      const bestJs = Math.min(...jsRuns);
+
+      return `Rust-WASM actif (v1), parité exacte hash/lissage/Path2D/RDP/remplissage ; fill 300 traits : WASM=${bestWasm.toFixed(1)} ms vs JS=${bestJs.toFixed(1)} ms.`;
+    } finally {
+      api.setInkflowWasmEnabled(true);
+      if (api.getState().notebooks.some((n) => n.id === nb.id)) await api.deleteNotebookById(nb.id);
     }
   });
 

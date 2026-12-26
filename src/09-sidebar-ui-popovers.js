@@ -5583,7 +5583,11 @@
           });
           if (selectedPath && typeof selectedPath === 'string') {
             const rawArr = await window.__TAURI__.core.invoke('read_binary_file', { path: selectedPath });
-            const uint8 = new Uint8Array(rawArr);
+            const uint8 = rawArr instanceof ArrayBuffer
+              ? new Uint8Array(rawArr)
+              : (ArrayBuffer.isView(rawArr)
+                ? new Uint8Array(rawArr.buffer.slice(rawArr.byteOffset, rawArr.byteOffset + rawArr.byteLength))
+                : new Uint8Array(rawArr));
             const fileName = selectedPath.split(/[/\\]/).pop() || 'Document.pdf';
             await stagePdfBufferForImport(uint8.buffer, fileName);
             if (autoImportModeAfterFilePick) {

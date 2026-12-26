@@ -6,25 +6,37 @@ mod pen_hover;
 
 use std::fs;
 use std::path::PathBuf;
+use tauri::ipc::Response;
 use tauri::Manager;
 
 /// Sauvegarde directe d'un fichier binaire (ex: PDF annoté exporté par `pdf-lib`, image PNG/SVG ou sauvegarde JSON)
 #[tauri::command]
-fn save_binary_file(path: String, bytes: Vec<u8>) -> Result<String, String> {
-    let target = PathBuf::from(&path);
-    if let Some(parent) = target.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent).map_err(|e| format!("Impossible de créer le dossier parent : {}", e))?;
+async fn save_binary_file(path: String, bytes: Vec<u8>) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let target = PathBuf::from(&path);
+        if let Some(parent) = target.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent)
+                    .map_err(|e| format!("Impossible de créer le dossier parent : {}", e))?;
+            }
         }
-    }
-    fs::write(&target, &bytes).map_err(|e| format!("Erreur d'écriture du fichier PDF/binaire : {}", e))?;
-    Ok(target.to_string_lossy().into_owned())
+        fs::write(&target, &bytes)
+            .map_err(|e| format!("Erreur d'écriture du fichier PDF/binaire : {}", e))?;
+        Ok(target.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|e| format!("Erreur interne de sauvegarde asynchrone : {}", e))?
 }
 
-/// Lecture directe d'un fichier binaire local (ex: importation d'un fichier `.pdf` depuis le disque)
+/// Lecture directe d'un fichier binaire local (retourne les octets bruts via IPC sans sérialisation JSON)
 #[tauri::command]
-fn read_binary_file(path: String) -> Result<Vec<u8>, String> {
-    fs::read(&path).map_err(|e| format!("Erreur de lecture du fichier PDF ({}) : {}", path, e))
+async fn read_binary_file(path: String) -> Result<Response, String> {
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        fs::read(&path).map_err(|e| format!("Erreur de lecture du fichier PDF ({}) : {}", path, e))
+    })
+    .await
+    .map_err(|e| format!("Erreur interne de lecture asynchrone : {}", e))??;
+    Ok(Response::new(bytes))
 }
 
 /// Retourne les chemins de stockage local natifs (AppData, LocalData, Documents, Téléchargements)

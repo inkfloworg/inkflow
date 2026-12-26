@@ -325,6 +325,14 @@
     const thinning = getStrokeThinning(stroke);
     const simulatePressure = Boolean(stroke.simulatePressure && stroke.pressureMode !== 'uniform' && !isHl);
 
+    if (raw.length >= 16 && typeof wasmPrepareSmoothedSamples === 'function') {
+      const tipSharp = typeof stroke.tipSharpness === 'number' ? stroke.tipSharpness : 0.5;
+      const wasmSamples = wasmPrepareSmoothedSamples(
+        raw, size, smoothing, thinning, Boolean(stroke._liveStabilized), isHl, penStyle === 'ballpoint', tipSharp
+      );
+      if (wasmSamples) return wasmSamples;
+    }
+
     // 1. Décimation des points trop proches (< 1.15 px) pour éviter la surcharge sur les longs traits
     const filtered = [];
     const minFilterDist = 1.15;
@@ -542,6 +550,43 @@
       return buildCenterlinePath2D(raw);
     }
 
+    if (raw.length >= 16 && typeof wasmBuildStrokeRibbonGeometry === 'function') {
+      const isHl = stroke.tool === 'highlighter';
+      const penStyle = stroke.penStyle || 'fountain';
+      const size = Math.max(1, stroke.size || 5);
+      const smoothing = Math.max(0, Math.min(1.0, stroke.smoothing ?? 0.65));
+      const thinning = getStrokeThinning(stroke);
+      const tipSharp = typeof stroke.tipSharpness === 'number' ? stroke.tipSharpness : 0.5;
+      const geom = wasmBuildStrokeRibbonGeometry(
+        raw, size, smoothing, thinning, Boolean(stroke._liveStabilized), isHl, penStyle === 'ballpoint', tipSharp
+      );
+      if (geom) {
+        if (geom.sampleCount === 0) return null;
+        stroke._renderMode = 'fill';
+        const path = new Path2D();
+        const samples = geom.samples;
+        const sLen = geom.sampleCount * 3;
+        for (let i = 0; i < sLen; i += 3) {
+          const sx = samples[i];
+          const sy = samples[i + 1];
+          const sr = samples[i + 2];
+          path.moveTo(sx + sr, sy);
+          path.arc(sx, sy, sr, 0, Math.PI * 2, false);
+          path.closePath();
+        }
+        const quads = geom.quads;
+        const qLen = geom.quadCount * 8;
+        for (let i = 0; i < qLen; i += 8) {
+          path.moveTo(quads[i], quads[i + 1]);
+          path.lineTo(quads[i + 2], quads[i + 3]);
+          path.lineTo(quads[i + 4], quads[i + 5]);
+          path.lineTo(quads[i + 6], quads[i + 7]);
+          path.closePath();
+        }
+        return path;
+      }
+    }
+
     const samples = prepareSmoothedSamples(stroke);
     if (samples.length === 0) return null;
     stroke._renderMode = 'fill';
@@ -653,6 +698,10 @@
 
   function rdpSimplify(pts, eps) {
     if (pts.length <= 2) return pts.slice();
+    if (pts.length >= 32 && typeof wasmRdpSimplify === 'function') {
+      const wasmOut = wasmRdpSimplify(pts, eps);
+      if (wasmOut) return wasmOut;
+    }
     let maxDist = 0, maxIdx = 0;
     const first = pts[0], last = pts[pts.length - 1];
     for (let i = 1; i < pts.length - 1; i++) {

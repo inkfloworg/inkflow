@@ -363,6 +363,10 @@
 
   // Empreinte déterministe rapide (double FNV-1a 32 bits → 16 hex) sur le contenu utile d'un cahier
   function fnv1aDualHex(str) {
+    if (str.length >= 256 && typeof wasmFnv1aDualHex === 'function') {
+      const wasmHex = wasmFnv1aDualHex(str);
+      if (wasmHex) return wasmHex;
+    }
     let h1 = 0x811c9dc5;
     let h2 = 0x9e3779b9;
     for (let i = 0; i < str.length; i++) {
@@ -524,11 +528,27 @@
         }
         const pts = s.points || [];
         feedInt(pts.length);
-        for (let k = 0; k < pts.length; k++) {
-          const pt = pts[k];
-          feedInt(Math.round((pt.x || 0) * 100));
-          feedInt(Math.round((pt.y || 0) * 100));
-          feedInt(Math.round((pt.pressure ?? 0.5) * 1000));
+        if (pts.length >= 24 && typeof wasmHashStrokePoints === 'function') {
+          const updated = wasmHashStrokePoints(h1, h2, idx, pts);
+          if (updated) {
+            h1 = updated.h1;
+            h2 = updated.h2;
+            idx = updated.idx;
+          } else {
+            for (let k = 0; k < pts.length; k++) {
+              const pt = pts[k];
+              feedInt(Math.round((pt.x || 0) * 100));
+              feedInt(Math.round((pt.y || 0) * 100));
+              feedInt(Math.round((pt.pressure ?? 0.5) * 1000));
+            }
+          }
+        } else {
+          for (let k = 0; k < pts.length; k++) {
+            const pt = pts[k];
+            feedInt(Math.round((pt.x || 0) * 100));
+            feedInt(Math.round((pt.y || 0) * 100));
+            feedInt(Math.round((pt.pressure ?? 0.5) * 1000));
+          }
         }
       }
 

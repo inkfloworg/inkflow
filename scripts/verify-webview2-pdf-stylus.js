@@ -76,6 +76,8 @@ async function runVerification() {
   const pdfMinCode = fs.readFileSync(path.join(rootDir, 'vendor', 'pdf.min.js'), 'utf8');
   const pdfWorkerCode = fs.readFileSync(path.join(rootDir, 'vendor', 'pdf.worker.min.js'), 'utf8');
   const pdfLibCode = fs.readFileSync(path.join(rootDir, 'vendor', 'pdf-lib.min.js'), 'utf8');
+  const wasmLoaderPath = path.join(rootDir, 'vendor', 'inkflow-engine-wasm.js');
+  const wasmLoaderCode = fs.existsSync(wasmLoaderPath) ? fs.readFileSync(wasmLoaderPath, 'utf8') : '';
   const appCode = fs.readFileSync(path.join(rootDir, 'app.js'), 'utf8');
 
   // Extraction de tous les IDs présents dans index.html
@@ -275,7 +277,17 @@ async function runVerification() {
   vm.runInContext(pdfMinCode, sandbox);
   vm.runInContext(pdfWorkerCode, sandbox);
   vm.runInContext(pdfLibCode, sandbox);
+  if (wasmLoaderCode) vm.runInContext(wasmLoaderCode, sandbox);
   vm.runInContext(appCode, sandbox);
+
+  const tauriConfPath = path.join(rootDir, 'src-tauri', 'tauri.conf.json');
+  if (fs.existsSync(tauriConfPath)) {
+    const tauriConf = JSON.parse(fs.readFileSync(tauriConfPath, 'utf8'));
+    const csp = tauriConf && tauriConf.app && tauriConf.app.security ? String(tauriConf.app.security.csp || '') : '';
+    if (!csp.includes("'wasm-unsafe-eval'")) {
+      throw new Error("CSP Tauri incomplète : 'wasm-unsafe-eval' manquant pour le moteur Rust/WASM");
+    }
+  }
 
   const api = sandbox.__plumeStudioApi;
   if (!api) throw new Error('window.__plumeStudioApi non initialisé');
