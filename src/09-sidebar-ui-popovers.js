@@ -4993,10 +4993,16 @@
     });
 
     // Cliquer sur un outil le sélectionne sans encombrer l'écran ; re-cliquer sur l'outil déjà actif (ou cliquer sur le bouton d'options dédié) ouvre/ferme ses options
-    dom.toolBtns.forEach((b) => b.addEventListener('click', () => setActiveTool(b.dataset.tool, true)));
+    dom.toolBtns.forEach((b) => b.addEventListener('click', event => {
+      setActiveTool(b.dataset.tool, true);
+      inkMotion.openRail(event);
+    }));
 
     if (dom.btnToggleToolOptions) {
-      dom.btnToggleToolOptions.addEventListener('click', () => toggleToolOptionsPopover());
+      dom.btnToggleToolOptions.addEventListener('click', event => {
+        toggleToolOptionsPopover();
+        inkMotion.openRail(event);
+      });
     }
     if (dom.btnCloseToolOptions) {
       dom.btnCloseToolOptions.addEventListener('click', () => toggleToolOptionsPopover(false));

@@ -152,6 +152,65 @@
       }
     }
 
+    // La lentille et les commandes partagent la même horloge. La bulle se
+    // détache d'abord de l'icône, puis s'élargit sans déformer les pictogrammes.
+    let railMotion = null;
+    function stopRail() {
+      if (!railMotion) return;
+      railMotion.animation.cancel();
+      railMotion = null;
+      requestToolbarGlassRender(false);
+    }
+
+    function openRail(event) {
+      stopRail();
+      if (!state.toolOptionsOpen || !event?.detail || !canPlay() || state.isDrawing ||
+          document.documentElement.dataset.toolbarFinish !== 'liquid-glass') return;
+      const panel = document.querySelector('.gn-header > .toolbar-glass-rail:not(.hidden)');
+      if (!panel) return;
+      const source = event.currentTarget.getBoundingClientRect();
+      const bounds = panel.getBoundingClientRect();
+      const diameter = Math.min(source.width, source.height, bounds.width, bounds.height);
+      if (!diameter) return;
+      const [x, y] = center(source);
+      const [cx, cy] = center(bounds);
+      const shape = progress => {
+        const closed = 1 - progress ** 5;
+        return {
+          dx: (x - cx) * closed, dy: (y - cy) * (1 - progress),
+          insetX: (bounds.width - diameter) * closed / 2,
+          insetY: (bounds.height - diameter) * (1 - progress) / 2
+        };
+      };
+      // Sans WebGL, le fond translucide est porté par le panneau lui-même.
+      const baseOpacity = panel.parentElement.classList.contains('toolbar-glass-ready') ? 0 : 0.45;
+      const frames = Array.from({ length: 25 }, (_, i) => {
+        const t = i / 24;
+        const { dx, dy, insetX, insetY } = shape(t);
+        return {
+          transform: `translate3d(${dx}px,${dy}px,0)`,
+          clipPath: `inset(${insetY}px ${insetX}px round 999px)`,
+          opacity: baseOpacity + (1 - baseOpacity) * Math.max(0, (t - 0.55) / 0.45)
+        };
+      });
+      const animation = play(panel, frames, 300);
+      railMotion = { panel, bounds, animation, shape };
+      const done = () => {
+        if (railMotion?.animation === animation) {
+          railMotion = null;
+          requestToolbarGlassRender(false);
+        }
+      };
+      animation.finished.then(done, done);
+    }
+
+    function railFrame(panel) {
+      if (railMotion?.panel !== panel) return null;
+      const { animation, bounds, shape } = railMotion;
+      const t = animation.effect.getComputedTiming().progress;
+      return t == null ? null : { bounds, ...shape(t) };
+    }
+
     // Les onglets et la bibliothèque sont reconstruits lors du tri et des recherches.
     function layout(container, tabs = false) {
       if (!canPlay() || !container.getClientRects().length ||
@@ -368,7 +427,9 @@
         }
       });
       drawer();
+      window.addEventListener('resize', stopRail);
       document.addEventListener('pointerdown', e => {
+        stopRail();
         stopPaper();
         if (!canPlay() || e.target.closest('#canvasViewport,#splitViewport')) {
           anchor = null;
@@ -464,5 +525,5 @@
       }));
       return { ...shape, type: 'polyline', vertices, filled: false };
     }
-    return { init, layout, cover, page, created, imported, discard, theme, split, focus, check, stackToasts, snap, preview };
+    return { init, layout, cover, page, created, imported, discard, theme, split, focus, check, stackToasts, snap, preview, openRail, railFrame, stopRail };
   })();

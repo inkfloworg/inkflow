@@ -252,9 +252,9 @@
     }).filter((lens) => lens.width > 0 && lens.height > 0 && lens.x + rect.left + lens.width > barRect.left && lens.x + rect.left < barRect.right)
       : [{ x: barRect.left - rect.left + 7, y: barRect.top - rect.top + 3,
         width: barRect.width - 14, height: barRect.height - 6, radius: Math.min(barRect.width - 14, barRect.height - 6) / 2, btn: null }];
-    for (const { bounds } of rails) {
+    for (const { bounds, element } of rails) {
       lenses.push({ x: bounds.left - rect.left, y: bounds.top - rect.top,
-        width: bounds.width, height: bounds.height, radius: Math.min(bounds.width, bounds.height) / 2, rail: true });
+        width: bounds.width, height: bounds.height, radius: Math.min(bounds.width, bounds.height) / 2, rail: element });
     }
     const instances = new Float32Array(lenses.length * TOOLBAR_GLASS_LENS_STRIDE);
     lenses.forEach(({ x, y, width: w, height: h, radius, btn, rail }, index) => {
@@ -270,23 +270,48 @@
     return { bar, barRect, rails, rect, devicePixelRatio: window.devicePixelRatio, dark, lenses, instances };
   }
 
-  function drawToolbarGlass(renderer, rect) {
+  function drawToolbarGlass(renderer, rect, rails) {
     const { gl, scene, uniforms } = renderer;
     const pointer = toolbarGlassPointer;
-    let selectionChanged = false;
-    scene.lenses.forEach(({ btn }, index) => {
+    let changed = false;
+    let moving = false;
+    scene.lenses.forEach(({ btn, rail, x, y, width, height }, index) => {
+      if (rail) {
+        // Garder le canevas et sa texture aux dimensions finales. Seule la
+        // géométrie de la lentille change, y compris son rayon de réfraction.
+        const frame = rails.find(item => item.element === rail)?.frame;
+        if (!frame && !scene.moving) return;
+        const offset = index * TOOLBAR_GLASS_LENS_STRIDE;
+        const halfW = width / 2 - (frame?.insetX || 0);
+        const halfH = height / 2 - (frame?.insetY || 0);
+        scene.instances.set([x + width / 2 + (frame?.dx || 0), y + height / 2 + (frame?.dy || 0),
+          halfW, halfH, Math.min(halfW, halfH)], offset);
+        changed = true;
+        moving ||= Boolean(frame);
+        return;
+      }
       if (!btn) return;
       const selected = btn.classList.contains('active') && !btn.parentElement.classList.contains('tool-sliding') ? 1 : 0;
       const slot = index * TOOLBAR_GLASS_LENS_STRIDE + 5;
       if (scene.instances[slot] !== selected) {
         scene.instances[slot] = selected;
-        selectionChanged = true;
+        changed = true;
       }
     });
-    if (selectionChanged) gl.bufferSubData(gl.ARRAY_BUFFER, 0, scene.instances);
+    scene.moving = moving;
+    if (changed) gl.bufferSubData(gl.ARRAY_BUFFER, 0, scene.instances);
     gl.uniform3f(uniforms.Pointer, pointer ? pointer.x - rect.left : 0, pointer ? pointer.y - rect.top : 0, pointer ? 1 : 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
+    if (moving) {
+      // Quand la bulle recouvre la barre, conserver le verre sous son ombre.
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    }
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, scene.lenses.length);
+    if (moving) {
+      gl.disable(gl.BLEND);
+      requestToolbarGlassRender(false);
+    }
     if (!renderer.host.classList.contains('toolbar-glass-ready')) renderer.host.classList.add('toolbar-glass-ready');
     for (const { element } of scene.rails) element.classList.add('toolbar-glass-lit');
   }
@@ -318,7 +343,10 @@
     const barRect = bar.getBoundingClientRect();
     if (barRect.width <= 0 || barRect.height <= 0) return;
     const rails = preview ? [] : [...bar.parentElement.querySelectorAll('.toolbar-glass-rail:not(.hidden)')]
-      .map((element) => ({ element, bounds: element.getBoundingClientRect() }))
+      .map(element => {
+        const frame = inkMotion.railFrame(element);
+        return { element, frame, bounds: frame?.bounds || element.getBoundingClientRect() };
+      })
       .filter(({ bounds }) => bounds.width > 0 && bounds.height > 0);
     const scene = renderer.scene;
     if (toolbarGlassLayoutDirty || scene?.bar !== bar || !sameToolbarGlassBounds(barRect, scene.barRect) ||
@@ -333,7 +361,7 @@
       captureToolbarGlassBackdrop(renderer, rect, preview, renderer.scene.dark);
       toolbarGlassBackdropDirty = false;
     }
-    drawToolbarGlass(renderer, rect);
+    drawToolbarGlass(renderer, rect, rails);
   }
 
   function invalidateToolbarGlassLayout() {
@@ -368,6 +396,7 @@
   }
 
   function releaseToolbarGlassRenderer() {
+    inkMotion.stopRail();
     if (toolbarGlassFrame !== null) cancelAnimationFrame(toolbarGlassFrame);
     toolbarGlassFrame = null;
     toolbarGlassLayoutDirty = true;
