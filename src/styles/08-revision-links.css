@@ -452,7 +452,7 @@ html[data-toolbar-layout="bubbles"][data-toolbar-finish="liquid-glass"] #gnBarCe
   }
   .gn-color-preset-dot { position: relative; }
   .gn-thick-line { transition: height 120ms var(--ease-gn-smooth); }
-  .tool-options-panel:not(.hidden) {
+  :where(html[data-toolbar-finish="material-expressive"]) .tool-options-panel:not(.hidden) {
     transform-origin: top;
     animation: inkUnroll 150ms var(--ease-gn-smooth);
   }

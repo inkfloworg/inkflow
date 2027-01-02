@@ -184,9 +184,13 @@
       for (const { animation } of railMotions.values()) animation.cancel();
     }
 
+    function canAnimateRail() {
+      const finish = document.documentElement.dataset.toolbarFinish;
+      return canPlay() && (finish === 'classic' || finish === 'liquid-glass');
+    }
+
     function openRail(event) {
-      if (!state.toolOptionsOpen || !event?.detail || !canPlay() || state.isDrawing ||
-          document.documentElement.dataset.toolbarFinish !== 'liquid-glass') return;
+      if (!state.toolOptionsOpen || !event?.detail || !canAnimateRail() || state.isDrawing) return;
       const panel = document.querySelector('.gn-header > .toolbar-glass-rail:not(.hidden):not([inert])');
       if (!panel) return;
       railSources.set(panel, event.currentTarget);
@@ -202,8 +206,7 @@
       if (!visible && !panel.classList.contains('hidden')) {
         if (motion?.closing) return;
         const source = railSources.get(panel);
-        if (source && canPlay() && document.documentElement.dataset.toolbarFinish === 'liquid-glass' &&
-            animateRail(panel, source, true)) return;
+        if (source && canAnimateRail() && animateRail(panel, source, true)) return;
       }
       panel.classList.toggle('hidden', !visible);
     }
@@ -236,8 +239,9 @@
           insetY: (bounds.height - diameter) * (1 - progress) / 2
         };
       };
-      // Sans WebGL, le fond translucide est porté par le panneau lui-même.
-      const baseOpacity = panel.parentElement.classList.contains('toolbar-glass-ready') ? 0 : 0.45;
+      // En classique, le fond et les commandes se déplacent ensemble.
+      const glass = document.documentElement.dataset.toolbarFinish === 'liquid-glass';
+      const baseOpacity = glass && panel.parentElement.classList.contains('toolbar-glass-ready') ? 0 : 0.45;
       const at = t => closing ? start * (1 - t) : start + (1 - start) * t;
       const frames = Array.from({ length: 25 }, (_, i) => {
         const t = at(i / 24);
@@ -250,10 +254,22 @@
       });
       const animation = play(panel, frames, closing ? Math.max(80, 240 * start) : 300);
       if (closing) animation.effect.updateTiming({ easing: 'cubic-bezier(.36,0,.4,1)', fill: 'both' });
+      // Garder uniquement le fond de la bulle quand elle rejoint l'icône.
+      const controls = [];
+      if (!glass) {
+        const timing = animation.effect.getTiming();
+        const fade = frames.map((_, i) => ({
+          opacity: Math.max(0, Math.min(1, (at(i / 24) - 0.72) / 0.26))
+        }));
+        for (const child of panel.children) {
+          if (!child.classList.contains('hidden')) controls.push(child.animate(fade, timing));
+        }
+      }
       const progress = () => at(animation.effect.getComputedTiming().progress ?? 1);
       railMotions.set(panel, { bounds, animation, shape, progress, closing });
       requestToolbarGlassRender(false);
       const done = () => {
+        for (const control of controls) control.cancel();
         if (railMotions.get(panel)?.animation === animation) {
           railMotions.delete(panel);
           if (closing) {

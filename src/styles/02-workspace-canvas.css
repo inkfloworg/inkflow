@@ -368,8 +368,8 @@
 
 @media (prefers-reduced-motion: no-preference) {
   @supports (transition-behavior: allow-discrete) {
-    /* Liquid Glass draws these rails on a separate canvas. */
-    html:not([data-toolbar-finish="liquid-glass"]) .tool-options-panel {
+    /* Classic and Liquid Glass animate from the tool icon in inkMotion. */
+    html[data-toolbar-finish="material-expressive"] .tool-options-panel {
       --tool-options-slide: -4px;
       --tool-options-duration: 150ms;
       transition: opacity var(--tool-options-duration) var(--ease-gn-smooth),
@@ -377,11 +377,11 @@
                   display var(--tool-options-duration) allow-discrete;
     }
 
-    html.toolbar-pos-bottom:not([data-toolbar-finish="liquid-glass"]) .tool-options-panel {
+    html.toolbar-pos-bottom[data-toolbar-finish="material-expressive"] .tool-options-panel {
       --tool-options-slide: 4px;
     }
 
-    html:not([data-toolbar-finish="liquid-glass"]) .tool-options-panel.hidden {
+    html[data-toolbar-finish="material-expressive"] .tool-options-panel.hidden {
       --tool-options-duration: 100ms;
       opacity: 0;
       translate: 0 var(--tool-options-slide);
@@ -393,7 +393,7 @@
     }
 
     @starting-style {
-      html:not([data-toolbar-finish="liquid-glass"]) .tool-options-panel:not(.hidden) {
+      html[data-toolbar-finish="material-expressive"] .tool-options-panel:not(.hidden) {
         opacity: 0;
         translate: 0 var(--tool-options-slide);
       }
