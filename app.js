@@ -18593,9 +18593,9 @@
         // En cas de clic rapide, reprendre la position et la déformation visibles.
         const pose = flight ? new DOMMatrixReadOnly(getComputedStyle(marker).transform) : null;
         const x = pose ? pose.e : current.offsetLeft;
-        const y = pose ? pose.f : current.offsetTop - 0.5;
+        const y = pose ? pose.f : current.offsetTop;
         const dx = btn.offsetLeft - x;
-        const dy = btn.offsetTop - 0.5 - y;
+        const dy = btn.offsetTop - y;
         const distance = Math.hypot(dx, dy);
         flight?.cancel();
         destination = btn;

@@ -971,7 +971,7 @@ html, body {
   background: rgba(15, 23, 42, 0.035);
   border: 1px solid rgba(15, 23, 42, 0.065);
   border-radius: 16px;
-  padding: 4px 8px;
+  padding: 4px;
   gap: 4px;
 }
 
@@ -1085,7 +1085,6 @@ html, body {
   background: #dfecfb;
   color: #0072ce;
   border-color: rgba(0, 114, 206, 0.26);
-  transform: translateY(-0.5px);
   box-shadow: 0 2px 8px rgba(0, 114, 206, 0.16),
               inset 0 1px 0 rgba(255, 255, 255, 0.75);
 }
@@ -1101,7 +1100,7 @@ html, body {
 .tool-btn.active:hover:not(:disabled) {
   background: #d2e6fc;
   color: #005aa8;
-  transform: translateY(-1px);
+  transform: none;
   box-shadow: 0 4px 12px rgba(0, 114, 206, 0.22);
 }
 
@@ -17213,7 +17212,7 @@ html[data-toolbar-layout="groups"] .perso-preview-group {
 }
 
 html[data-toolbar-layout="groups"] :is(.unified-top-bar .gn-bar-group, .perso-preview-group) {
-  padding: 2px 6px;
+  padding: 4px;
   border: 1px solid var(--border-color);
   border-radius: 999px;
   background: var(--toolbar-surface, var(--toolbar-finish-surface, var(--surface-panel-solid)));
@@ -18086,7 +18085,6 @@ html[data-toolbar-layout="bubbles"][data-toolbar-finish="liquid-glass"] #gnBarCe
   .gn-toolbar .tool-btn > svg {
     transition: translate 120ms var(--ease-gn-smooth), rotate 150ms var(--ease-gn-spring);
   }
-  .gn-toolbar #toolPen.active > svg { translate: 0 -2px; rotate: -5deg; }
   :is(.gn-toolbar,.sidebar,.modal-card,.gn-files-page,.toolbar-panel) button:not(:disabled) {
     transition-property: background-color, color, box-shadow, transform, scale;
     transition-duration: 140ms, 140ms, 140ms, 140ms, 140ms;
@@ -18102,7 +18100,7 @@ html[data-toolbar-layout="bubbles"][data-toolbar-finish="liquid-glass"] #gnBarCe
     transition-timing-function: ease, var(--ease-gn-smooth), var(--ease-gn-spring);
   }
   #gnBarCenter > [data-tool].active:not(:active) {
-    transform: translateY(-0.5px);
+    transform: none;
   }
   /* L'encre contrastée de l'icône arrive avec le fond sélectionné. */
   #gnBarCenter.tool-sliding > [data-tool].active {

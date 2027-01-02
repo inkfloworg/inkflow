@@ -413,7 +413,6 @@ html[data-toolbar-layout="bubbles"][data-toolbar-finish="liquid-glass"] #gnBarCe
   .gn-toolbar .tool-btn > svg {
     transition: translate 120ms var(--ease-gn-smooth), rotate 150ms var(--ease-gn-spring);
   }
-  .gn-toolbar #toolPen.active > svg { translate: 0 -2px; rotate: -5deg; }
   :is(.gn-toolbar,.sidebar,.modal-card,.gn-files-page,.toolbar-panel) button:not(:disabled) {
     transition-property: background-color, color, box-shadow, transform, scale;
     transition-duration: 140ms, 140ms, 140ms, 140ms, 140ms;
@@ -429,7 +428,7 @@ html[data-toolbar-layout="bubbles"][data-toolbar-finish="liquid-glass"] #gnBarCe
     transition-timing-function: ease, var(--ease-gn-smooth), var(--ease-gn-spring);
   }
   #gnBarCenter > [data-tool].active:not(:active) {
-    transform: translateY(-0.5px);
+    transform: none;
   }
   /* L'encre contrastée de l'icône arrive avec le fond sélectionné. */
   #gnBarCenter.tool-sliding > [data-tool].active {

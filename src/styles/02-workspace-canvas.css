@@ -71,7 +71,7 @@
   background: rgba(15, 23, 42, 0.035);
   border: 1px solid rgba(15, 23, 42, 0.065);
   border-radius: 16px;
-  padding: 4px 8px;
+  padding: 4px;
   gap: 4px;
 }
 
@@ -185,7 +185,6 @@
   background: #dfecfb;
   color: #0072ce;
   border-color: rgba(0, 114, 206, 0.26);
-  transform: translateY(-0.5px);
   box-shadow: 0 2px 8px rgba(0, 114, 206, 0.16),
               inset 0 1px 0 rgba(255, 255, 255, 0.75);
 }
@@ -201,7 +200,7 @@
 .tool-btn.active:hover:not(:disabled) {
   background: #d2e6fc;
   color: #005aa8;
-  transform: translateY(-1px);
+  transform: none;
   box-shadow: 0 4px 12px rgba(0, 114, 206, 0.22);
 }
 

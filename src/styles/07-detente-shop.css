@@ -1806,7 +1806,7 @@ html[data-toolbar-layout="groups"] .perso-preview-group {
 }
 
 html[data-toolbar-layout="groups"] :is(.unified-top-bar .gn-bar-group, .perso-preview-group) {
-  padding: 2px 6px;
+  padding: 4px;
   border: 1px solid var(--border-color);
   border-radius: 999px;
   background: var(--toolbar-surface, var(--toolbar-finish-surface, var(--surface-panel-solid)));
