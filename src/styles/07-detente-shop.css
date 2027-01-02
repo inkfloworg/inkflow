@@ -1814,11 +1814,13 @@ html[data-toolbar-layout="groups"] :is(.unified-top-bar .gn-bar-group, .perso-pr
 }
 
 html[data-toolbar-layout="groups"][data-toolbar-finish="liquid-glass"] :is(.unified-top-bar .gn-bar-group, .perso-preview-group) {
-  background: var(--toolbar-glass-shine), var(--toolbar-surface, var(--toolbar-finish-surface));
+  background: var(--toolbar-glass-shine), color-mix(in srgb, var(--toolbar-finish-surface) var(--toolbar-glass-opacity), transparent);
+  backdrop-filter: blur(14px) saturate(145%);
   border-color: var(--toolbar-glass-edge);
 }
 
 html[data-toolbar-layout="groups"][data-toolbar-finish="liquid-glass"] .toolbar-glass-ready :is(.gn-bar-group, .perso-preview-group) {
+  backdrop-filter: none;
   background: transparent;
   border-color: transparent;
   box-shadow: none;
@@ -1880,24 +1882,36 @@ html[data-toolbar-layout="bubbles"] .perso-toolbar-preview .tool-btn {
   flex-wrap: wrap;
 }
 
+html[data-toolbar-finish="liquid-glass"] .perso-toolbar-colors {
+  display: none;
+}
+
 html[data-toolbar-finish="liquid-glass"] {
-  --toolbar-finish-surface: #e7f2ff;
-  --toolbar-finish-ink: #203748;
-  --toolbar-finish-selected: #c4e6fa;
-  --toolbar-finish-selected-ink: #143b57;
-  --toolbar-glass-shine: linear-gradient(155deg, rgba(255, 255, 255, 0.46), transparent 58%, rgba(119, 191, 244, 0.19));
-  --toolbar-glass-edge: rgba(255, 255, 255, 0.78);
-  --toolbar-glass-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.74), 0 2px 6px rgba(32, 63, 94, 0.20);
+  --toolbar-sample-start: #f5e9ec;
+  --toolbar-sample-end: #b5dbf1;
+  --toolbar-sample-line: #8ba5bc;
+  --toolbar-finish-surface: #ffffff;
+  --toolbar-finish-ink: #262628;
+  --toolbar-finish-selected: rgb(30 30 32 / 14%);
+  --toolbar-finish-selected-ink: #101012;
+  --toolbar-glass-shine: linear-gradient(155deg, #ffffffa8, transparent 48%, #ffffff38);
+  --toolbar-glass-edge: rgb(255 255 255 / 84%);
+  --toolbar-glass-shadow: inset 0 1px 1px #ffffffed, inset 0 -1px 2px #00000014, 0 2px 7px #0000001c;
+  --toolbar-glass-opacity: 58%;
 }
 
 html[data-theme="dark"][data-toolbar-finish="liquid-glass"] {
-  --toolbar-finish-surface: #23384e;
-  --toolbar-finish-ink: #f0f8ff;
-  --toolbar-finish-selected: #305c79;
-  --toolbar-finish-selected-ink: #f5fbff;
-  --toolbar-glass-shine: linear-gradient(155deg, rgba(211, 235, 255, 0.23), transparent 58%, rgba(44, 104, 158, 0.28));
-  --toolbar-glass-edge: rgba(188, 219, 253, 0.42);
-  --toolbar-glass-shadow: inset 0 1px 1px rgba(224, 240, 255, 0.25), 0 2px 6px rgba(0, 0, 0, 0.34);
+  --toolbar-sample-start: #30384e;
+  --toolbar-sample-end: #314e66;
+  --toolbar-sample-line: #8298af;
+  --toolbar-finish-surface: #18181a;
+  --toolbar-finish-ink: #f4f4f5;
+  --toolbar-finish-selected: rgb(255 255 255 / 18%);
+  --toolbar-finish-selected-ink: #ffffff;
+  --toolbar-glass-shine: linear-gradient(155deg, #ffffff36, transparent 48%, #ffffff0f);
+  --toolbar-glass-edge: rgb(255 255 255 / 32%);
+  --toolbar-glass-shadow: inset 0 1px 1px #ffffff47, inset 0 -1px 2px #00000026, 0 2px 8px #00000042;
+  --toolbar-glass-opacity: 72%;
 }
 
 html[data-toolbar-finish="material-expressive"] {
@@ -1919,21 +1933,41 @@ html[data-theme="dark"][data-toolbar-finish="material-expressive"] {
 html[data-toolbar-finish]:not([data-toolbar-finish="classic"]) .perso-toolbar-stage {
   padding: 8px;
   border-radius: 14px;
+}
+
+html[data-toolbar-finish="material-expressive"] .perso-toolbar-stage {
   background:
     repeating-linear-gradient(0deg, transparent 0 15px, color-mix(in srgb, var(--text-secondary) 16%, transparent) 15px 16px),
     linear-gradient(115deg, var(--surface-subtle), color-mix(in srgb, var(--accent-primary) 22%, var(--surface-subtle)));
 }
 
+html[data-toolbar-finish="liquid-glass"] .perso-toolbar-stage {
+  background:
+    repeating-linear-gradient(0deg, transparent 0 13px, color-mix(in srgb, var(--toolbar-sample-line) 24%, transparent) 13px 14px),
+    linear-gradient(115deg, var(--toolbar-sample-start), var(--toolbar-sample-end));
+}
+
+html[data-toolbar-finish="liquid-glass"]:not([data-toolbar-layout="bubbles"]) .gn-toolbar .tool-btn:not(.active) {
+  background: transparent;
+  border-color: transparent;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html[data-toolbar-finish="liquid-glass"]:not([data-toolbar-layout="bubbles"]) .gn-toolbar .tool-btn:not(.active):hover:not(:disabled) {
+    background: color-mix(in srgb, currentColor 8%, transparent);
+  }
+}
+
 html[data-toolbar-layout="bar"][data-toolbar-finish="liquid-glass"] :is(.gn-header .unified-top-bar, .perso-toolbar-preview) {
-  background: var(--toolbar-glass-shine), color-mix(in srgb, var(--toolbar-surface, var(--toolbar-finish-surface)) 86%, transparent);
-  border-color: var(--toolbar-glass-edge);
+  background: var(--toolbar-glass-shine), color-mix(in srgb, var(--toolbar-finish-surface) var(--toolbar-glass-opacity), transparent);
+  border: 1px solid var(--toolbar-glass-edge);
   box-shadow: var(--toolbar-glass-shadow);
   backdrop-filter: blur(14px) saturate(145%);
 }
 
 /* Les bulles utilisent le même reflet sans créer une surface de flou pour chaque bouton. */
 html[data-toolbar-layout="bubbles"][data-toolbar-finish="liquid-glass"] :is(.gn-header .unified-top-bar, .perso-toolbar-preview) .tool-btn:not(.active) {
-  background: var(--toolbar-glass-shine), color-mix(in srgb, var(--toolbar-surface, var(--toolbar-finish-surface)) 90%, transparent);
+  background: var(--toolbar-glass-shine), color-mix(in srgb, var(--toolbar-finish-surface) var(--toolbar-glass-opacity), transparent);
   border-color: var(--toolbar-glass-edge);
   box-shadow: var(--toolbar-glass-shadow);
 }
@@ -1963,6 +1997,7 @@ html[data-toolbar-finish]:not([data-toolbar-finish="classic"]) :is(.gn-header .u
 
 html[data-toolbar-finish="liquid-glass"] :is(.gn-header .unified-top-bar, .perso-toolbar-preview) .tool-btn.active {
   background-image: var(--toolbar-glass-shine);
+  border-color: var(--toolbar-glass-edge);
   box-shadow: var(--toolbar-glass-shadow);
 }
 
@@ -2012,7 +2047,7 @@ html[data-toolbar-finish]:not([data-toolbar-finish="classic"]) .toolbar-panel {
 }
 
 html[data-toolbar-finish="liquid-glass"] .toolbar-panel {
-  background: var(--toolbar-glass-shine), color-mix(in srgb, var(--toolbar-panel-surface) 90%, transparent);
+  background: var(--toolbar-glass-shine), color-mix(in srgb, var(--toolbar-panel-surface) 82%, transparent);
   border-color: var(--toolbar-glass-edge);
   box-shadow: var(--toolbar-glass-shadow);
   backdrop-filter: blur(14px) saturate(145%);

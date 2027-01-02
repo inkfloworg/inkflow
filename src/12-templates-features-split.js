@@ -4655,7 +4655,9 @@
     const { layout, finish, surfaceColor, activeColor } = toolbarCustomConfig;
     root.setAttribute('data-toolbar-layout', layout);
     root.setAttribute('data-toolbar-finish', finish);
-    for (const [part, color] of [['surface', surfaceColor], ['active', activeColor]]) {
+    for (const [part, configured] of [['surface', surfaceColor], ['active', activeColor]]) {
+      // Le verre emprunte ses couleurs au document. Retrouver les préférences en quittant ce mode.
+      const color = finish === 'liquid-glass' ? null : configured;
       root.setAttribute(`data-toolbar-${part}`, color || 'theme');
       if (!root.style || typeof root.style.setProperty !== 'function') continue;
       if (!color) {
@@ -5704,7 +5706,9 @@
     }
     for (const { input, key } of colorInputs) {
       if (!input) continue;
-      const updateColor = () => setToolbarAppearance({ [key]: input.value });
+      const updateColor = () => {
+        if (toolbarCustomConfig.finish !== 'liquid-glass') setToolbarAppearance({ [key]: input.value });
+      };
       input.addEventListener('input', updateColor);
       input.addEventListener('change', updateColor);
     }

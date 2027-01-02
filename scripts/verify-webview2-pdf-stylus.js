@@ -1326,15 +1326,12 @@ async function runVerification() {
   const localToolbarConfig = new Map();
   sandbox.localStorage.setItem = (key, value) => localToolbarConfig.set(key, value);
   api.setToolbarPosition('bottom');
-  finishOptions[1].dispatchEvent({ type: 'click' });
-  if (root.getAttribute('data-toolbar-finish') !== 'liquid-glass' || finishOptions[1].getAttribute('aria-pressed') !== 'true') {
-    throw new Error('La finition Liquid Glass ne s’applique pas depuis son bouton');
-  }
+  finishOptions[0].dispatchEvent({ type: 'click' });
   api.setToolbarAppearance({ layout: 'bubbles', surfaceColor: '#182252' });
   activePicker.value = '#fcd34d';
   activePicker.dispatchEvent({ type: 'input' });
   const toolbarConfig = JSON.parse(localToolbarConfig.get('inkflow_toolbar_config_v1'));
-  if (toolbarConfig.layout !== 'bubbles' || toolbarConfig.position !== 'bottom' || toolbarConfig.finish !== 'liquid-glass' ||
+  if (toolbarConfig.layout !== 'bubbles' || toolbarConfig.position !== 'bottom' || toolbarConfig.finish !== 'classic' ||
       toolbarConfig.surfaceColor !== '#182252' || toolbarConfig.activeColor !== '#fcd34d' ||
       root.getAttribute('data-toolbar-layout') !== 'bubbles' || !root.classList.contains('toolbar-pos-bottom') ||
       toolbarStyles.get('--toolbar-surface-ink') !== '#ffffff' || toolbarStyles.get('--toolbar-active') !== '#fcd34d' ||
@@ -1346,10 +1343,19 @@ async function runVerification() {
   if (toolbarStyles.get('--toolbar-active') !== '#182252' || toolbarStyles.get('--toolbar-active-ink') !== '#ffffff') {
     throw new Error('La validation du sélecteur n’applique pas le nouveau fond de l’outil actif');
   }
+  finishOptions[1].dispatchEvent({ type: 'click' });
+  activePicker.value = '#ff0088';
+  activePicker.dispatchEvent({ type: 'change' });
+  if (root.getAttribute('data-toolbar-finish') !== 'liquid-glass' || finishOptions[1].getAttribute('aria-pressed') !== 'true' ||
+      root.getAttribute('data-toolbar-active') !== 'theme' || root.getAttribute('data-toolbar-surface') !== 'theme' ||
+      ['surface', 'surface-ink', 'active', 'active-ink'].some(key => toolbarStyles.has('--toolbar-' + key))) {
+    throw new Error('Liquid Glass doit retirer les deux couleurs personnalisées et leurs couleurs de contraste');
+  }
   finishOptions[2].dispatchEvent({ type: 'click' });
   const expressiveConfig = JSON.parse(localToolbarConfig.get('inkflow_toolbar_config_v1'));
   if (root.getAttribute('data-toolbar-finish') !== 'material-expressive' || expressiveConfig.finish !== 'material-expressive' ||
       expressiveConfig.layout !== 'bubbles' || expressiveConfig.surfaceColor !== '#182252' || expressiveConfig.activeColor !== '#182252' ||
+      toolbarStyles.get('--toolbar-active') !== '#182252' || toolbarStyles.get('--toolbar-surface') !== '#182252' ||
       finishOptions[1].getAttribute('aria-pressed') !== 'false' || finishOptions[2].getAttribute('aria-pressed') !== 'true') {
     throw new Error('Material Expressive doit conserver la disposition et les couleurs personnalisées');
   }

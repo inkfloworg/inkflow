@@ -29,7 +29,7 @@
 
       void main() {
         vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0;
-        vPoint = aLens.xy + corner * (aLens.zw + 1.0);
+        vPoint = aLens.xy + corner * (aLens.zw + 6.0);
         vLens = aLens;
         vRadius = aOptics.x;
         vTint = aOptics.y == 2.0 ? uRailTint : mix(uSurfaceTint, uActiveTint, aOptics.y);
@@ -57,26 +57,41 @@
         vec2 outer = max(q, vec2(0.0));
         float distanceToEdge = length(outer) + min(max(q.x, q.y), 0.0) - vRadius;
         float coverage = 1.0 - smoothstep(-0.45, 0.65, distanceToEdge);
-        if (coverage <= 0.0) discard;
+        if (coverage <= 0.0) {
+          // Ombre portée directement dans la passe des lentilles.
+          float shadow = exp(-distanceToEdge * 0.58) * (0.10 + 0.07 * p.y / vLens.w);
+          result = vec4(vec3(0.0), shadow);
+          return;
+        }
 
         vec2 normal = length(outer) > 0.001 ? normalize(outer) :
           (q.x > q.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0));
         normal *= mix(vec2(-1.0), vec2(1.0), step(vec2(0.0), p));
-        float bezel = exp(-max(-distanceToEdge, 0.0) / 5.1);
-        vec2 refracted = vPoint - normal * (0.8 + 11.0 * bezel * bezel) - p / vLens.zw * 1.25;
-        vec2 chroma = normal * bezel * 0.92;
+        float depth = max(-distanceToEdge, 0.0);
+        float bezel = exp(-depth / 5.1);
+        vec2 refracted = vPoint - normal * (12.0 * bezel * bezel) - p / vLens.zw * 1.25;
+        vec2 chroma = normal * bezel * 0.48;
         vec3 image = sampleBackdrop(refracted);
         image.r = sampleBackdrop(refracted + chroma).r;
         image.b = sampleBackdrop(refracted - chroma).b;
+        // Adoucir l'encre sous les pictogrammes et garder la réfraction nette au bord.
+        vec2 tap = vec2(2.4, 1.2);
+        vec2 perpendicular = vec2(-tap.y, tap.x);
+        vec3 soft = (sampleBackdrop(refracted + tap) + sampleBackdrop(refracted - tap)
+          + sampleBackdrop(refracted + perpendicular) + sampleBackdrop(refracted - perpendicular)) * 0.25;
+        image = mix(image, soft, 0.72 * (1.0 - bezel));
         vec2 light = normalize(vec2(-0.42, -1.0));
         float reflection = pow(max(dot(normal, light), 0.0), 2.8);
         vec2 pointerOffset = (vPoint - uPointer.xy) / vec2(105.0, 48.0);
         float glint = exp(-dot(pointerOffset, pointerOffset) * 2.0) * uPointer.z;
-        vec3 glass = mix(image, vTint.rgb, vTint.a);
-        float rimLight = bezel * (0.15 + 0.25 * reflection + 0.25 * glint);
-        glass = mix(glass, vec3(0.96, 0.985, 1.0), rimLight + 0.12 * glint);
-        glass *= 1.0 - 0.16 * bezel * max(dot(normal, -light), 0.0);
-        result = vec4(glass, 0.96 * coverage);
+        float luminance = dot(image, vec3(0.2126, 0.7152, 0.0722));
+        float contrast = abs(luminance - vTint.r);
+        vec3 glass = mix(image, vTint.rgb, vTint.a + 0.28 * contrast);
+        float rim = 1.0 - smoothstep(0.2, 1.55, depth);
+        float specular = rim * (0.35 + 0.55 * reflection) + bezel * (0.14 * reflection + 0.32 * glint);
+        glass *= 1.0 - bezel * (0.10 + 0.14 * max(dot(normal, -light), 0.0));
+        glass = mix(glass, vec3(1.0), min(1.0, specular + 0.09 * glint));
+        result = vec4(glass, 0.97 * coverage);
       }`;
 
     const program = gl.createProgram();
@@ -141,17 +156,18 @@
     if (backdrop.width !== pixelWidth) backdrop.width = pixelWidth;
     if (backdrop.height !== pixelHeight) backdrop.height = pixelHeight;
     backdropCtx.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0);
-    backdropCtx.fillStyle = dark ? '#212b38' : '#f5f7fb';
+    backdropCtx.fillStyle = dark ? '#242426' : '#f5f5f7';
     backdropCtx.fillRect(0, 0, width, height);
 
     if (preview) {
       // La vignette montre la déformation sur des traits d'un faux papier.
       const sample = backdropCtx.createLinearGradient(0, 0, width, height);
-      sample.addColorStop(0, dark ? '#30384e' : '#f5e9ec');
-      sample.addColorStop(1, dark ? '#314e66' : '#b5dbf1');
+      const style = getComputedStyle(document.documentElement);
+      sample.addColorStop(0, style.getPropertyValue('--toolbar-sample-start').trim());
+      sample.addColorStop(1, style.getPropertyValue('--toolbar-sample-end').trim());
       backdropCtx.fillStyle = sample;
       backdropCtx.fillRect(0, 0, width, height);
-      backdropCtx.strokeStyle = dark ? '#8298af' : '#8ba5bc';
+      backdropCtx.strokeStyle = style.getPropertyValue('--toolbar-sample-line').trim();
       backdropCtx.beginPath();
       for (let y = pad + 5.5; y < height; y += 14) {
         backdropCtx.moveTo(0, y);
@@ -219,16 +235,10 @@
 
     const root = document.documentElement;
     const dark = root.getAttribute('data-theme') === 'dark';
-    const style = getComputedStyle(root);
-    const customSurface = normalizeToolbarColor(style.getPropertyValue('--toolbar-surface').trim());
-    const defaultSurface = parseHexRgb(dark ? '#23384e' : '#e7f2ff');
-    const surface = customSurface ? parseHexRgb(customSurface) : defaultSurface;
-    const selected = parseHexRgb(style.getPropertyValue('--toolbar-active').trim() || (dark ? '#305c79' : '#c4e6fa'));
-    const makeTint = (color, opacity) => [color.r / 255, color.g / 255, color.b / 255, opacity];
-    const surfaceTint = makeTint(surface, customSurface ? 0.72 : dark ? 0.66 : 0.49);
-    const activeTint = makeTint(selected, 0.80);
-    const railTint = ['r', 'g', 'b'].map((channel) => (defaultSurface[channel] * 0.74 + surface[channel] * 0.26) / 255);
-    railTint.push(dark ? 0.86 : 0.68);
+    const neutral = (level, opacity) => [level, level, level, opacity];
+    const surfaceTint = dark ? neutral(0.07, 0.50) : neutral(1, 0.39);
+    const activeTint = dark ? neutral(0.38, 0.53) : neutral(0.73, 0.42);
+    const railTint = dark ? neutral(0.09, 0.59) : neutral(1, 0.48);
 
     const layout = root.getAttribute('data-toolbar-layout');
     const selector = layout === 'groups' ? '.gn-bar-group, .perso-preview-group' : '.tool-btn';

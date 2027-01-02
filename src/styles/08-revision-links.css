@@ -288,6 +288,10 @@ html[data-toolbar-layout="bubbles"] #gnBarCenter .ink-tool-indicator {
   background: color-mix(in srgb, var(--toolbar-active, var(--toolbar-finish-selected, #8abaff)) 28%, transparent);
   border: 1px solid color-mix(in srgb, var(--toolbar-active-ink, var(--accent-primary)) 38%, transparent);
 }
+html[data-toolbar-layout="bubbles"][data-toolbar-finish="liquid-glass"] #gnBarCenter .ink-tool-indicator {
+  background: var(--toolbar-glass-shine), var(--toolbar-finish-selected);
+  border-color: var(--toolbar-glass-edge);
+}
 @media (prefers-reduced-motion: reduce) {
   .ink-tool-indicator { transition: none; }
 }
