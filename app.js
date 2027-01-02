@@ -18572,28 +18572,57 @@
       ], 150);
     }
 
-    // Un seul fond voyage sous les icônes. Les coordonnées restent locales à la barre
-    // même pendant un défilement, et CSS reprend le trajet à sa position courante.
+    // Le contour s'étire dans le sens du trajet, puis se comprime à l'arrivée.
     function bindToolIndicator() {
       const group = document.getElementById('gnBarCenter');
       const marker = document.createElement('span');
       marker.className = 'ink-tool-indicator';
       marker.setAttribute('aria-hidden', 'true');
-      const position = btn => `translate3d(${btn.offsetLeft}px, ${btn.offsetTop - 0.5}px, 0)`;
       let destination = null;
+      let flight = null;
       function reset() {
         if (!destination) return;
         destination = null;
+        flight?.cancel();
+        flight = null;
         marker.remove();
         group.classList.remove('tool-sliding');
         requestToolbarGlassRender(false);
       }
-      function settle() {
-        // Une nouvelle destination peut avoir interrompu la transition précédente.
-        if (destination && !marker.getAnimations().length) reset();
+      function slide(current, btn) {
+        // En cas de clic rapide, reprendre la position et la déformation visibles.
+        const pose = flight ? new DOMMatrixReadOnly(getComputedStyle(marker).transform) : null;
+        const x = pose ? pose.e : current.offsetLeft;
+        const y = pose ? pose.f : current.offsetTop - 0.5;
+        const dx = btn.offsetLeft - x;
+        const dy = btn.offsetTop - 0.5 - y;
+        const distance = Math.hypot(dx, dy);
+        flight?.cancel();
+        destination = btn;
+        if (distance < 1) return reset();
+
+        const horizontal = Math.abs(dx) >= Math.abs(dy);
+        const stretch = Math.min(0.52, distance / 190);
+        const bounce = Math.min(0.085, 4 / distance);
+        const frame = (offset, progress, along, across, easing) => {
+          const sx = horizontal ? along : across;
+          const sy = horizontal ? across : along;
+          return {
+            offset, easing,
+            transform: `translate3d(${x + dx * progress}px, ${y + dy * progress}px, 0) scale(${sx}, ${sy})`
+          };
+        };
+        flight = marker.animate([
+          frame(0, 0, (horizontal ? pose?.a : pose?.d) ?? 1, (horizontal ? pose?.d : pose?.a) ?? 1, 'cubic-bezier(.36,0,.68,.5)'),
+          frame(.32, .42, 1 + stretch, 1 - stretch * .28, 'cubic-bezier(.32,.35,.46,1)'),
+          frame(.65, 1 + bounce, .91, 1.07, 'ease-in-out'),
+          frame(.84, 1 - bounce * .28, 1.035, .98, 'ease-out'),
+          frame(1, 1, 1, 1, 'linear')
+        ], { duration: 255 + Math.min(85, distance * .3), fill: 'both' });
+        flight.onfinish = event => {
+          if (event.target === flight) reset();
+        };
       }
-      marker.addEventListener('transitionend', settle);
-      marker.addEventListener('transitioncancel', settle);
       enabled.addEventListener('change', reset);
       const watcher = new MutationObserver(() => {
         if (destination && !destination.matches('.active:not(.toolbar-item-hidden)')) reset();
@@ -18614,18 +18643,13 @@
               background: bubbles ? '' : style.background,
               border: bubbles ? '' : style.border,
               boxShadow: style.boxShadow,
-              width: current.offsetWidth + 'px', height: current.offsetHeight + 'px',
-              transform: position(current)
+              width: current.offsetWidth + 'px', height: current.offsetHeight + 'px'
             });
             group.prepend(marker);
             group.classList.add('tool-sliding');
-            // Établir le point de départ avant le premier changement de transform.
-            marker.getBoundingClientRect();
           }
-          destination = btn;
           marker.style.borderRadius = getComputedStyle(btn).borderRadius;
-          marker.style.transform = position(btn);
-          settle();
+          slide(current, btn);
         }, { capture: true });
       }
     }

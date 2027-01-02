@@ -17944,7 +17944,6 @@ html[data-toolbar-layout="bubbles"][data-toolbar-finish="material-expressive"] :
   left: 0;
   box-sizing: border-box;
   pointer-events: none;
-  transition: transform 200ms var(--ease-gn-smooth);
 }
 #gnBarCenter.tool-sliding > [data-tool].active {
   background: transparent;
@@ -17964,9 +17963,6 @@ html[data-toolbar-layout="bubbles"] #gnBarCenter .ink-tool-indicator {
 html[data-toolbar-layout="bubbles"][data-toolbar-finish="liquid-glass"] #gnBarCenter .ink-tool-indicator {
   background: var(--toolbar-glass-shine), var(--toolbar-finish-selected);
   border-color: var(--toolbar-glass-edge);
-}
-@media (prefers-reduced-motion: reduce) {
-  .ink-tool-indicator { transition: none; }
 }
 .ink-motion-lens {
   border-radius: 18px;
