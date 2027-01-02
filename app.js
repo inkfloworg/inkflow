@@ -34944,7 +34944,9 @@
   function createToolbarGlassRenderer() {
     const canvas = document.createElement('canvas');
     const backdrop = document.createElement('canvas');
-    const gl = canvas.getContext('webgl2', { alpha: true, antialias: false, premultipliedAlpha: false });
+    // Fournir directement au compositeur les couleurs prémultipliées, y compris
+    // sur les pixels partiellement couverts que WebView2 agrandit en HiDPI.
+    const gl = canvas.getContext('webgl2', { alpha: true, antialias: false, premultipliedAlpha: true });
     const backdropCtx = backdrop.getContext('2d', { alpha: false });
     if (!gl || !backdropCtx) return null;
 
@@ -34990,9 +34992,8 @@
         vec2 outer = max(q, vec2(0.0));
         float distanceToEdge = length(outer) + min(max(q.x, q.y), 0.0) - vRadius;
         float coverage = 1.0 - smoothstep(-0.45, 0.65, distanceToEdge);
+        float shadow = exp(-max(distanceToEdge, 0.0) * 0.58) * (0.10 + 0.07 * p.y / vLens.w);
         if (coverage <= 0.0) {
-          // Ombre portée directement dans la passe des lentilles.
-          float shadow = exp(-distanceToEdge * 0.58) * (0.10 + 0.07 * p.y / vLens.w);
           result = vec4(vec3(0.0), shadow);
           return;
         }
@@ -35024,7 +35025,9 @@
         float specular = bezel * (0.14 * reflection + 0.32 * glint);
         glass *= 1.0 - bezel * (0.10 + 0.14 * max(dot(normal, -light), 0.0));
         glass = mix(glass, vec3(1.0), min(1.0, specular + 0.09 * glint));
-        result = vec4(glass, 0.97 * coverage);
+        // Mélanger le verre et l'ombre noire sans éclaircir le contour.
+        float alpha = 0.97 * coverage;
+        result = vec4(glass * alpha, alpha + shadow * (1.0 - coverage));
       }`;
 
     const program = gl.createProgram();
