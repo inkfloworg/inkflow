@@ -18656,24 +18656,54 @@
 
     // La lentille et les commandes partagent la même horloge. La bulle se
     // détache d'abord de l'icône, puis s'élargit sans déformer les pictogrammes.
-    let railMotion = null;
+    const railMotions = new Map();
+    const railSources = new WeakMap();
     function stopRail() {
-      if (!railMotion) return;
-      railMotion.animation.cancel();
-      railMotion = null;
-      requestToolbarGlassRender(false);
+      for (const { animation } of railMotions.values()) animation.cancel();
     }
 
     function openRail(event) {
-      stopRail();
       if (!state.toolOptionsOpen || !event?.detail || !canPlay() || state.isDrawing ||
           document.documentElement.dataset.toolbarFinish !== 'liquid-glass') return;
-      const panel = document.querySelector('.gn-header > .toolbar-glass-rail:not(.hidden)');
+      const panel = document.querySelector('.gn-header > .toolbar-glass-rail:not(.hidden):not([inert])');
       if (!panel) return;
-      const source = event.currentTarget.getBoundingClientRect();
-      const bounds = panel.getBoundingClientRect();
+      railSources.set(panel, event.currentTarget);
+      animateRail(panel, event.currentTarget, false);
+    }
+
+    function setRailVisible(panel, visible) {
+      const motion = railMotions.get(panel);
+      if (visible && motion?.closing) {
+        motion.animation.cancel();
+        railMotions.delete(panel);
+      }
+      if (!visible && !panel.classList.contains('hidden')) {
+        if (motion?.closing) return;
+        const source = railSources.get(panel);
+        if (source && canPlay() && document.documentElement.dataset.toolbarFinish === 'liquid-glass' &&
+            animateRail(panel, source, true)) return;
+      }
+      panel.classList.toggle('hidden', !visible);
+    }
+
+    function animateRail(panel, button, closing) {
+      const source = button.getBoundingClientRect();
+      const previous = railMotions.get(panel);
+      const bounds = previous?.bounds || panel.getBoundingClientRect();
       const diameter = Math.min(source.width, source.height, bounds.width, bounds.height);
       if (!diameter) return;
+      const start = previous?.progress() ?? (closing ? 1 : 0);
+      previous?.animation.cancel();
+      // Sortir la barre du flux pendant son retour pour laisser sa place
+      // à l'outil suivant, y compris lorsque la barre est ancrée en bas.
+      const host = panel.parentElement.getBoundingClientRect();
+      const pin = closing ? {
+        position: 'absolute', margin: '0px', left: (bounds.left - host.left) + 'px',
+        ...(document.documentElement.classList.contains('toolbar-pos-bottom')
+          ? { bottom: (host.bottom - bounds.bottom) + 'px', top: 'auto' }
+          : { top: (bounds.top - host.top) + 'px', bottom: 'auto' }),
+        width: bounds.width + 'px', height: bounds.height + 'px', pointerEvents: 'none'
+      } : {};
       const [x, y] = center(source);
       const [cx, cy] = center(bounds);
       const shape = progress => {
@@ -18686,31 +18716,39 @@
       };
       // Sans WebGL, le fond translucide est porté par le panneau lui-même.
       const baseOpacity = panel.parentElement.classList.contains('toolbar-glass-ready') ? 0 : 0.45;
+      const at = t => closing ? start * (1 - t) : start + (1 - start) * t;
       const frames = Array.from({ length: 25 }, (_, i) => {
-        const t = i / 24;
+        const t = at(i / 24);
         const { dx, dy, insetX, insetY } = shape(t);
         return {
-          transform: `translate3d(${dx}px,${dy}px,0)`,
+          ...pin, transform: `translate3d(${dx}px,${dy}px,0)`,
           clipPath: `inset(${insetY}px ${insetX}px round 999px)`,
           opacity: baseOpacity + (1 - baseOpacity) * Math.max(0, (t - 0.55) / 0.45)
         };
       });
-      const animation = play(panel, frames, 300);
-      railMotion = { panel, bounds, animation, shape };
+      const animation = play(panel, frames, closing ? Math.max(80, 240 * start) : 300);
+      if (closing) animation.effect.updateTiming({ easing: 'cubic-bezier(.36,0,.4,1)', fill: 'both' });
+      const progress = () => at(animation.effect.getComputedTiming().progress ?? 1);
+      railMotions.set(panel, { bounds, animation, shape, progress, closing });
+      requestToolbarGlassRender(false);
       const done = () => {
-        if (railMotion?.animation === animation) {
-          railMotion = null;
+        if (railMotions.get(panel)?.animation === animation) {
+          railMotions.delete(panel);
+          if (closing) {
+            panel.classList.add('hidden');
+            railSources.delete(panel);
+            animation.cancel();
+          }
           requestToolbarGlassRender(false);
         }
       };
       animation.finished.then(done, done);
+      return true;
     }
 
     function railFrame(panel) {
-      if (railMotion?.panel !== panel) return null;
-      const { animation, bounds, shape } = railMotion;
-      const t = animation.effect.getComputedTiming().progress;
-      return t == null ? null : { bounds, ...shape(t) };
+      const motion = railMotions.get(panel);
+      return motion ? { bounds: motion.bounds, ...motion.shape(motion.progress()) } : null;
     }
 
     // Les onglets et la bibliothèque sont reconstruits lors du tri et des recherches.
@@ -18931,7 +18969,6 @@
       drawer();
       window.addEventListener('resize', stopRail);
       document.addEventListener('pointerdown', e => {
-        stopRail();
         stopPaper();
         if (!canPlay() || e.target.closest('#canvasViewport,#splitViewport')) {
           anchor = null;
@@ -19027,7 +19064,7 @@
       }));
       return { ...shape, type: 'polyline', vertices, filled: false };
     }
-    return { init, layout, cover, page, created, imported, discard, theme, split, focus, check, stackToasts, snap, preview, openRail, railFrame, stopRail };
+    return { init, layout, cover, page, created, imported, discard, theme, split, focus, check, stackToasts, snap, preview, openRail, railFrame, stopRail, setRailVisible, railMoving: () => railMotions.size > 0 };
   })();
 
   // >>> MODULE: src/09-sidebar-ui-popovers.js
@@ -20738,7 +20775,7 @@
     ];
     for (const [panel, visible] of optionPanels) {
       if (!panel) continue;
-      panel.classList.toggle('hidden', !visible);
+      inkMotion.setRailVisible(panel, visible);
       panel.inert = !visible;
     }
     if (!showGnSubBar) {
@@ -35344,12 +35381,18 @@
     return a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height;
   }
 
+  function pauseToolbarGlassForInk() {
+    // Terminer le retour de la sous-barre même si le contact démarre un trait.
+    return !state.filesPageOpen && state.isDrawing && !state.isPanning && !state.isPinching &&
+      !inkMotion.railMoving() && !toolbarGlassRenderer?.scene?.moving;
+  }
+
   function renderToolbarGlassFrame() {
     toolbarGlassFrame = null;
     if (document.documentElement.getAttribute('data-toolbar-finish') !== 'liquid-glass' || state.detentePageOpen || document.hidden) return;
     const preview = state.filesPageOpen;
     // L'encre active ne fait pas partie de la texture. Garder la dernière image pendant le tracé.
-    if (!preview && state.isDrawing && !state.isPanning && !state.isPinching) return;
+    if (pauseToolbarGlassForInk()) return;
     const bar = document.querySelector(preview ? '.perso-toolbar-preview' : '.gn-header .unified-top-bar');
     if (!bar) {
       toolbarGlassRenderer?.host?.classList.remove('toolbar-glass-ready');
@@ -35400,7 +35443,7 @@
       return;
     }
     toolbarGlassBackdropDirty ||= refreshBackdrop;
-    if (!state.filesPageOpen && state.isDrawing && !state.isPanning && !state.isPinching) return;
+    if (pauseToolbarGlassForInk()) return;
     if (toolbarGlassFrame === null) toolbarGlassFrame = requestAnimationFrame(renderToolbarGlassFrame);
   }
 

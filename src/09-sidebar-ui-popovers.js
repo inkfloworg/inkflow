@@ -1705,7 +1705,7 @@
     ];
     for (const [panel, visible] of optionPanels) {
       if (!panel) continue;
-      panel.classList.toggle('hidden', !visible);
+      inkMotion.setRailVisible(panel, visible);
       panel.inert = !visible;
     }
     if (!showGnSubBar) {

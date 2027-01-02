@@ -320,12 +320,18 @@
     return a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height;
   }
 
+  function pauseToolbarGlassForInk() {
+    // Terminer le retour de la sous-barre même si le contact démarre un trait.
+    return !state.filesPageOpen && state.isDrawing && !state.isPanning && !state.isPinching &&
+      !inkMotion.railMoving() && !toolbarGlassRenderer?.scene?.moving;
+  }
+
   function renderToolbarGlassFrame() {
     toolbarGlassFrame = null;
     if (document.documentElement.getAttribute('data-toolbar-finish') !== 'liquid-glass' || state.detentePageOpen || document.hidden) return;
     const preview = state.filesPageOpen;
     // L'encre active ne fait pas partie de la texture. Garder la dernière image pendant le tracé.
-    if (!preview && state.isDrawing && !state.isPanning && !state.isPinching) return;
+    if (pauseToolbarGlassForInk()) return;
     const bar = document.querySelector(preview ? '.perso-toolbar-preview' : '.gn-header .unified-top-bar');
     if (!bar) {
       toolbarGlassRenderer?.host?.classList.remove('toolbar-glass-ready');
@@ -376,7 +382,7 @@
       return;
     }
     toolbarGlassBackdropDirty ||= refreshBackdrop;
-    if (!state.filesPageOpen && state.isDrawing && !state.isPanning && !state.isPinching) return;
+    if (pauseToolbarGlassForInk()) return;
     if (toolbarGlassFrame === null) toolbarGlassFrame = requestAnimationFrame(renderToolbarGlassFrame);
   }
 
