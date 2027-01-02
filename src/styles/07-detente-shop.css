@@ -1895,8 +1895,8 @@ html[data-toolbar-finish="liquid-glass"] {
   --toolbar-finish-selected: rgb(30 30 32 / 14%);
   --toolbar-finish-selected-ink: #101012;
   --toolbar-glass-shine: linear-gradient(155deg, #ffffffa8, transparent 48%, #ffffff38);
-  --toolbar-glass-edge: rgb(255 255 255 / 84%);
-  --toolbar-glass-shadow: inset 0 1px 1px #ffffffed, inset 0 -1px 2px #00000014, 0 2px 7px #0000001c;
+  --toolbar-glass-edge: transparent;
+  --toolbar-glass-shadow: inset 0 -1px 2px #00000014, 0 2px 7px #0000001c;
   --toolbar-glass-opacity: 58%;
 }
 
@@ -1909,8 +1909,7 @@ html[data-theme="dark"][data-toolbar-finish="liquid-glass"] {
   --toolbar-finish-selected: rgb(255 255 255 / 18%);
   --toolbar-finish-selected-ink: #ffffff;
   --toolbar-glass-shine: linear-gradient(155deg, #ffffff36, transparent 48%, #ffffff0f);
-  --toolbar-glass-edge: rgb(255 255 255 / 32%);
-  --toolbar-glass-shadow: inset 0 1px 1px #ffffff47, inset 0 -1px 2px #00000026, 0 2px 8px #00000042;
+  --toolbar-glass-shadow: inset 0 -1px 2px #00000026, 0 2px 8px #00000042;
   --toolbar-glass-opacity: 72%;
 }
 
@@ -1992,12 +1991,11 @@ html[data-toolbar-finish]:not([data-toolbar-finish="classic"]) :is(.gn-header .u
 html[data-toolbar-finish]:not([data-toolbar-finish="classic"]) :is(.gn-header .unified-top-bar, .perso-toolbar-preview) .tool-btn.active {
   background-color: var(--toolbar-active, var(--toolbar-finish-selected));
   color: var(--toolbar-active-ink, var(--toolbar-finish-selected-ink));
-  border-color: color-mix(in srgb, currentColor 32%, transparent);
+  border-color: var(--toolbar-glass-edge, color-mix(in srgb, currentColor 32%, transparent));
 }
 
 html[data-toolbar-finish="liquid-glass"] :is(.gn-header .unified-top-bar, .perso-toolbar-preview) .tool-btn.active {
   background-image: var(--toolbar-glass-shine);
-  border-color: var(--toolbar-glass-edge);
   box-shadow: var(--toolbar-glass-shadow);
 }
 
@@ -2029,7 +2027,7 @@ html[data-toolbar-finish="liquid-glass"] .gn-header.toolbar-glass-ready > .unifi
   -webkit-backdrop-filter: none;
 }
 
-html[data-toolbar-finish="liquid-glass"][data-toolbar-layout="bar"] .gn-header.toolbar-glass-ready .gn-bar-center {
+html[data-toolbar-finish="liquid-glass"][data-toolbar-layout="bar"] .gn-header .gn-bar-center {
   background: transparent;
   border-color: transparent;
 }

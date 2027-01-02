@@ -35020,8 +35020,8 @@
         float luminance = dot(image, vec3(0.2126, 0.7152, 0.0722));
         float contrast = abs(luminance - vTint.r);
         vec3 glass = mix(image, vTint.rgb, vTint.a + 0.28 * contrast);
-        float rim = 1.0 - smoothstep(0.2, 1.55, depth);
-        float specular = rim * (0.35 + 0.55 * reflection) + bezel * (0.14 * reflection + 0.32 * glint);
+        // Reflet diffus dans le verre, sans filet blanc sur le périmètre.
+        float specular = bezel * (0.14 * reflection + 0.32 * glint);
         glass *= 1.0 - bezel * (0.10 + 0.14 * max(dot(normal, -light), 0.0));
         glass = mix(glass, vec3(1.0), min(1.0, specular + 0.09 * glint));
         result = vec4(glass, 0.97 * coverage);
