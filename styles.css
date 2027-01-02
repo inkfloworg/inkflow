@@ -17716,6 +17716,35 @@ html[data-toolbar-layout="bubbles"][data-toolbar-finish="material-expressive"] :
   pointer-events: none !important;
 }
 
+.reveal-mask-delete {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-panel-solid);
+  color: var(--text-secondary);
+  font: 700 12px/1 system-ui;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transform: translate(40%, -40%) scale(var(--reveal-inv-zoom, 1));
+  pointer-events: auto;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
+  z-index: 2;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.reveal-mask-delete:hover {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #ffffff;
+}
+
 /* « À revoir » / « Su » sous le cache révélé (taille constante quel que soit le zoom) */
 .reveal-mask-grade {
   position: absolute;

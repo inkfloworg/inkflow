@@ -530,14 +530,11 @@
       };
       const sideWatcher = new MutationObserver(stack);
       for (const el of [dom.leftSidebar, dom.sectionPages]) sideWatcher.observe(el, { attributeFilter: ['class'] });
-      // Infobulles de la barre et des sous-barres : supprimer définitivement
-      // l'attribut title pour éviter l'infobulle native blanche carrée.
-      const header = document.querySelector('.gn-header');
-      const tipSelector = '.gn-toolbar [data-ink-tip], .gn-header > .toolbar-glass-rail [data-ink-tip]';
-      const titleSelector = '.gn-toolbar [title], .gn-header > .toolbar-glass-rail [title]';
+      // Infobulles globales : supprimer définitivement l'attribut title HTML
+      // pour afficher partout .ink-motion-tip sans carré blanc natif.
       let activeTip = null;
       function adoptTip(el) {
-        if (!el || el.nodeType !== 1) return;
+        if (!el || el.nodeType !== 1 || el.namespaceURI !== 'http://www.w3.org/1999/xhtml') return;
         const label = el.getAttribute('title');
         if (label) {
           el.dataset.inkTip = label;
@@ -554,25 +551,25 @@
         activeTip.tip?.remove();
         activeTip = null;
       }
-      if (header) {
-        header.querySelectorAll(titleSelector).forEach(adoptTip);
+      if (document.body) {
+        document.body.querySelectorAll('[title]').forEach(adoptTip);
         const tipWatcher = new MutationObserver(records => {
           for (const rec of records) {
             if (rec.type === 'attributes') {
-              if (rec.target.matches?.(titleSelector)) adoptTip(rec.target);
+              adoptTip(rec.target);
             } else {
               for (const node of rec.addedNodes) {
                 if (node.nodeType !== 1) continue;
-                if (node.matches?.(titleSelector)) adoptTip(node);
-                node.querySelectorAll?.(titleSelector).forEach(adoptTip);
+                if (node.hasAttribute?.('title')) adoptTip(node);
+                node.querySelectorAll?.('[title]').forEach(adoptTip);
               }
             }
           }
         });
-        tipWatcher.observe(header, { subtree: true, childList: true, attributes: true, attributeFilter: ['title'] });
-        header.addEventListener('pointerover', e => {
+        tipWatcher.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['title'] });
+        document.body.addEventListener('pointerover', e => {
           if (e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
-          const target = e.target.closest?.(tipSelector);
+          const target = e.target.closest?.('[data-ink-tip]');
           if (!target || target.disabled || !target.dataset.inkTip) {
             hideTip();
             return;
@@ -588,14 +585,17 @@
             tip.setAttribute('aria-hidden', 'true');
             document.body.append(tip);
             const r = target.getBoundingClientRect();
-            tip.style.left = Math.max(6, Math.min(innerWidth - tip.offsetWidth - 6, r.left + (r.width - tip.offsetWidth) / 2)) + 'px';
-            tip.style.top = (r.bottom < innerHeight / 2 ? r.bottom + 8 : r.top - tip.offsetHeight - 8) + 'px';
+            const left = Math.max(6, Math.min(innerWidth - tip.offsetWidth - 6, r.left + (r.width - tip.offsetWidth) / 2));
+            const rawTop = r.bottom < innerHeight / 2 ? r.bottom + 8 : r.top - tip.offsetHeight - 8;
+            const top = Math.max(6, Math.min(innerHeight - tip.offsetHeight - 6, rawTop));
+            tip.style.left = left + 'px';
+            tip.style.top = top + 'px';
             entry.tip = tip;
             if (canPlay()) play(tip, [{ opacity: 0, translate: '0 -4px' }, { opacity: 1, translate: '0px' }], 140);
           }, 450);
           activeTip = entry;
         });
-        header.addEventListener('pointerout', e => {
+        document.body.addEventListener('pointerout', e => {
           if (activeTip && (!e.relatedTarget || !activeTip.btn.contains(e.relatedTarget))) hideTip();
         });
         document.addEventListener('pointerdown', hideTip, { capture: true, passive: true });

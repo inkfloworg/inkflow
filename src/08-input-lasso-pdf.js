@@ -2870,6 +2870,24 @@
       }
     }
 
+    if (
+      !hlOnly &&
+      !state.readOnlyMode &&
+      typeof isRevealReviewMode === 'function' &&
+      !isRevealReviewMode(page.id) &&
+      Array.isArray(page.masks) &&
+      page.masks.length > 0 &&
+      typeof isPointOnRevealMaskBorder === 'function'
+    ) {
+      const hitMask = page.masks.some((m) => isPointOnRevealMaskBorder(m, wx, wy, radius + 4));
+      if (hitMask) {
+        ensureEraserHistorySnapshot(page);
+        page.masks = page.masks.filter((m) => !isPointOnRevealMaskBorder(m, wx, wy, radius + 4));
+        changed = true;
+        if (typeof syncRevealMasksLayer === 'function') syncRevealMasksLayer();
+      }
+    }
+
     // Zones remplies (regionFill) : un autre objet touché par la gomme protège les zones touchées à l'intérieur
     if (changed && state.eraserGestureActive) eraserRegionGesture.touchedOther = true;
     if (regionEdgeHits) {
@@ -3899,6 +3917,7 @@
     }
     invalidateStaticInkCache();
     clearLassoSelection();
+    if (typeof syncRevealMasksLayer === 'function') syncRevealMasksLayer();
     renderWorldTextCards();
     requestRender();
     scheduleSaveActivePage();

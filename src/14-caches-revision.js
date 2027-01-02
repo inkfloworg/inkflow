@@ -274,6 +274,49 @@
     return mask;
   }
 
+  function removeRevealMaskById(pageId, maskId) {
+    if (state.readOnlyMode) return false;
+    const page = (pageId && findRevealPageById(pageId)) || getActivePage();
+    if (!page || !Array.isArray(page.masks)) return false;
+    if (!page.masks.some((m) => m && m.id === maskId)) return false;
+    pushHistorySnapshot(page);
+    page.masks = page.masks.filter((m) => !m || m.id !== maskId);
+    if (state.selectedIds && state.selectedIds.masks) {
+      state.selectedIds.masks.delete(maskId);
+      if (typeof hasAnyLassoSelection === 'function' && !hasAnyLassoSelection() && typeof clearLassoSelection === 'function') {
+        clearLassoSelection();
+      }
+    }
+    scheduleSaveActivePage(page);
+    requestRender();
+    syncRevealMasksLayer();
+    showToast('Cache retiré.', 'info', 'reveal-removed');
+    return true;
+  }
+
+  function isPointOnRevealMaskBorder(mask, wx, wy, pad = 8) {
+    if (!mask || !isValidRevealRect(mask.rect)) return false;
+    const { minX, minY, maxX, maxY } = mask.rect;
+    let px = wx;
+    let py = wy;
+    if (mask.angle) {
+      const inv = makePointRotation(minX, minY, -mask.angle)({ x: wx, y: wy });
+      px = inv.x;
+      py = inv.y;
+    }
+    const p = { x: px, y: py };
+    const tl = { x: minX, y: minY };
+    const tr = { x: maxX, y: minY };
+    const br = { x: maxX, y: maxY };
+    const bl = { x: minX, y: maxY };
+    return (
+      pointToSegmentDist(p, tl, tr) <= pad ||
+      pointToSegmentDist(p, tr, br) <= pad ||
+      pointToSegmentDist(p, br, bl) <= pad ||
+      pointToSegmentDist(p, bl, tl) <= pad
+    );
+  }
+
   function removeSelectedRevealMasks() {
     const page = getActivePage();
     const sel = state.selectedIds && state.selectedIds.masks;
@@ -295,17 +338,35 @@
   // Lasso : sélection, déplacement, mise à l'échelle
   // ---------------------------------------------------------------------------
 
-  // Un cache est sélectionné quand le centre de son rectangle est dans le lasso (Édition seulement)
+  // Un cache est sélectionné si le centre, un coin ou un point du lasso touche son rectangle (Édition seulement)
   function selectRevealMasksInLassoPolygon(page, polygon) {
     if (!page || !Array.isArray(polygon) || polygon.length < 3) return;
     if (isRevealReviewMode(page.id)) return;
     if (!state.selectedIds.masks) state.selectedIds.masks = new Set();
     getRevealMasks(page).forEach((m) => {
       if (!isValidRevealRect(m.rect)) return;
-      const cx = (m.rect.minX + m.rect.maxX) / 2;
-      const cy = (m.rect.minY + m.rect.maxY) / 2;
-      const center = makePointRotation(m.rect.minX, m.rect.minY, m.angle || 0)({ x: cx, y: cy });
-      if (pointInPolygon(center.x, center.y, polygon)) state.selectedIds.masks.add(m.id);
+      const { minX, minY, maxX, maxY } = m.rect;
+      const cx = (minX + maxX) / 2;
+      const cy = (minY + maxY) / 2;
+      const rotate = makePointRotation(minX, minY, m.angle || 0);
+      const samples = [
+        { x: cx, y: cy },
+        { x: minX, y: minY },
+        { x: maxX, y: minY },
+        { x: maxX, y: maxY },
+        { x: minX, y: maxY }
+      ];
+      if (samples.map(rotate).some((pt) => pointInPolygon(pt.x, pt.y, polygon))) {
+        state.selectedIds.masks.add(m.id);
+        return;
+      }
+      const unrotate = makePointRotation(minX, minY, -(m.angle || 0));
+      if (polygon.some((pt) => {
+        const local = m.angle ? unrotate(pt) : pt;
+        return local.x >= minX && local.x <= maxX && local.y >= minY && local.y <= maxY;
+      })) {
+        state.selectedIds.masks.add(m.id);
+      }
     });
   }
 
@@ -673,10 +734,26 @@
     if (node) return node;
     const el = document.createElement('div');
     el.className = 'reveal-mask';
-    node = { el, sig: '', grade: null, gradeSig: '' };
+    node = { el, sig: '', grade: null, gradeSig: '', delBtn: null };
     layer.appendChild(el);
     surface.nodes.set(key, node);
     return node;
+  }
+
+  function buildRevealDeleteBtn(pageId, maskId) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'reveal-mask-delete';
+    btn.setAttribute('title', 'Retirer le cache');
+    btn.setAttribute('aria-label', 'Retirer le cache');
+    btn.textContent = '✕';
+    const swallow = (e) => { if (e && typeof e.stopPropagation === 'function') e.stopPropagation(); };
+    btn.addEventListener('pointerdown', swallow);
+    btn.addEventListener('click', (e) => {
+      swallow(e);
+      removeRevealMaskById(pageId, maskId);
+    });
+    return btn;
   }
 
   function buildRevealGradeBox(pageId, maskId) {
@@ -747,7 +824,8 @@
         const w = Math.round((m.rect.maxX - m.rect.minX) * 100) / 100;
         const h = Math.round((m.rect.maxY - m.rect.minY) * 100) / 100;
         const visual = review ? (hidden ? 'hidden' : 'revealed') : 'edit';
-        const sig = `${left}|${top}|${w}|${h}|${m.angle || 0}|${visual}|${isSel ? 1 : 0}|${m.label || ''}|${fill}`;
+        const ro = state.readOnlyMode ? 1 : 0;
+        const sig = `${left}|${top}|${w}|${h}|${m.angle || 0}|${visual}|${isSel ? 1 : 0}|${m.label || ''}|${fill}|${ro}`;
         if (node.sig !== sig) {
           node.sig = sig;
           const el = node.el;
@@ -763,6 +841,16 @@
           el.textContent = visual === 'hidden' && m.label ? m.label : '';
           node.grade = null;
           node.gradeSig = '';
+          node.delBtn = null;
+        }
+        // Bouton ✕ direct pour retirer le cache en mode Édition
+        const showDel = key === 'primary' && visual === 'edit' && !state.readOnlyMode;
+        if (showDel && !node.delBtn) {
+          node.delBtn = buildRevealDeleteBtn(page.id, m.id);
+          node.el.appendChild(node.delBtn);
+        } else if (!showDel && node.delBtn) {
+          if (typeof node.delBtn.remove === 'function') node.delBtn.remove();
+          node.delBtn = null;
         }
         // Boutons « À revoir » / « Su » sous le cache qui vient d'être révélé
         if (gradeable && !node.grade) {
@@ -863,7 +951,7 @@
     if (modeBtn && modeBtn.setAttribute) {
       modeBtn.setAttribute('aria-pressed', review ? 'true' : 'false');
       const label = review ? 'Revenir en mode Édition' : 'Passer en mode Révision (masquer les réponses)';
-      modeBtn.setAttribute('title', label);
+      modeBtn.setAttribute('title', review ? 'Mode Édition' : 'Mode Révision');
       modeBtn.setAttribute('aria-label', label);
       modeBtn.innerHTML = `${review ? REVEAL_ICON_EYE_OFF : REVEAL_ICON_EYE}<span>${review ? 'Révision' : 'Édition'}</span>`;
     }
@@ -880,7 +968,7 @@
   function revealPointerTargetAllowed(e, key) {
     const t = e && e.target;
     if (!t) return true;
-    if (typeof t.closest === 'function' && t.closest('.reveal-mask-grade, .reveal-bar')) return false;
+    if (typeof t.closest === 'function' && t.closest('.reveal-mask-grade, .reveal-mask-delete, .reveal-bar')) return false;
     if (key === 'split') {
       const vp = document.getElementById('splitViewport');
       const canvas = document.getElementById('splitCanvas');
@@ -1011,7 +1099,9 @@
       findRevealMaskAt,
       createRevealMaskFromBounds,
       createRevealMaskFromLassoSelection,
+      removeRevealMaskById,
       removeSelectedRevealMasks,
+      isPointOnRevealMaskBorder,
       sanitizePageMasks,
       revealMasksShouldBlockPointerDown,
       measureRevealTextCard,
