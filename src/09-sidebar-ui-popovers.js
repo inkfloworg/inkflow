@@ -2718,9 +2718,7 @@
       btn.dataset.gnColor = normHex;
       if (key === 'shape' && isAct) btn.id = 'gnShapeColorBtn';
       btn.style.background = normHex;
-      btn.title = isAct
-        ? `Couleur active (${normHex.toUpperCase()}) — Cliquer pour changer ou supprimer`
-        : `Couleur ${idx + 1} (${normHex.toUpperCase()})`;
+      btn.title = normHex.toUpperCase();
       btn.innerHTML = '<svg class="gn-color-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>';
       btn.addEventListener('click', (ev) => {
         ev.stopPropagation();
@@ -2751,9 +2749,7 @@
     if (addBtnEl) {
       const isFull = mem.colorSlots.length >= GN_MAX_COLOR_SLOTS;
       addBtnEl.disabled = false;
-      addBtnEl.title = isFull
-        ? `Maximum (${GN_MAX_COLOR_SLOTS}) atteint — cliquer pour ajouter/remplacer une couleur`
-        : 'Ajouter une couleur sélectionnable';
+      addBtnEl.title = 'Ajouter une couleur';
     }
   }
 
@@ -3119,7 +3115,7 @@
       b.classList.toggle('active', isAct);
       b.classList.toggle('popover-open', Boolean(isAct && state.gnStrokePopoverOpen));
       const mmText = `${(sv / 10).toFixed(2)} mm`;
-      b.title = `Épaisseur ${mmText} — Cliquer pour ouvrir Réglages Du Trait`;
+      b.title = `Épaisseur ${mmText}`;
       const lineEl = b.querySelector('.gn-thick-line');
       if (lineEl) {
         const ratio = Math.max(0, Math.min(1, (sv - sliderCfg.min) / Math.max(1, sliderCfg.max - sliderCfg.min)));
@@ -3312,7 +3308,7 @@
       const isAct = idx === activeSlotIdx;
       btn.classList.toggle('active', isAct);
       btn.classList.toggle('popover-open', Boolean(isAct && state.gnEraserSizePopoverOpen));
-      btn.title = `Taille de gomme ${Math.round(sv)} px — Cliquer pour ajuster`;
+      btn.title = `Gomme ${Math.round(sv)} px`;
       const ring = btn.querySelector('.gn-eraser-ring');
       if (ring) {
         const ratio = Math.max(0, Math.min(1, (sv - 4) / 52));
@@ -6206,12 +6202,15 @@
         : (globalRo
           ? 'Mode lecture seule actif — Cliquer pour repasser en édition'
           : 'Mode lecture seule (verrouiller l\'écriture)');
+      const tipLabel = state.splitView && state.splitView.open
+        ? ({ left: 'Lecture seule à gauche', right: 'Lecture seule à droite', both: 'Lecture seule' }[splitScope] || 'Lecture seule')
+        : 'Lecture seule';
       if (typeof btn.setAttribute === 'function') {
-        btn.setAttribute('title', label);
+        btn.setAttribute('title', tipLabel);
         btn.setAttribute('aria-label', label);
         btn.setAttribute('aria-pressed', btnActive ? 'true' : 'false');
       } else {
-        btn.title = label;
+        btn.title = tipLabel;
       }
     }
     invalidateToolbarGlassLayout();
@@ -6281,7 +6280,7 @@
         document.body.classList.toggle('is-fullscreen', isWindowFullscreen);
       }
     }
-    const label = isWindowFullscreen ? 'Quitter le plein écran (F11)' : 'Plein écran (F11)';
+    const label = isWindowFullscreen ? 'Quitter le plein écran' : 'Plein écran';
     for (const button of [dom.btnFullscreenToggle, dom.btnGnFilesFullscreen]) {
       if (!button) continue;
       button.classList.toggle('active', isWindowFullscreen);

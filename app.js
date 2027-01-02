@@ -19008,33 +19008,80 @@
       };
       const sideWatcher = new MutationObserver(stack);
       for (const el of [dom.leftSidebar, dom.sectionPages]) sideWatcher.observe(el, { attributeFilter: ['class'] });
-      // Infobulles de la barre uniquement, sans masquer les libellés accessibles.
-      const bar = document.querySelector('.gn-toolbar');
-      for (const btn of bar.querySelectorAll('button[title]')) {
-        btn.addEventListener('pointerenter', e => {
-          if (!canPlay() || e.pointerType !== 'mouse' || !btn.title) return;
-          const label = btn.title;
-          btn.removeAttribute('title');
-          const temporaryLabel = !btn.hasAttribute('aria-label');
-          if (temporaryLabel) btn.setAttribute('aria-label', label);
-          const tip = document.createElement('div');
-          tip.className = 'ink-motion-tip';
-          tip.textContent = label;
-          tip.setAttribute('aria-hidden', 'true');
-          document.body.append(tip);
-          const r = btn.getBoundingClientRect();
-          tip.style.left = Math.max(6, Math.min(innerWidth-tip.offsetWidth-6, r.left + (r.width-tip.offsetWidth)/2)) + 'px';
-          tip.style.top = (r.bottom < innerHeight / 2 ? r.bottom + 8 : r.top - tip.offsetHeight - 8) + 'px';
-          play(tip, [{ opacity: 0, translate: '0 -4px' }, { opacity: 1, translate: '0px' }], 140, 450);
-          const remove = () => {
-            tip.remove();
-            if (!btn.title) btn.title = label;
-            if (temporaryLabel && btn.getAttribute('aria-label') === label) btn.removeAttribute('aria-label');
-            btn.removeEventListener('pointerleave', remove);
-            btn.removeEventListener('pointerdown', remove);
-          };
-          btn.addEventListener('pointerleave', remove);
-          btn.addEventListener('pointerdown', remove);
+      // Infobulles de la barre et des sous-barres : supprimer définitivement
+      // l'attribut title pour éviter l'infobulle native blanche carrée.
+      const header = document.querySelector('.gn-header');
+      const tipSelector = '.gn-toolbar [data-ink-tip], .gn-header > .toolbar-glass-rail [data-ink-tip]';
+      const titleSelector = '.gn-toolbar [title], .gn-header > .toolbar-glass-rail [title]';
+      let activeTip = null;
+      function adoptTip(el) {
+        if (!el || el.nodeType !== 1) return;
+        const label = el.getAttribute('title');
+        if (label) {
+          el.dataset.inkTip = label;
+          if (!el.hasAttribute('aria-label') || el.dataset.inkTipAutoAria === '1') {
+            el.setAttribute('aria-label', label);
+            el.dataset.inkTipAutoAria = '1';
+          }
+        }
+        el.removeAttribute('title');
+      }
+      function hideTip() {
+        if (!activeTip) return;
+        clearTimeout(activeTip.timer);
+        activeTip.tip?.remove();
+        activeTip = null;
+      }
+      if (header) {
+        header.querySelectorAll(titleSelector).forEach(adoptTip);
+        const tipWatcher = new MutationObserver(records => {
+          for (const rec of records) {
+            if (rec.type === 'attributes') {
+              if (rec.target.matches?.(titleSelector)) adoptTip(rec.target);
+            } else {
+              for (const node of rec.addedNodes) {
+                if (node.nodeType !== 1) continue;
+                if (node.matches?.(titleSelector)) adoptTip(node);
+                node.querySelectorAll?.(titleSelector).forEach(adoptTip);
+              }
+            }
+          }
+        });
+        tipWatcher.observe(header, { subtree: true, childList: true, attributes: true, attributeFilter: ['title'] });
+        header.addEventListener('pointerover', e => {
+          if (e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
+          const target = e.target.closest?.(tipSelector);
+          if (!target || target.disabled || !target.dataset.inkTip) {
+            hideTip();
+            return;
+          }
+          if (activeTip?.btn === target) return;
+          hideTip();
+          const entry = { btn: target, tip: null, timer: 0 };
+          entry.timer = setTimeout(() => {
+            if (activeTip !== entry || !target.isConnected || target.disabled || document.hidden) return;
+            const tip = document.createElement('div');
+            tip.className = 'ink-motion-tip';
+            tip.textContent = target.dataset.inkTip;
+            tip.setAttribute('aria-hidden', 'true');
+            document.body.append(tip);
+            const r = target.getBoundingClientRect();
+            tip.style.left = Math.max(6, Math.min(innerWidth - tip.offsetWidth - 6, r.left + (r.width - tip.offsetWidth) / 2)) + 'px';
+            tip.style.top = (r.bottom < innerHeight / 2 ? r.bottom + 8 : r.top - tip.offsetHeight - 8) + 'px';
+            entry.tip = tip;
+            if (canPlay()) play(tip, [{ opacity: 0, translate: '0 -4px' }, { opacity: 1, translate: '0px' }], 140);
+          }, 450);
+          activeTip = entry;
+        });
+        header.addEventListener('pointerout', e => {
+          if (activeTip && (!e.relatedTarget || !activeTip.btn.contains(e.relatedTarget))) hideTip();
+        });
+        document.addEventListener('pointerdown', hideTip, { capture: true, passive: true });
+        document.addEventListener('wheel', hideTip, { capture: true, passive: true });
+        document.addEventListener('keydown', hideTip, { passive: true });
+        window.addEventListener('blur', hideTip);
+        document.addEventListener('visibilitychange', () => {
+          if (document.hidden) hideTip();
         });
       }
     }
@@ -21804,9 +21851,7 @@
       btn.dataset.gnColor = normHex;
       if (key === 'shape' && isAct) btn.id = 'gnShapeColorBtn';
       btn.style.background = normHex;
-      btn.title = isAct
-        ? `Couleur active (${normHex.toUpperCase()}) — Cliquer pour changer ou supprimer`
-        : `Couleur ${idx + 1} (${normHex.toUpperCase()})`;
+      btn.title = normHex.toUpperCase();
       btn.innerHTML = '<svg class="gn-color-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>';
       btn.addEventListener('click', (ev) => {
         ev.stopPropagation();
@@ -21837,9 +21882,7 @@
     if (addBtnEl) {
       const isFull = mem.colorSlots.length >= GN_MAX_COLOR_SLOTS;
       addBtnEl.disabled = false;
-      addBtnEl.title = isFull
-        ? `Maximum (${GN_MAX_COLOR_SLOTS}) atteint — cliquer pour ajouter/remplacer une couleur`
-        : 'Ajouter une couleur sélectionnable';
+      addBtnEl.title = 'Ajouter une couleur';
     }
   }
 
@@ -22205,7 +22248,7 @@
       b.classList.toggle('active', isAct);
       b.classList.toggle('popover-open', Boolean(isAct && state.gnStrokePopoverOpen));
       const mmText = `${(sv / 10).toFixed(2)} mm`;
-      b.title = `Épaisseur ${mmText} — Cliquer pour ouvrir Réglages Du Trait`;
+      b.title = `Épaisseur ${mmText}`;
       const lineEl = b.querySelector('.gn-thick-line');
       if (lineEl) {
         const ratio = Math.max(0, Math.min(1, (sv - sliderCfg.min) / Math.max(1, sliderCfg.max - sliderCfg.min)));
@@ -22398,7 +22441,7 @@
       const isAct = idx === activeSlotIdx;
       btn.classList.toggle('active', isAct);
       btn.classList.toggle('popover-open', Boolean(isAct && state.gnEraserSizePopoverOpen));
-      btn.title = `Taille de gomme ${Math.round(sv)} px — Cliquer pour ajuster`;
+      btn.title = `Gomme ${Math.round(sv)} px`;
       const ring = btn.querySelector('.gn-eraser-ring');
       if (ring) {
         const ratio = Math.max(0, Math.min(1, (sv - 4) / 52));
@@ -25292,12 +25335,15 @@
         : (globalRo
           ? 'Mode lecture seule actif — Cliquer pour repasser en édition'
           : 'Mode lecture seule (verrouiller l\'écriture)');
+      const tipLabel = state.splitView && state.splitView.open
+        ? ({ left: 'Lecture seule à gauche', right: 'Lecture seule à droite', both: 'Lecture seule' }[splitScope] || 'Lecture seule')
+        : 'Lecture seule';
       if (typeof btn.setAttribute === 'function') {
-        btn.setAttribute('title', label);
+        btn.setAttribute('title', tipLabel);
         btn.setAttribute('aria-label', label);
         btn.setAttribute('aria-pressed', btnActive ? 'true' : 'false');
       } else {
-        btn.title = label;
+        btn.title = tipLabel;
       }
     }
     invalidateToolbarGlassLayout();
@@ -25367,7 +25413,7 @@
         document.body.classList.toggle('is-fullscreen', isWindowFullscreen);
       }
     }
-    const label = isWindowFullscreen ? 'Quitter le plein écran (F11)' : 'Plein écran (F11)';
+    const label = isWindowFullscreen ? 'Quitter le plein écran' : 'Plein écran';
     for (const button of [dom.btnFullscreenToggle, dom.btnGnFilesFullscreen]) {
       if (!button) continue;
       button.classList.toggle('active', isWindowFullscreen);

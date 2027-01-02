@@ -224,7 +224,7 @@
         <div class="unified-top-bar gn-toolbar" role="toolbar" aria-label="Barre d'outils principale">
           <!-- ZONE GAUCHE : Mes fichiers + Bibliothèque Cahiers + Annuler / Rétablir -->
           <div class="gn-bar-group gn-bar-left" id="gnBarLeft">
-            <button class="tool-btn gn-icon-only gn-files-trigger-btn" id="btnOpenFilesView" title="Mes fichiers — Bibliothèque (Ctrl+Shift+L)" aria-label="Ouvrir la page des fichiers">
+            <button class="tool-btn gn-icon-only gn-files-trigger-btn" id="btnOpenFilesView" title="Mes fichiers" aria-label="Ouvrir la page des fichiers">
               <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
                 <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
                   <path d="M20 11.5V9.34843V9.34841C20 7.37415 20 6.38701 19.3844 5.74537C19.3278 5.68635 19.2679 5.63018 19.2049 5.5771C18.5205 5 17.4676 5 15.3617 5H15.0627C14.1398 5 13.6783 5 13.2483 4.88508C13.012 4.82195 12.7844 4.73353 12.5697 4.62157C12.1789 4.41775 11.8526 4.11184 11.2 3.50001L11.2 3.5L10.7598 3.08731L10.7598 3.08731C10.5411 2.88224 10.4317 2.77971 10.3168 2.69039C9.82122 2.30528 9.21332 2.06921 8.57246 2.01303C8.42381 2 8.26914 2 7.9598 2C7.25377 2 6.90076 2 6.60671 2.05201C5.31225 2.28098 4.29971 3.23023 4.05548 4.44379C4 4.71946 4 5.05041 4 5.71231V11.5"/>
@@ -234,7 +234,7 @@
               </svg>
               <span class="gn-sr-label">Fichiers</span>
             </button>
-            <button class="split-nb-trigger hidden" id="btnSplitPrimaryNotebookPicker" type="button" aria-haspopup="dialog" aria-controls="splitNotebookPopover" aria-expanded="false" aria-label="Choisir le document à gauche" title="Choisir un cahier ou un PDF">
+            <button class="split-nb-trigger hidden" id="btnSplitPrimaryNotebookPicker" type="button" aria-haspopup="dialog" aria-controls="splitNotebookPopover" aria-expanded="false" aria-label="Choisir le document à gauche" title="Cahier">
               <span class="split-nb-trigger-dot" id="splitPrimaryNbTriggerDot"></span>
               <span class="split-nb-trigger-label" id="splitPrimaryNbTriggerLabel">Cahier</span>
               <svg class="split-nb-trigger-chevron" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -242,7 +242,7 @@
               </svg>
             </button>
 
-            <button class="tool-btn gn-sidebar-btn" id="btnToggleSidebar" title="Bibliothèque — Cahiers, dossiers & pages (Ctrl+B)">
+            <button class="tool-btn gn-sidebar-btn" id="btnToggleSidebar" title="Cahiers">
               <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
                 <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
                   <path d="M10 21H14C17.7712 21 19.6569 21 20.8284 19.8284C22 18.6569 22 16.7712 22 13V11C22 7.22876 22 5.34315 20.8284 4.17157C19.6569 3 17.7712 3 14 3H10C6.22876 3 4.34315 3 3.17157 4.17157C2 5.34315 2 7.22876 2 11V13C2 16.7712 2 18.6569 3.17157 19.8284C4.34315 21 6.22876 21 10 21Z"/>
@@ -254,12 +254,12 @@
 
             <div class="dock-divider"></div>
 
-            <button class="tool-btn gn-icon-only" id="btnUndo" title="Annuler (Ctrl+Z)" disabled>
+            <button class="tool-btn gn-icon-only" id="btnUndo" title="Annuler" disabled>
               <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
                 <path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 7H15C16.8692 7 17.8039 7 18.5 7.40193C18.9561 7.66523 19.3348 8.04394 19.5981 8.49999C20 9.19615 20 10.1308 20 12C20 13.8692 20 14.8038 19.5981 15.5C19.3348 15.9561 18.9561 16.3348 18.5 16.5981C17.8039 17 16.8692 17 15 17H8.00001M7 10L4 7L7 4"/>
               </svg>
             </button>
-            <button class="tool-btn gn-icon-only" id="btnRedo" title="Rétablir (Ctrl+Y)" disabled>
+            <button class="tool-btn gn-icon-only" id="btnRedo" title="Rétablir" disabled>
               <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
                 <path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M20 7H9.00001C7.13077 7 6.19615 7 5.5 7.40193C5.04395 7.66523 4.66524 8.04394 4.40193 8.49999C4 9.19615 4 10.1308 4 12C4 13.8692 4 14.8038 4.40192 15.5C4.66523 15.9561 5.04394 16.3348 5.5 16.5981C6.19615 17 7.13077 17 9 17H16M17 10L20 7L17 4"/>
               </svg>
@@ -268,7 +268,7 @@
 
           <!-- ZONE CENTRALE : Palette d'outils personnalisable -->
           <div class="gn-bar-group gn-bar-center" id="gnBarCenter">
-            <button class="tool-btn gn-tool-icon active" data-tool="pen" id="toolPen" title="Stylo, Surligneur & Ruban (P) — Re-cliquer pour la barre d'outils">
+            <button class="tool-btn gn-tool-icon active" data-tool="pen" id="toolPen" title="Stylo">
               <svg width="23" height="23" viewBox="0 0 256 256" aria-hidden="true">
                 <g fill="currentColor">
                   <path d="M128 48L68.32 70.38a8 8 0 0 0-5.08 6.17L40 216l139.45-23.24a8 8 0 0 0 6.17-5.08L208 128Zm-4 104a20 20 0 1 1 20-20a20 20 0 0 1-20 20" opacity=".2"/>
@@ -279,7 +279,7 @@
               <span class="color-indicator" id="penColorDot" style="background:#1e293b"></span>
             </button>
 
-            <button class="tool-btn gn-tool-icon" data-tool="eraser" id="toolEraser" title="Gomme vectorielle (E) — Re-cliquer pour les options">
+            <button class="tool-btn gn-tool-icon" data-tool="eraser" id="toolEraser" title="Gomme">
               <svg width="23" height="23" viewBox="0 0 24 24" aria-hidden="true">
                 <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
                   <path d="M13.7713 17.314L6.68596 10.2287M11.4096 5.50506C13.0796 3.83502 13.9146 3 14.9522 3C15.9899 3 16.8249 3.83502 18.4949 5.50506C20.165 7.1751 21 8.01012 21 9.04776C21 10.0854 20.165 10.9204 18.4949 12.5904L12.5904 18.4949C10.9204 20.165 10.0854 21 9.04776 21C8.01012 21 7.1751 20.165 5.50506 18.4949C3.83502 16.8249 3 15.9899 3 14.9522C3 13.9146 3.83502 13.0796 5.50506 11.4096L11.4096 5.50506Z"/>
@@ -289,7 +289,7 @@
               <span class="gn-sr-label">Gomme</span>
             </button>
 
-            <button class="tool-btn gn-tool-icon" data-tool="lasso" id="toolLasso" title="Lasso de sélection (L) — Re-cliquer pour les options">
+            <button class="tool-btn gn-tool-icon" data-tool="lasso" id="toolLasso" title="Lasso">
               <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <ellipse cx="12.2" cy="9.6" rx="8.8" ry="6.4" stroke-dasharray="3.2 2.4" fill="currentColor" fill-opacity="0.08"></ellipse>
                 <circle cx="8.2" cy="15.7" r="1.8" fill="currentColor" fill-opacity="0.25"></circle>
@@ -298,7 +298,7 @@
               <span class="gn-sr-label">Lasso</span>
             </button>
 
-            <button class="tool-btn gn-tool-icon" data-tool="shape" id="toolShape" title="Formes géométriques (S) — Re-cliquer pour les options">
+            <button class="tool-btn gn-tool-icon" data-tool="shape" id="toolShape" title="Formes">
               <svg width="23" height="23" viewBox="0 0 24 24" aria-hidden="true">
                 <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
                   <path d="M7 12H6C4.11438 12 3.17157 12 2.58579 12.5858C2 13.1716 2 14.1144 2 16V18C2 19.8856 2 20.8284 2.58579 21.4142C3.17157 22 4.11438 22 6 22H8C9.88562 22 10.8284 22 11.4142 21.4142C12 20.8284 12 19.8856 12 18V17"/>
@@ -309,7 +309,7 @@
               <span class="gn-sr-label">Formes</span>
             </button>
 
-            <button class="tool-btn gn-tool-icon" data-tool="fill" id="toolFill" title="Remplissage (F) — Touchez une forme, un trait fermé ou une zone délimitée. Re-cliquer pour les options">
+            <button class="tool-btn gn-tool-icon" data-tool="fill" id="toolFill" title="Remplissage">
               <svg width="23" height="23" viewBox="0 0 24 24" aria-hidden="true">
                 <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
                   <path d="M13.7271 8.91138L2.72705 5.41138"/>
@@ -321,7 +321,7 @@
               <span class="gn-sr-label">Remplir</span>
             </button>
 
-            <button class="tool-btn gn-tool-icon" data-tool="text" id="toolText" title="Zone de texte clavier (T) — Re-cliquer pour les options">
+            <button class="tool-btn gn-tool-icon" data-tool="text" id="toolText" title="Texte">
               <svg width="23" height="23" viewBox="0 0 24 24" aria-hidden="true">
                 <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
                   <path d="M2 12C2 8.22876 2 6.34315 3.17157 5.17157C4.34315 4 6.22876 4 10 4H14C17.7712 4 19.6569 4 20.8284 5.17157C22 6.34315 22 8.22876 22 12C22 15.7712 22 17.6569 20.8284 18.8284C19.6569 20 17.7712 20 14 20H10C6.22876 20 4.34315 20 3.17157 18.8284C2 17.6569 2 15.7712 2 12Z"/>
@@ -331,7 +331,7 @@
               <span class="gn-sr-label">Texte</span>
             </button>
 
-            <button class="tool-btn gn-tool-icon" id="btnInsertImage" title="Insérer une image / sticker (Ctrl+V)">
+            <button class="tool-btn gn-tool-icon" id="btnInsertImage" title="Image">
               <svg width="23" height="23" viewBox="0 0 24 24" aria-hidden="true">
                 <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
                   <path d="M22 12C22 16.714 22 19.0711 20.5355 20.5355C19.0711 22 16.714 22 12 22C7.28595 22 4.92893 22 3.46447 20.5355C2 19.0711 2 16.714 2 12C2 7.28595 2 4.92893 3.46447 3.46447C4.92893 2 7.28595 2 12 2"/>
@@ -342,7 +342,7 @@
               <span class="gn-sr-label">Image</span>
             </button>
 
-            <button class="tool-btn gn-tool-icon" id="btnElementsLibrary" title="Éléments &amp; stickers réutilisables (repères, schémas, modèles)">
+            <button class="tool-btn gn-tool-icon" id="btnElementsLibrary" title="Éléments">
               <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
                 <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
                   <path d="M15 22H12C7.28595 22 4.92893 22 3.46447 20.5355C2 19.0711 2 16.714 2 12C2 7.28595 2 4.92893 3.46447 3.46447C4.92893 2 7.28595 2 12 2C16.714 2 19.0711 2 20.5355 3.46447C22 4.92893 22 7.28595 22 12V15C22 18.866 18.866 22 15 22Z"/>
@@ -352,7 +352,7 @@
               <span class="gn-sr-label">Éléments</span>
             </button>
 
-            <button class="tool-btn gn-tool-icon" id="btnToggleRuler" title="Règle graduée virtuelle (R) — Guide le stylo, rotative à la molette ou 2 doigts" aria-pressed="false">
+            <button class="tool-btn gn-tool-icon" id="btnToggleRuler" title="Règle" aria-pressed="false">
               <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
                 <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
                   <path d="M11.2769 19.9546L19.9546 11.2769C21.3182 9.91327 22 9.23148 22 8.38426C22 7.53704 21.3182 6.85525 19.9546 5.49167L18.5083 4.04537C17.1448 2.68179 16.463 2 15.6157 2C14.7685 2 14.0867 2.68179 12.7231 4.04537L4.04537 12.7231C2.68179 14.0867 2 14.7685 2 15.6157C2 16.463 2.68179 17.1448 4.04537 18.5083L5.49167 19.9546C6.85525 21.3182 7.53704 22 8.38426 22C9.23148 22 9.91327 21.3182 11.2769 19.9546Z"/>
@@ -366,7 +366,7 @@
               <span class="gn-sr-label">Règle</span>
             </button>
 
-            <button class="tool-btn gn-tool-icon" data-tool="laser" id="toolLaser" title="Pointeur laser (K) — Re-cliquer pour les options">
+            <button class="tool-btn gn-tool-icon" data-tool="laser" id="toolLaser" title="Laser">
               <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="5.6" fill="currentColor" fill-opacity="0.18" stroke="none"></circle>
                 <circle cx="12" cy="12" r="2.7" fill="currentColor"></circle>
@@ -375,7 +375,7 @@
               <span class="gn-sr-label">Laser</span>
             </button>
 
-            <button class="tool-btn gn-tool-icon" data-tool="pan" id="toolPan" title="Main / Déplacer la page (Espace ou 2 doigts)">
+            <button class="tool-btn gn-tool-icon" data-tool="pan" id="toolPan" title="Main">
               <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M18 11.2V6.6a1.6 1.6 0 1 0-3.2 0v3.6"></path>
                 <path d="M14.8 10.2V4.6a1.6 1.6 0 1 0-3.2 0v5.6"></path>
@@ -388,14 +388,14 @@
 
           <!-- ZONE DROITE : Lecture seule, Recherche, IA, Papier, Thème, Plein écran, Vue divisée & Personnalisation -->
           <div class="gn-bar-group gn-bar-right" id="gnBarRight">
-            <button class="split-nb-trigger hidden" id="btnSplitNotebookPicker" type="button" aria-haspopup="dialog" aria-controls="splitNotebookPopover" aria-expanded="false" aria-label="Choisir le document à droite" title="Choisir un cahier ou un PDF">
+            <button class="split-nb-trigger hidden" id="btnSplitNotebookPicker" type="button" aria-haspopup="dialog" aria-controls="splitNotebookPopover" aria-expanded="false" aria-label="Choisir le document à droite" title="Cahier">
               <span class="split-nb-trigger-dot" id="splitNbTriggerDot"></span>
               <span class="split-nb-trigger-label" id="splitNbTriggerLabel">Cahier</span>
               <svg class="split-nb-trigger-chevron" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M2.5 4.2L6 7.8L9.5 4.2"></path>
               </svg>
             </button>
-            <button class="tool-btn gn-icon-only" id="btnReadOnlyToggle" type="button" title="Mode lecture seule (verrouiller l'écriture)" aria-label="Basculer le mode lecture seule" aria-pressed="false">
+            <button class="tool-btn gn-icon-only" id="btnReadOnlyToggle" type="button" title="Lecture seule" aria-label="Basculer le mode lecture seule" aria-pressed="false">
               <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
                 <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
                   <path d="M8 22H16C18.8284 22 20.2426 22 21.1213 21.1213C22 20.2426 22 18.8284 22 16C22 13.1716 22 11.7574 21.1213 10.8787C20.2426 10 18.8284 10 16 10H8C5.17157 10 3.75736 10 2.87868 10.8787C2 11.7574 2 13.1716 2 16C2 18.8284 2 20.2426 2.87868 21.1213C3.75736 22 5.17157 22 8 22Z"/>
@@ -405,7 +405,7 @@
               </svg>
             </button>
 
-            <button class="tool-btn gn-icon-only" id="btnPdfSearch" title="Rechercher du texte dans le PDF / cahier (Ctrl+F)" aria-label="Rechercher du texte">
+            <button class="tool-btn gn-icon-only" id="btnPdfSearch" title="Rechercher" aria-label="Rechercher du texte">
               <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
                 <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
                   <circle cx="11.5" cy="11.5" r="9.5"/>
@@ -415,7 +415,7 @@
               <span class="gn-sr-label">Rechercher</span>
             </button>
 
-            <button class="tool-btn ai-btn gn-icon-only" id="btnOpenRecognition" title="Reconnaître l'écriture manuscrite et les équations (IA / LaTeX)">
+            <button class="tool-btn ai-btn gn-icon-only" id="btnOpenRecognition" title="Reconnaître">
               <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
                 <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
                   <path d="M9 9H15"/>
@@ -433,7 +433,7 @@
               <span class="gn-sr-label">Reconnaître</span>
             </button>
 
-            <button class="tool-btn gn-icon-only" id="btnPaperSettings" title="Modèle & fond de page (Seyès, Cornell, Quadrillé, Planner, Sombre...)">
+            <button class="tool-btn gn-icon-only" id="btnPaperSettings" title="Fond de page">
               <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
                 <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
                   <path d="M9 22H15C17.8284 22 19.2426 22 20.1213 21.1213C21 20.2426 21 18.8284 21 16V8C21 5.17157 21 3.75736 20.1213 2.87868C19.2426 2 17.8284 2 15 2H9C6.17157 2 4.75736 2 3.87868 2.87868C3 3.75736 3 5.17157 3 8V16C3 18.8284 3 20.2426 3.87868 21.1213C4.75736 22 6.17157 22 9 22Z"/>
@@ -448,13 +448,13 @@
               <span class="gn-sr-label">Fonds</span>
             </button>
 
-            <button class="tool-btn gn-icon-only" id="btnThemeToggle" title="Basculer le thème Clair / Sombre">
+            <button class="tool-btn gn-icon-only" id="btnThemeToggle" title="Thème">
               <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
                 <path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 22C17.5228 22 22 17.5228 22 12C22 11.5373 21.3065 11.4608 21.0672 11.8568C19.9289 13.7406 17.8615 15 15.5 15C11.9101 15 9 12.0899 9 8.5C9 6.13845 10.2594 4.07105 12.1432 2.93276C12.5392 2.69347 12.4627 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22Z"/>
               </svg>
             </button>
 
-            <button class="tool-btn gn-icon-only fullscreen-toggle" id="btnFullscreenToggle" title="Plein écran (F11)" aria-label="Basculer le mode plein écran" aria-pressed="false">
+            <button class="tool-btn gn-icon-only fullscreen-toggle" id="btnFullscreenToggle" title="Plein écran" aria-label="Basculer le mode plein écran" aria-pressed="false">
               <svg class="icon-fs-enter" width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
                 <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
                   <path d="M22 14C22 17.7712 22 19.6569 20.8284 20.8284C19.6569 22 17.7712 22 14 22"/>
@@ -474,7 +474,7 @@
               <span class="gn-sr-label">Plein écran</span>
             </button>
 
-            <button class="tool-btn gn-icon-only" id="btnToggleSplitView" type="button" title="Vue divisée — Afficher 2 cahiers côte à côte (Ctrl+\)" aria-label="Basculer la vue divisée" aria-pressed="false">
+            <button class="tool-btn gn-icon-only" id="btnToggleSplitView" type="button" title="Vue divisée" aria-label="Basculer la vue divisée" aria-pressed="false">
               <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
                 <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
                   <path d="M2 15.333L11 15.333"/>
@@ -489,7 +489,7 @@
               </svg>
             </button>
 
-            <button class="tool-btn gn-icon-only" id="btnCustomizeToolbar" type="button" title="Personnaliser la barre d'outils" aria-label="Personnaliser la barre d'outils">
+            <button class="tool-btn gn-icon-only" id="btnCustomizeToolbar" type="button" title="Personnaliser" aria-label="Personnaliser la barre d'outils">
               <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
                 <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5">
                   <path d="M9.5 14C11.1569 14 12.5 15.3431 12.5 17C12.5 18.6568 11.1569 20 9.5 20C7.84315 20 6.5 18.6568 6.5 17C6.5 15.3431 7.84315 14 9.5 14Z"/>
@@ -522,7 +522,7 @@
         <div class="sub-dock hidden toolbar-panel toolbar-glass-rail tool-options-panel" id="toolOptionsDock" inert>
           <div class="swatch-group gn-subbar-colors" id="colorPaletteGroup">
             <div class="gn-color-slots-list" id="dockColorSlotsList"></div>
-            <button class="gn-add-color-btn" id="dockAddColorBtn" type="button" title="Ajouter une couleur sélectionnable" aria-label="Ajouter une couleur">
+            <button class="gn-add-color-btn" id="dockAddColorBtn" type="button" title="Ajouter une couleur" aria-label="Ajouter une couleur">
               <svg class="gn-add-dashed-svg" width="30" height="30" viewBox="0 0 30 30" fill="none" aria-hidden="true">
                 <circle cx="14" cy="16" r="10.2" stroke="currentColor" stroke-width="2" stroke-dasharray="4.2 3.2" stroke-linecap="round"></circle>
                 <circle class="gn-add-badge-bg" cx="22.5" cy="7.5" r="6.2" fill="currentColor"></circle>
@@ -643,7 +643,7 @@
         <!-- SOUS-BARRE FLOTTANTE STYLE GOODNOTES (Stylo, Crayon, Surligneur, Ruban, Formes | 3 Épaisseurs | Couleurs) -->
         <div class="gn-pen-subbar hidden toolbar-panel toolbar-glass-rail tool-options-panel" id="gnPenSubBar" role="toolbar" aria-label="Barre rapide d'écriture" inert>
           <div class="gn-subbar-tools">
-            <button class="gn-subtool-btn active" id="gnSubToolPen" data-subtool="pen" data-penstyle="fountain" title="Stylo (cliquer pour ouvrir les réglages du stylo)">
+            <button class="gn-subtool-btn active" id="gnSubToolPen" data-subtool="pen" data-penstyle="fountain" title="Stylo">
               <span class="gn-subtool-icon-wrap">
                 <svg class="gn-tool-svg gn-svg-fountain" width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                   <path class="gn-svg-tip_fill" d="m12 7 5 5-2.5 5.5s-5.5 0.5-12 4c3.5-6.5 4-12 4-12l5.5-2.5z" fill="#E6E5E4"></path>
@@ -674,7 +674,7 @@
               </span>
             </button>
 
-            <button class="gn-subtool-btn gn-has-submenu" id="gnSubToolPencil" data-subtool="pencil" title="Crayon (cliquer pour ouvrir les réglages du crayon)">
+            <button class="gn-subtool-btn gn-has-submenu" id="gnSubToolPencil" data-subtool="pencil" title="Crayon">
               <span class="gn-subtool-icon-wrap">
                 <svg class="gn-tool-svg gn-svg-pencil" width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                   <path class="gn-svg-opacity" d="m5 15 3-7s0.12676 2.1268 1 3 3 1 3 1 0.1268 2.1268 1 3 3 1 3 1l-7 3-4-4z" fill="#E0D596"></path>
@@ -691,7 +691,7 @@
               </span>
             </button>
 
-            <button class="gn-subtool-btn gn-has-submenu" id="gnSubToolHighlighter" data-subtool="highlighter" data-straight="false" title="Surligneur (cliquer pour ouvrir les réglages du surligneur)">
+            <button class="gn-subtool-btn gn-has-submenu" id="gnSubToolHighlighter" data-subtool="highlighter" data-straight="false" title="Surligneur">
               <span class="gn-subtool-icon-wrap">
                 <svg class="gn-tool-svg gn-svg-highlighter" width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                   <path class="gn-svg-tip" d="m8.9393 18.439-1.8787-1.8786c-0.58579-0.5858-1.5355-0.5858-2.1213 0l-1.8787 1.8786c-0.94495 0.945-0.2757 2.5607 1.0607 2.5607h3.7574c0.39782 0 0.77936-0.158 1.0607-0.4393 0.58579-0.5858 0.58579-1.5356 0-2.1214z" fill="#FFE55F"></path>
@@ -709,7 +709,7 @@
               </span>
             </button>
 
-            <button class="gn-subtool-btn gn-has-submenu" id="gnSubToolTape" data-subtool="tape" title="Ruban (cliquer pour ouvrir les réglages du ruban)">
+            <button class="gn-subtool-btn gn-has-submenu" id="gnSubToolTape" data-subtool="tape" title="Ruban">
               <span class="gn-subtool-icon-wrap">
                 <svg class="gn-tool-svg gn-svg-tape" width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                   <path class="gn-svg-tape-path" d="M8.7369 22L8.31574 19.8947H6.21056V17.7895H4.10528L4.10518 15.6842L2 15.2631L15.2631 2L15.6842 4.10526H17.7895V6.21052H19.8947V8.31578L22 8.73685L8.7369 22Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"></path>
@@ -722,7 +722,7 @@
               </span>
             </button>
 
-            <button class="gn-subtool-btn" id="gnSubToolShape" data-subtool="instant-shape" title="Formes instantanées au stylo — Dessine un cercle, carré, flèche directement sans maintenir">
+            <button class="gn-subtool-btn" id="gnSubToolShape" data-subtool="instant-shape" title="Formes instantanées">
               <span class="gn-subtool-icon-wrap">
                 <svg class="gn-tool-svg gn-svg-shape" width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                   <circle class="gn-svg-circle" cx="7" cy="13" r="5" fill="#DBE5A9" stroke="currentColor" stroke-width="1.5"></circle>
@@ -737,15 +737,15 @@
 
           <!-- 3 épaisseurs rapides GoodNotes (cliquer pour ouvrir Réglages Du Trait) -->
           <div class="gn-subbar-thickness" id="gnSubBarThickness">
-            <button class="gn-thick-btn" data-gn-slot="0" data-gn-size="2.5" title="Fin — Cliquer pour régler le trait"><span class="gn-thick-line" style="height:1.5px;"></span><span class="gn-thick-pencil-preview" aria-hidden="true"></span></button>
-            <button class="gn-thick-btn active" data-gn-slot="1" data-gn-size="5" title="Moyen — Cliquer pour régler le trait"><span class="gn-thick-line" style="height:2.8px;"></span><span class="gn-thick-pencil-preview" aria-hidden="true"></span></button>
-            <button class="gn-thick-btn" data-gn-slot="2" data-gn-size="12" title="Épais — Cliquer pour régler le trait"><span class="gn-thick-line" style="height:4.5px;"></span><span class="gn-thick-pencil-preview" aria-hidden="true"></span></button>
+            <button class="gn-thick-btn" data-gn-slot="0" data-gn-size="2.5" title="Fin"><span class="gn-thick-line" style="height:1.5px;"></span><span class="gn-thick-pencil-preview" aria-hidden="true"></span></button>
+            <button class="gn-thick-btn active" data-gn-slot="1" data-gn-size="5" title="Moyen"><span class="gn-thick-line" style="height:2.8px;"></span><span class="gn-thick-pencil-preview" aria-hidden="true"></span></button>
+            <button class="gn-thick-btn" data-gn-slot="2" data-gn-size="12" title="Épais"><span class="gn-thick-line" style="height:4.5px;"></span><span class="gn-thick-pencil-preview" aria-hidden="true"></span></button>
           </div>
 
           <!-- Couleurs rapides dynamiques + bouton Ajouter couleur (style GoodNotes 6) -->
           <div class="gn-subbar-colors" id="gnSubBarColors">
             <div class="gn-color-slots-list" id="gnSubBarColorSlots"></div>
-            <button class="gn-add-color-btn" id="gnSubAddColorBtn" type="button" title="Ajouter une couleur sélectionnable" aria-label="Ajouter une couleur">
+            <button class="gn-add-color-btn" id="gnSubAddColorBtn" type="button" title="Ajouter une couleur" aria-label="Ajouter une couleur">
               <svg class="gn-add-dashed-svg" width="30" height="30" viewBox="0 0 30 30" fill="none" aria-hidden="true">
                 <circle cx="14" cy="16" r="10.2" stroke="currentColor" stroke-width="2" stroke-dasharray="4.2 3.2" stroke-linecap="round"></circle>
                 <circle class="gn-add-badge-bg" cx="22.5" cy="7.5" r="6.2" fill="currentColor"></circle>
@@ -1066,20 +1066,20 @@
         <div class="gn-shape-subbar hidden toolbar-panel toolbar-glass-rail tool-options-panel" id="gnShapeSubBar" role="toolbar" aria-label="Outils de formes" inert>
           <!-- Forme libre auto + Connecteurs coudé & courbe -->
           <div class="gn-shapebar-group">
-            <button class="gn-shape-btn active" data-gn-shapetype="auto" title="Forme libre instantanée (cercle, carré, flèche sans maintenir)">
+            <button class="gn-shape-btn active" data-gn-shapetype="auto" title="Forme libre">
               <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="8.5" y="4.5" width="10.5" height="10.5" rx="3"></rect>
                 <path d="M14.6 15.2a5.4 5.4 0 1 1-2.2-6.7"></path>
               </svg>
             </button>
-            <button class="gn-shape-btn" data-gn-shapetype="elbowArrow" title="Connecteur coudé avec flèche">
+            <button class="gn-shape-btn" data-gn-shapetype="elbowArrow" title="Flèche coudée">
               <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="6" cy="6.5" r="2"></circle>
                 <path d="M6 8.5V12h11v6.5"></path>
                 <polyline points="14 15.8 17 18.8 20 15.8"></polyline>
               </svg>
             </button>
-            <button class="gn-shape-btn" data-gn-shapetype="curvedArrow" title="Connecteur courbe avec flèche">
+            <button class="gn-shape-btn" data-gn-shapetype="curvedArrow" title="Flèche courbe">
               <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="6" cy="6.5" r="2"></circle>
                 <path d="M6 8.5c0 6.5 4.2 7 6 3s5.5-3.5 5.5 7"></path>
@@ -1092,12 +1092,12 @@
 
           <!-- 5 Formes géométriques prédéfinies -->
           <div class="gn-shapebar-group">
-            <button class="gn-shape-btn" data-gn-shapetype="rect" title="Rectangle / Carré">
+            <button class="gn-shape-btn" data-gn-shapetype="rect" title="Rectangle">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="4" y="4.5" width="16" height="15" rx="1.2" fill="currentColor" fill-opacity="0.14"></rect>
               </svg>
             </button>
-            <button class="gn-shape-btn" data-gn-shapetype="ellipse" title="Cercle / Ellipse">
+            <button class="gn-shape-btn" data-gn-shapetype="ellipse" title="Ellipse">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="8" fill="currentColor" fill-opacity="0.14"></circle>
               </svg>
@@ -1123,14 +1123,14 @@
 
           <!-- Épaisseur empilée (3 niveaux) + Couleurs dynamiques + bouton Ajouter couleur -->
           <div class="gn-shapebar-group">
-            <button class="gn-shape-thick-btn" id="gnShapeThicknessBtn" type="button" title="Réglages Du Trait (style, épaisseur, coins, pointes des flèches)">
+            <button class="gn-shape-thick-btn" id="gnShapeThicknessBtn" type="button" title="Trait">
               <span class="gn-shape-bar gn-shape-bar-1 active"></span>
               <span class="gn-shape-bar gn-shape-bar-2"></span>
               <span class="gn-shape-bar gn-shape-bar-3"></span>
             </button>
             <div class="gn-subbar-colors" id="gnShapeSubBarColors">
               <div class="gn-color-slots-list" id="gnShapeColorSlots"></div>
-              <button class="gn-add-color-btn" id="gnShapeAddColorBtn" type="button" title="Ajouter une couleur de forme" aria-label="Ajouter une couleur de forme">
+              <button class="gn-add-color-btn" id="gnShapeAddColorBtn" type="button" title="Ajouter une couleur" aria-label="Ajouter une couleur de forme">
                 <svg class="gn-add-dashed-svg" width="30" height="30" viewBox="0 0 30 30" fill="none" aria-hidden="true">
                   <circle cx="14" cy="16" r="10.2" stroke="currentColor" stroke-width="2" stroke-dasharray="4.2 3.2" stroke-linecap="round"></circle>
                   <circle class="gn-add-badge-bg" cx="22.5" cy="7.5" r="6.2" fill="currentColor"></circle>
@@ -1251,7 +1251,7 @@
 
         <!-- SOUS-BARRE FLOTTANTE GOMME STYLE GOODNOTES 6 (Mode | Réglages Avancés | 3 Tailles Circulaires) -->
         <div class="gn-eraser-subbar hidden toolbar-panel toolbar-glass-rail tool-options-panel" id="gnEraserSubBar" role="toolbar" aria-label="Barre rapide de la gomme" inert>
-          <button class="gn-eraser-mode-pill" id="gnEraserModeBtn" type="button" title="Mode de la gomme (Trait / Segment / Précision)">
+          <button class="gn-eraser-mode-pill" id="gnEraserModeBtn" type="button" title="Mode gomme">
             <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M12.2 4.6l7.2 7.2a1.8 1.8 0 0 1 0 2.55l-5.2 5.2H7.6l-3.4-3.4a1.8 1.8 0 0 1 0-2.55l5.45-9a1.8 1.8 0 0 1 2.55 0z"></path>
               <line x1="9.2" y1="8.6" x2="16.2" y2="15.6"></line>
@@ -1263,7 +1263,7 @@
             </svg>
           </button>
 
-          <button class="gn-eraser-adv-btn" id="gnEraserAdvBtn" type="button" title="Réglages Avancés de la gomme" aria-expanded="false">
+          <button class="gn-eraser-adv-btn" id="gnEraserAdvBtn" type="button" title="Réglages" aria-expanded="false">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <rect x="4" y="4" width="16" height="6.8" rx="3.4" fill="currentColor"></rect>
               <circle cx="8" cy="7.4" r="2.2" fill="#ffffff"></circle>
@@ -1273,13 +1273,13 @@
           </button>
 
           <div class="gn-eraser-sizes" id="gnEraserSubBarSizes">
-            <button class="gn-eraser-size-btn" data-gn-eraser-slot="0" data-gn-eraser-size="10" type="button" title="Petite gomme — Cliquer pour ajuster la taille">
+            <button class="gn-eraser-size-btn" data-gn-eraser-slot="0" data-gn-eraser-size="10" type="button" title="Petite gomme">
               <span class="gn-eraser-ring gn-eraser-ring-sm"></span>
             </button>
-            <button class="gn-eraser-size-btn active" data-gn-eraser-slot="1" data-gn-eraser-size="18" type="button" title="Gomme moyenne — Cliquer pour ajuster la taille">
+            <button class="gn-eraser-size-btn active" data-gn-eraser-slot="1" data-gn-eraser-size="18" type="button" title="Gomme moyenne">
               <span class="gn-eraser-ring gn-eraser-ring-md"></span>
             </button>
-            <button class="gn-eraser-size-btn gn-eraser-size-btn-lg" data-gn-eraser-slot="2" data-gn-eraser-size="32" type="button" title="Grande gomme — Cliquer pour ajuster la taille">
+            <button class="gn-eraser-size-btn gn-eraser-size-btn-lg" data-gn-eraser-slot="2" data-gn-eraser-size="32" type="button" title="Grande gomme">
               <span class="gn-eraser-ring gn-eraser-ring-lg"></span>
             </button>
           </div>
@@ -1417,14 +1417,14 @@
 
         <!-- SOUS-BARRE FLOTTANTE TEXTE STYLE GOODNOTES 6 (Police | Taille | Couleur | B I U S | Alignement | Listes | Style de zone | LaTeX) -->
         <div class="gn-text-subbar hidden toolbar-panel toolbar-glass-rail tool-options-panel" id="gnTextSubBar" role="toolbar" aria-label="Barre de mise en forme du texte" inert>
-          <button class="gn-text-font-pill" id="gnTextFontBtn" type="button" title="Police d'écriture">
+          <button class="gn-text-font-pill" id="gnTextFontBtn" type="button" title="Police">
             <span class="gn-text-font-label" id="gnTextFontLabel">Helvetica</span>
             <svg class="gn-text-caret" width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M1.5 1.2L5 4.7L8.5 1.2"></path>
             </svg>
           </button>
 
-          <div class="gn-text-size-pill" id="gnTextSizePill" title="Taille du texte (1 à 200 pt)">
+          <div class="gn-text-size-pill" id="gnTextSizePill" title="Taille">
             <button class="gn-text-size-step" id="gnTextSizeDecBtn" type="button" aria-label="Réduire la taille du texte">
               <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="3" y1="8" x2="13" y2="8"></line></svg>
             </button>
@@ -1432,37 +1432,37 @@
             <button class="gn-text-size-step" id="gnTextSizeIncBtn" type="button" aria-label="Augmenter la taille du texte">
               <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="8" y1="3" x2="8" y2="13"></line><line x1="3" y1="8" x2="13" y2="8"></line></svg>
             </button>
-            <button class="gn-text-size-more" id="gnTextSizeMenuBtn" type="button" title="Curseur de taille de police" aria-label="Ouvrir le curseur de taille de police">
+            <button class="gn-text-size-more" id="gnTextSizeMenuBtn" type="button" title="Taille" aria-label="Ouvrir le curseur de taille de police">
               <svg width="9" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M1.5 1.2L5 4.7L8.5 1.2"></path>
               </svg>
             </button>
           </div>
 
-          <button class="gn-text-color-btn" id="gnTextColorBtn" type="button" title="Couleur du texte" aria-label="Couleur du texte">
+          <button class="gn-text-color-btn" id="gnTextColorBtn" type="button" title="Couleur" aria-label="Couleur du texte">
             <span class="gn-text-color-swatch" id="gnTextColorSwatch" style="background:#000000"></span>
           </button>
 
           <div class="gn-subbar-divider"></div>
 
           <div class="gn-text-format-group">
-            <button class="gn-text-icon-btn" id="gnTextBoldBtn" type="button" title="Gras (Ctrl+B)" aria-pressed="false"><strong>B</strong></button>
-            <button class="gn-text-icon-btn" id="gnTextItalicBtn" type="button" title="Italique (Ctrl+I)" aria-pressed="false"><em>I</em></button>
-            <button class="gn-text-icon-btn" id="gnTextUnderlineBtn" type="button" title="Souligné (Ctrl+U)" aria-pressed="false"><span style="text-decoration:underline;text-underline-offset:2px;">U</span></button>
-            <button class="gn-text-icon-btn" id="gnTextStrikeBtn" type="button" title="Barré (Ctrl+Shift+X)" aria-pressed="false"><span style="text-decoration:line-through;">S</span></button>
+            <button class="gn-text-icon-btn" id="gnTextBoldBtn" type="button" title="Gras" aria-pressed="false"><strong>B</strong></button>
+            <button class="gn-text-icon-btn" id="gnTextItalicBtn" type="button" title="Italique" aria-pressed="false"><em>I</em></button>
+            <button class="gn-text-icon-btn" id="gnTextUnderlineBtn" type="button" title="Souligné" aria-pressed="false"><span style="text-decoration:underline;text-underline-offset:2px;">U</span></button>
+            <button class="gn-text-icon-btn" id="gnTextStrikeBtn" type="button" title="Barré" aria-pressed="false"><span style="text-decoration:line-through;">S</span></button>
           </div>
 
           <div class="gn-subbar-divider"></div>
 
           <div class="gn-text-format-group">
-            <button class="gn-text-icon-btn" id="gnTextAlignBtn" type="button" title="Alignement et hauteur de ligne" aria-label="Alignement et hauteur de ligne">
+            <button class="gn-text-icon-btn" id="gnTextAlignBtn" type="button" title="Alignement" aria-label="Alignement et hauteur de ligne">
               <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
                 <line x1="3" y1="5" x2="17" y2="5"></line>
                 <line x1="3" y1="10" x2="13" y2="10"></line>
                 <line x1="3" y1="15" x2="16" y2="15"></line>
               </svg>
             </button>
-            <button class="gn-text-icon-btn" id="gnTextListBtn" type="button" title="Liste à puces ou numérotée" aria-label="Style de liste">
+            <button class="gn-text-icon-btn" id="gnTextListBtn" type="button" title="Liste" aria-label="Style de liste">
               <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
                 <circle cx="4" cy="5.5" r="1.1" fill="currentColor" stroke="none"></circle>
                 <circle cx="4" cy="10" r="1.1" fill="currentColor" stroke="none"></circle>
@@ -1472,14 +1472,14 @@
                 <line x1="8" y1="14.5" x2="17" y2="14.5"></line>
               </svg>
             </button>
-            <button class="gn-text-style-trigger" id="gnTextBoxStyleBtn" type="button" title="Style de la zone de texte (fond, bordure, coins arrondis, ombre)">
+            <button class="gn-text-style-trigger" id="gnTextBoxStyleBtn" type="button" title="Style">
               <span class="gn-text-style-preview-box" id="gnTextStylePreviewBox">T</span>
             </button>
           </div>
 
           <div class="gn-subbar-divider"></div>
 
-          <button class="gn-text-latex-btn" id="gnTextLatexBtn" type="button" title="Insérer un bloc d'équation LaTeX (∑)">
+          <button class="gn-text-latex-btn" id="gnTextLatexBtn" type="button" title="Équation LaTeX">
             <span>∑</span>
           </button>
         </div>
@@ -1673,14 +1673,14 @@
         <!-- SOUS-BARRE FLOTTANTE LASSO (Mode Main levée / Rectangle | Filtres de contenu | Actions sur sélection) -->
         <div class="gn-lasso-subbar hidden toolbar-panel toolbar-glass-rail tool-options-panel" id="gnLassoSubBar" role="toolbar" aria-label="Options de l'outil Lasso" inert>
           <div class="gn-lasso-mode-group" role="radiogroup" aria-label="Type de lasso">
-            <button class="gn-lasso-mode-btn active" id="gnLassoModeFreehand" type="button" data-gn-lassomode="freehand" title="Sélection à main levée">
+            <button class="gn-lasso-mode-btn active" id="gnLassoModeFreehand" type="button" data-gn-lassomode="freehand" title="Main levée">
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <ellipse cx="12" cy="10.5" rx="7.5" ry="5.5" stroke-dasharray="3.2 2.4"></ellipse>
                 <path d="M12 16c0 2.5-1.5 4.2-3 4.8"></path>
               </svg>
               <span>Libre</span>
             </button>
-            <button class="gn-lasso-mode-btn" id="gnLassoModeRect" type="button" data-gn-lassomode="rect" title="Sélection rectangulaire">
+            <button class="gn-lasso-mode-btn" id="gnLassoModeRect" type="button" data-gn-lassomode="rect" title="Rectangle">
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="4" y="5" width="16" height="14" rx="2" stroke-dasharray="3.5 2.5"></rect>
               </svg>
@@ -1690,7 +1690,7 @@
 
           <div class="gn-subbar-divider"></div>
 
-          <button class="gn-lasso-filter-btn" id="gnLassoFilterBtn" type="button" title="Contenus à inclure dans la sélection" aria-expanded="false">
+          <button class="gn-lasso-filter-btn" id="gnLassoFilterBtn" type="button" title="Filtre" aria-expanded="false">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <line x1="4" y1="7" x2="20" y2="7"></line>
               <line x1="7" y1="12" x2="17" y2="12"></line>
@@ -1707,17 +1707,17 @@
 
           <div class="gn-lasso-actions-group" id="gnLassoSubBarActions">
             <span class="gn-lasso-count-pill" id="gnLassoCountPill">Entourez des éléments</span>
-            <button class="gn-lasso-act-btn" id="btnGnLassoColor" type="button" title="Changer la couleur de la sélection" disabled>
+            <button class="gn-lasso-act-btn" id="btnGnLassoColor" type="button" title="Couleur" disabled>
               <span class="gn-lasso-color-dot" id="gnLassoSubColorDot"></span>
             </button>
-            <button class="gn-lasso-act-btn" id="btnGnLassoAlign" type="button" title="Aligner ou redresser l'écriture manuscrite" disabled>
+            <button class="gn-lasso-act-btn" id="btnGnLassoAlign" type="button" title="Aligner" disabled>
               <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" aria-hidden="true">
                 <line x1="3" y1="5" x2="17" y2="5"></line>
                 <line x1="3" y1="10" x2="13" y2="10"></line>
                 <line x1="3" y1="15" x2="16" y2="15"></line>
               </svg>
             </button>
-            <button class="gn-lasso-act-btn" id="btnGnLassoScreenshot" type="button" title="Prendre une capture d'écran de la sélection (PNG)" disabled>
+            <button class="gn-lasso-act-btn" id="btnGnLassoScreenshot" type="button" title="Capture" disabled>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M4 8V6a2 2 0 0 1 2-2h2"></path>
                 <path d="M20 8V6a2 2 0 0 0-2-2h-2"></path>
@@ -1726,26 +1726,26 @@
                 <circle cx="12" cy="12" r="3"></circle>
               </svg>
             </button>
-            <button class="gn-lasso-act-btn" id="btnGnLassoCopyImage" type="button" title="Copier en image (PNG transparent) dans le presse-papiers (Ctrl+Maj+C)" aria-label="Copier en image" disabled>
+            <button class="gn-lasso-act-btn" id="btnGnLassoCopyImage" type="button" title="Copier en image" aria-label="Copier en image" disabled>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
             </button>
-            <button class="gn-lasso-act-btn" id="btnGnLassoLink" type="button" title="Lier la sélection à une page ou à un cahier" aria-label="Lier à une page ou un cahier" disabled>
+            <button class="gn-lasso-act-btn" id="btnGnLassoLink" type="button" title="Lien" aria-label="Lier à une page ou un cahier" disabled>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
             </button>
-            <button class="gn-lasso-act-btn gn-lasso-text-act hidden" id="btnGnLassoUnlink" type="button" title="Retirer le lien de la sélection">Retirer le lien</button>
-            <button class="gn-lasso-act-btn" id="btnGnLassoFlashcard" type="button" title="Créer une fiche de révision" aria-label="Créer une fiche de révision" disabled>
+            <button class="gn-lasso-act-btn gn-lasso-text-act hidden" id="btnGnLassoUnlink" type="button" title="Retirer le lien">Retirer le lien</button>
+            <button class="gn-lasso-act-btn" id="btnGnLassoFlashcard" type="button" title="Fiche" aria-label="Créer une fiche de révision" disabled>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"></polygon><polyline points="2 17 12 22 22 17"></polyline><polyline points="2 12 12 17 22 12"></polyline></svg>
             </button>
-            <button class="gn-lasso-act-btn" id="btnGnLassoMask" type="button" title="Masquer pour réviser (poser un cache sur la sélection)" aria-label="Masquer pour réviser" disabled>
+            <button class="gn-lasso-act-btn" id="btnGnLassoMask" type="button" title="Masquer" aria-label="Masquer pour réviser" disabled>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
             </button>
             <button class="gn-lasso-act-btn hidden" id="btnGnLassoMaskRemove" type="button" title="Retirer le cache" aria-label="Retirer le cache">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="9" y1="9" x2="15" y2="15"></line><line x1="15" y1="9" x2="9" y2="15"></line></svg>
             </button>
-            <button class="gn-lasso-act-btn" id="btnGnLassoSaveElement" type="button" title="Enregistrer comme Élément réutilisable" disabled>★</button>
-            <button class="gn-lasso-act-btn" id="btnGnLassoDup" type="button" title="Dupliquer la sélection" disabled>⧉</button>
-            <button class="gn-lasso-act-btn ai" id="btnGnLassoRecog" type="button" title="Convertir en Texte / LaTeX" disabled>✨</button>
-            <button class="gn-lasso-act-btn danger" id="btnGnLassoDel" type="button" title="Supprimer la sélection" disabled>✕</button>
+            <button class="gn-lasso-act-btn" id="btnGnLassoSaveElement" type="button" title="Enregistrer" disabled>★</button>
+            <button class="gn-lasso-act-btn" id="btnGnLassoDup" type="button" title="Dupliquer" disabled>⧉</button>
+            <button class="gn-lasso-act-btn ai" id="btnGnLassoRecog" type="button" title="Reconnaître" disabled>✨</button>
+            <button class="gn-lasso-act-btn danger" id="btnGnLassoDel" type="button" title="Supprimer" disabled>✕</button>
           </div>
         </div>
 
