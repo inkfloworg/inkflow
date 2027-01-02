@@ -1588,7 +1588,7 @@
 
   let toolOptionsPulseTimer = null;
   function triggerToolOptionsPulse() {
-    const activeToolBtn = document.querySelector(`.tool-btn[data-tool="${state.tool}"]`);
+    const activeToolBtn = document.querySelector(`#gnBarCenter:not(.tool-sliding) > .tool-btn[data-tool="${state.tool}"]`);
     const activeDot = state.tool === 'highlighter' ? dom.hlColorDot : (state.tool === 'pen' ? dom.penColorDot : null);
     const targets = [dom.btnToggleToolOptions, dom.activeToolColorPreview, activeToolBtn, activeDot].filter(Boolean);
     targets.forEach((el) => {

@@ -18572,6 +18572,64 @@
       ], 150);
     }
 
+    // Un seul fond voyage sous les icônes. Les coordonnées restent locales à la barre
+    // même pendant un défilement, et CSS reprend le trajet à sa position courante.
+    function bindToolIndicator() {
+      const group = document.getElementById('gnBarCenter');
+      const marker = document.createElement('span');
+      marker.className = 'ink-tool-indicator';
+      marker.setAttribute('aria-hidden', 'true');
+      const position = btn => `translate3d(${btn.offsetLeft}px, ${btn.offsetTop - 0.5}px, 0)`;
+      let destination = null;
+      function reset() {
+        if (!destination) return;
+        destination = null;
+        marker.remove();
+        group.classList.remove('tool-sliding');
+        requestToolbarGlassRender(false);
+      }
+      function settle() {
+        // Une nouvelle destination peut avoir interrompu la transition précédente.
+        if (destination && !marker.getAnimations().length) reset();
+      }
+      marker.addEventListener('transitionend', settle);
+      marker.addEventListener('transitioncancel', settle);
+      enabled.addEventListener('change', reset);
+      const watcher = new MutationObserver(() => {
+        if (destination && !destination.matches('.active:not(.toolbar-item-hidden)')) reset();
+      });
+      for (const btn of group.querySelectorAll('[data-tool]')) {
+        watcher.observe(btn, { attributeFilter: ['class'] });
+        btn.addEventListener('click', event => {
+          const current = group.querySelector('[data-tool].active');
+          if (!canPlay() || !event.detail || state.isDrawing || !current?.offsetWidth || !btn.offsetWidth) {
+            reset();
+            return;
+          }
+          if (current === btn) return;
+          if (!destination) {
+            const style = getComputedStyle(current);
+            const bubbles = document.documentElement.dataset.toolbarLayout === 'bubbles';
+            Object.assign(marker.style, {
+              background: bubbles ? '' : style.background,
+              border: bubbles ? '' : style.border,
+              boxShadow: style.boxShadow,
+              width: current.offsetWidth + 'px', height: current.offsetHeight + 'px',
+              transform: position(current)
+            });
+            group.prepend(marker);
+            group.classList.add('tool-sliding');
+            // Établir le point de départ avant le premier changement de transform.
+            marker.getBoundingClientRect();
+          }
+          destination = btn;
+          marker.style.borderRadius = getComputedStyle(btn).borderRadius;
+          marker.style.transform = position(btn);
+          settle();
+        }, { capture: true });
+      }
+    }
+
     // Les onglets et la bibliothèque sont reconstruits lors du tri et des recherches.
     function layout(container, tabs = false) {
       if (!canPlay() || !container.getClientRects().length ||
@@ -18803,16 +18861,7 @@
         el.classList.add('ink-motion-menu');
         watcher.observe(el, { attributeFilter: ['class'], attributeOldValue: true });
       });
-      let selected = document.querySelector('.gn-toolbar [data-tool].active');
-      const toolWatcher = new MutationObserver(() => {
-        const next = document.querySelector('.gn-toolbar [data-tool].active');
-        if (next === selected) return;
-        if (canPlay() && !state.isDrawing && anchor && performance.now() - anchor.time < 450) {
-          glide(selected?.getBoundingClientRect(), next?.getBoundingClientRect());
-        }
-        selected = next;
-      });
-      document.querySelectorAll('.gn-toolbar [data-tool]').forEach(el => toolWatcher.observe(el, { attributeFilter: ['class'] }));
+      bindToolIndicator();
       const stack = () => {
         if (!canPlay() || dom.leftSidebar.classList.contains('collapsed') || dom.sectionPages.classList.contains('hidden')) return;
         [...dom.sectionPages.querySelectorAll('.page-thumb-card')].slice(0, 7).forEach((el, i) => {
@@ -20487,7 +20536,7 @@
 
   let toolOptionsPulseTimer = null;
   function triggerToolOptionsPulse() {
-    const activeToolBtn = document.querySelector(`.tool-btn[data-tool="${state.tool}"]`);
+    const activeToolBtn = document.querySelector(`#gnBarCenter:not(.tool-sliding) > .tool-btn[data-tool="${state.tool}"]`);
     const activeDot = state.tool === 'highlighter' ? dom.hlColorDot : (state.tool === 'pen' ? dom.penColorDot : null);
     const targets = [dom.btnToggleToolOptions, dom.activeToolColorPreview, activeToolBtn, activeDot].filter(Boolean);
     targets.forEach((el) => {
@@ -35147,7 +35196,7 @@
     let selectionChanged = false;
     scene.lenses.forEach(({ btn }, index) => {
       if (!btn) return;
-      const selected = btn.classList.contains('active') ? 1 : 0;
+      const selected = btn.classList.contains('active') && !btn.parentElement.classList.contains('tool-sliding') ? 1 : 0;
       const slot = index * TOOLBAR_GLASS_LENS_STRIDE + 5;
       if (scene.instances[slot] !== selected) {
         scene.instances[slot] = selected;

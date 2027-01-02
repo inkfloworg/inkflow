@@ -263,7 +263,7 @@
     let selectionChanged = false;
     scene.lenses.forEach(({ btn }, index) => {
       if (!btn) return;
-      const selected = btn.classList.contains('active') ? 1 : 0;
+      const selected = btn.classList.contains('active') && !btn.parentElement.classList.contains('tool-sliding') ? 1 : 0;
       const slot = index * TOOLBAR_GLASS_LENS_STRIDE + 5;
       if (scene.instances[slot] !== selected) {
         scene.instances[slot] = selected;
